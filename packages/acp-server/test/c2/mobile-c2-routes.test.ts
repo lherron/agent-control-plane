@@ -88,6 +88,7 @@ describe('GET /v1/mobile/c2/v2/snapshot', () => {
         'rotate',
         'elucidate',
         'release',
+        'delete',
         'snooze',
       ])
       expect(snapshot.counts).toMatchObject({ openRows: 1, openEntries: 1 })
@@ -129,6 +130,7 @@ describe('GET /v1/mobile/c2/v2/snapshot', () => {
           label: 'Elucidate',
           text: `[c2] elucidate ${SEAT}#ship`,
         },
+        { id: 'delete:ship', kind: 'delete', label: 'Delete' },
       ])
       expect(entry.actions.map((a) => a.id)).toEqual([
         'answers',

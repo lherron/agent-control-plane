@@ -79,7 +79,7 @@ test('past the grace, recovery records unknown_outcome and the row becomes uncer
       })
       const { entry: now } = await snapshotEntry(acp)
       expect(now.rows[0]?.state).toBe('uncertain')
-      expect(now.rows[0]?.actions.map((a) => a.kind)).toEqual(['release'])
+      expect(now.rows[0]?.actions.map((a) => a.kind)).toEqual(['release', 'delete'])
       expect(seatSends(acp)).toHaveLength(1)
     },
     { config: { literalInputTimeoutMs: 250, pollMs: 50, graceMs: 300 } }

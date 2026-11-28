@@ -45,6 +45,7 @@ export const C2_ACTION_KINDS = [
   'rotate',
   'elucidate',
   'release',
+  'delete',
   'snooze',
 ] as const satisfies readonly ActionKind[]
 // The advertised `capabilities.actions` must name every kind c2-core accepts: the
