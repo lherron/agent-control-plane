@@ -2,8 +2,16 @@ import { loopbackUpstreamRefusal } from './loopback-upstream.js'
 
 export const MOBILE_API_ROOT = '/v1/mobile/apis/'
 
+// The env override exists so a scratch acp-server can relay to a fixture instead of
+// the live signal-pipeline; production leaves it unset. A non-loopback value fails boot.
 const mobileApis = new Map([
-  ['signal-dial', { origin: new URL('http://127.0.0.1:18551'), prefix: '/api/dial/' }],
+  [
+    'signal-dial',
+    {
+      origin: new URL(process.env['ACP_SIGNAL_DIAL_URL'] ?? 'http://127.0.0.1:18551'),
+      prefix: '/api/dial/',
+    },
+  ],
 ])
 
 for (const [id, { origin }] of mobileApis) {
