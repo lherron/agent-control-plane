@@ -63,7 +63,7 @@ Use `just --list`, `git config --get core.hooksPath`, and source plist/workflow 
 
 ## Driving it
 
-Run `just verify-feature-map` (structural check) and `bun scripts/verify-feature-map.ts --self-test` (isolated missing-feature/invalid-map rejection). Run `ASP_PROJECT=agent-control-plane just verify` for the full owned gate; preserve existing gate order and normal git hooks. Installed `acp --help` is read-only surface evidence.
+Run `just verify-feature-map` (structural check) and `bun scripts/verify-feature-map.ts --self-test` (isolated missing-feature/invalid-map rejection). Run `ASP_PROJECT=agent-control-plane just verify` for the full owned gate; preserve existing gate order and normal git hooks. Installed `acp --help` is read-only surface evidence. `GET /health` answers `{ok, service, pid, startedAt, uptimeSec}` from the process alone, with no database read and no HRC call (f9d66be). A read of it on the installed 18470 is safe and ties the running pid and start time. It does not name the running revision, and it is not dependency readiness: `GET /v1/mobile/health` asks HRC for that.
 
 The mail-delivery module's source, installer and tests live in praesidium-kernel (`modules/mail-delivery`); its defects route to that project. The TypeScript injector's launchd service was stopped on max3, hrcdev and svc on 2026-11-12, and ACP has no delivery-owner recipe: nobody hands delivery back to the injector.
 

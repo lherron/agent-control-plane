@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.5.0, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md` rev 5, the timeline feed; wire law §12 "Mobile wire", still version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
+ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.8.1, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md` rev 5.12, the timeline feed; wire law §12 "Mobile wire", still version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
 - runs the turn-end backstop (one `[c2]` line to a seat that ended a lit turn with no open row, on a `c2.ping`);
 - wakes Vesta to review rows;
 - sends the rotated line, which a fresh HRC seat handoff for that same seat suppresses (T-12715). HRC is the only handoff store; ACP stopped reading wrkq handoffs in 542d138;
@@ -12,7 +12,7 @@ ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.5.0, pinned exact
 
 The transport is:
 - the v2 snapshot and long poll; the snapshot carries `feed` beside the unchanged `entries`;
-- actions with receipts and replay;
+- actions with receipts and replay. `capabilities.actions` advertises every kind c2-core accepts (`C2_ACTION_KINDS`: answer, compose, jump, delegate, rotate, elucidate, release, delete, snooze), and a typecheck fails at a pin bump that adds a kind ACP does not list. `delete` (rev 5.12, T-14844) is c2-core's: its preflight, the asks CAS put without the row, the `delete` ledger act and the item closing `deleted`;
 - read-only reconciliation;
 - row explanations (`c2.detail` HTML);
 - the acted line to Vesta;
@@ -65,7 +65,7 @@ Actions run only against C2-owner-provided disposable fixture seats (the 18471 f
 
 Scratch-only driving is narrow. acp-server hosts the controller only when `ACP_REAL_HRC_LAUNCHER=1` wires an HRC client, and dev-env does not set that flag. A dev-env acp-server therefore has no C2 service. Even with `ACP_C2_VESTA_SEAT` set to a fixture Vesta, it answers as follows (T-12334; T-12767 for the last three v2 routes):
 - `GET /v1/mobile/c2/v2/snapshot`: 503 `home_unavailable` within 0 ms;
-- `POST /v1/mobile/c2/v2/actions`, `GET /v1/mobile/c2/v2/actions/:requestId` and `GET /v1/mobile/c2/v2/artifacts/:id`: 503 `home_unavailable`, with nothing executed;
+- `POST /v1/mobile/c2/v2/actions` (an `answer` and a `delete` both, T-14892), `GET /v1/mobile/c2/v2/actions/:requestId` and `GET /v1/mobile/c2/v2/artifacts/:id`: 503 `home_unavailable`, with nothing executed;
 - `GET /v1/mobile/c2/cards` and `POST /v1/mobile/c2/actions`: 410 `wire_version_unsupported` with `wire: 2`;
 - `acp c2 scope show --vesta-seat <fixture>` against the scratch HRC: `unknown_host_session` (exit 1), because a fixture seat with no home has no host session.
 
@@ -102,4 +102,4 @@ Installed proof is owner-driven and recorded on c2 T-12239. It covers card contr
 
 It also needs the backstop's single ping and its re-arm, and a rotation that changes no asks record. The phone's half is the §12.7 gates (hrc-ios T-12259). A snapshot alone proves nothing about actions.
 
-The rev 5 additions (feed items, start-on-answer, handoff-suppressed rotation) are source-tested in `packages/acp-server/test/c2`; their installed acceptance belongs to the C2 owner (T-12642, T-12645, T-12715). This map claims no installed proof for them.
+The rev 5 additions (feed items, start-on-answer, handoff-suppressed rotation, the answer header of rev 5.6, the offline-Vesta wake of rev 5.8 and Delete of rev 5.12) are source-tested in `packages/acp-server/test/c2`; their installed acceptance belongs to the C2 owner (T-12642, T-12645, T-12715, T-14451, T-14629, T-14844). This map claims no installed proof for them.
