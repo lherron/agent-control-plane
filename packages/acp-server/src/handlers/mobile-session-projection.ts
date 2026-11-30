@@ -179,7 +179,13 @@ export function latestRuntimeForSession(
     (runtime) =>
       runtime.hostSessionId === session.hostSessionId && runtime.generation === session.generation
   )
-  return matches.sort((lhs, rhs) => rhs.updatedAt.localeCompare(lhs.updatedAt))[0]
+  // A terminated predecessor can be written after its successor started in the same
+  // generation, so a live runtime outranks a newer dead one (HRC T-14908 ranks the same way).
+  return matches.sort(
+    (lhs, rhs) =>
+      Number(isTerminalRuntimeStatus(lhs.status)) - Number(isTerminalRuntimeStatus(rhs.status)) ||
+      rhs.updatedAt.localeCompare(lhs.updatedAt)
+  )[0]
 }
 
 function executionMode(

@@ -1,4 +1,10 @@
-import { HrcDomainError, HrcErrorCode, httpStatusForErrorCode, validateFence } from 'hrc-core'
+import {
+  HrcDomainError,
+  HrcErrorCode,
+  httpStatusForErrorCode,
+  isTerminalRuntimeStatus,
+  validateFence,
+} from 'hrc-core'
 import type {
   DeliverLiteralBySelectorRequest,
   DeliverLiteralBySelectorResponse,
@@ -182,7 +188,7 @@ function validateSessionFence(resolved: ResolvedSession, fences: MobileFence): R
 }
 
 function latestRuntimeForSession(runtimes: HrcRuntimeSnapshot[]): HrcRuntimeSnapshot | undefined {
-  const alive = runtimes.filter((runtime) => runtime.status !== 'terminated')
+  const alive = runtimes.filter((runtime) => !isTerminalRuntimeStatus(runtime.status))
   const candidates = alive.length > 0 ? alive : runtimes
   return candidates.sort((a, b) => {
     const aUpdated = Date.parse((a as unknown as { updatedAt?: string }).updatedAt ?? '')
