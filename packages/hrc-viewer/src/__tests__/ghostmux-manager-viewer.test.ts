@@ -311,7 +311,7 @@ describe('GhostmuxManager.ensureHeadlessViewer (consolidated window/tab/pane)', 
       }
       expect(childIsAlive).toBe(false)
     } finally {
-      if (previousBashEnv === undefined) process.env.BASH_ENV = undefined
+      if (previousBashEnv === undefined) Reflect.deleteProperty(process.env, 'BASH_ENV')
       else process.env.BASH_ENV = previousBashEnv
       await rm(dir, { recursive: true, force: true })
     }

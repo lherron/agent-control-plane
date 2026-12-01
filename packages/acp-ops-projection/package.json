@@ -26,7 +26,7 @@
     "hrc-core": "0.5.13-dev.20261123170738"
   },
   "devDependencies": {
-    "@types/bun": "1.3.14",
+    "@types/bun": "1.4.5",
     "typescript": "^5.8.3"
   }
 }

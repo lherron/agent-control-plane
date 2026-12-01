@@ -264,7 +264,8 @@ describe('shared agent inspection adapter', () => {
         { agentInspectionAuthority: authority }
       )
     } finally {
-      if (previous === undefined) process.env['AGENT_INSPECTION_ADAPTER_SENTINEL'] = undefined
+      if (previous === undefined)
+        Reflect.deleteProperty(process.env, 'AGENT_INSPECTION_ADAPTER_SENTINEL')
       else process.env['AGENT_INSPECTION_ADAPTER_SENTINEL'] = previous
     }
   })

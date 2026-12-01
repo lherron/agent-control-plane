@@ -19,22 +19,22 @@ describe('acp server runtime', () => {
       tempDir = undefined
     }
     if (originalRuntimeDir === undefined) {
-      process.env.ACP_RUNTIME_DIR = undefined
+      Reflect.deleteProperty(process.env, 'ACP_RUNTIME_DIR')
     } else {
       process.env.ACP_RUNTIME_DIR = originalRuntimeDir
     }
     if (originalPort === undefined) {
-      process.env.ACP_PORT = undefined
+      Reflect.deleteProperty(process.env, 'ACP_PORT')
     } else {
       process.env.ACP_PORT = originalPort
     }
     if (originalHost === undefined) {
-      process.env.ACP_HOST = undefined
+      Reflect.deleteProperty(process.env, 'ACP_HOST')
     } else {
       process.env.ACP_HOST = originalHost
     }
     if (originalLogPath === undefined) {
-      process.env.ACP_LOG_PATH = undefined
+      Reflect.deleteProperty(process.env, 'ACP_LOG_PATH')
     } else {
       process.env.ACP_LOG_PATH = originalLogPath
     }

@@ -170,8 +170,8 @@ function createDashboardSocket(input: {
 }
 
 afterEach(() => {
-  process.env['ACP_MOBILE_DASHBOARD_MAX_REPLAY_EVENTS'] = undefined
-  process.env['ACP_MOBILE_DASHBOARD_MAX_REPLAY_AGE_MS'] = undefined
+  Reflect.deleteProperty(process.env, 'ACP_MOBILE_DASHBOARD_MAX_REPLAY_EVENTS')
+  Reflect.deleteProperty(process.env, 'ACP_MOBILE_DASHBOARD_MAX_REPLAY_AGE_MS')
 })
 
 describe('WS /v2/mobile/dashboard federation projection', () => {
