@@ -1,7 +1,7 @@
 /**
  * The acted line (card contract rev 4 §6). After a delivered `answer` or `compose`, ACP sends the live
  * configured Vesta seat exactly
- *   `[c2] acted <scopeRef> <actionId> recommended=<bool> edited=<bool> run=<run_id|accepted>[ answers=…]`
+ *   `[c2] acted <scopeRef> <actionId> recommended=<bool> edited=<bool> run=<run_id|accepted>[ answers=…] open=N[: …]`
  * through the generation-fenced literal input. Best effort: never retried or queued, skipped when Vesta is
  * offline, never sent for refusals, unknown outcomes, replays or jump; its failure never changes the outcome.
  */
@@ -48,7 +48,7 @@ describe('the acted line', () => {
       expect(vestaLines(acp)).toEqual([
         {
           selector: { sessionRef: VESTA_REF },
-          text: `[c2] acted ${SEAT} answers recommended=true edited=false run=${body.receipt?.runId} answers=ship:Ship*`,
+          text: `[c2] acted ${SEAT} answers recommended=true edited=false run=${body.receipt?.runId} answers=ship:Ship* open=0`,
           enter: true,
           fences: { expectedHostSessionId: 'hsid-vesta-fixture', expectedGeneration: 3 },
         } as never,
