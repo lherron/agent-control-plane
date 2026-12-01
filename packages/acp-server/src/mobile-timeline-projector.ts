@@ -151,7 +151,7 @@ type Selection = {
  */
 function scopeFilter(identity: { sessionRef: string }): { scopeRef: string; laneRef: string } {
   const { scopeRef, laneRef } = splitSessionRef(identity.sessionRef)
-  return { scopeRef, laneRef }
+  return { scopeRef, laneRef: laneRef.replace(/^lane:/, '') }
 }
 
 function options(input: Partial<ProjectorOptions> = {}): ProjectorOptions {

@@ -1,0 +1,461 @@
+import { Database } from 'bun:sqlite'
+import { randomUUID } from 'node:crypto'
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { join, resolve } from 'node:path'
+import { writeLogLine } from 'acp-core'
+import {
+  DEFAULT_INTERFACE_MEDIA_STATE_DIR,
+  attachmentSpoolRoot,
+  ensureAttachmentExtension,
+} from './attachments.js'
+
+const IMAGE_TYPES = ['image/png', 'image/jpeg'] as const
+const IMAGE_TTL_SECONDS = 7 * 24 * 60 * 60
+const POST_SEND_RETENTION_MS = 60 * 60 * 1000
+const SWEEP_INTERVAL_MS = 60 * 60 * 1000
+const DISK_CEILING = 512 * 1024 * 1024
+
+export const MOBILE_IMAGE_INPUT = {
+  v: 1,
+  maxBytes: 10 * 1024 * 1024,
+  maxImagesPerInput: 4,
+  types: IMAGE_TYPES,
+  ttlSeconds: IMAGE_TTL_SECONDS,
+} as const
+
+export type MobileImageType = (typeof IMAGE_TYPES)[number]
+export type MobileImage = {
+  uploadId: string
+  contentType: MobileImageType
+  sizeBytes: number
+}
+type Upload = MobileImage & { expiresAt: string }
+type UploadReplay = { kind: 'replay'; upload: Upload } | { kind: 'conflict' }
+type UploadRow = {
+  upload_id: string
+  content_type: MobileImageType
+  size_bytes: number
+  expires_at: number
+  digest: string
+}
+export type MobileInputFailure = { status: number; code: string; message: string }
+export type MobileInputOutcome = {
+  clientInputId: string
+  state: 'recording' | 'delivering' | 'accepted' | 'refused' | 'uncertain'
+  text: string | null
+  attachments: MobileImage[]
+  deliveredText: string | null
+  acceptedAt: string | null
+  generation: number | null
+  inputApplicationId?: string
+  timelineIdentity?: { runId: string; hrcSeq: number }
+  code?: string
+  message?: string
+}
+type InputRow = {
+  id: number
+  request_json: string
+  outcome_json: string
+  status: number | null
+  owner_run_id: string | null
+}
+export type StoredMobileInput = {
+  id: number
+  outcome: MobileInputOutcome
+  status: number | null
+  ownerRunId: string | null
+}
+
+export const INPUT_UNCERTAIN: MobileInputFailure = {
+  status: 409,
+  code: 'input_uncertain',
+  message: 'Delivery could not be confirmed. Use a new input ID to send again.',
+}
+
+const MARK_PENDING_UNCERTAIN = `
+  UPDATE mobile_inputs
+  SET outcome_json = json_set(outcome_json, '$.state', 'uncertain', '$.code', ?, '$.message', ?),
+      status = ?
+  WHERE status IS NULL
+`
+
+function uploadMetadata(row: UploadRow): Upload {
+  return {
+    uploadId: row.upload_id,
+    contentType: row.content_type,
+    sizeBytes: row.size_bytes,
+    expiresAt: new Date(row.expires_at).toISOString(),
+  }
+}
+
+function inputRecord(row: InputRow): StoredMobileInput {
+  return {
+    id: row.id,
+    outcome: JSON.parse(row.outcome_json) as MobileInputOutcome,
+    status: row.status,
+    ownerRunId: row.owner_run_id,
+  }
+}
+
+function isMissing(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
+}
+
+export class MobileImageInputStore {
+  private readonly db: Database
+  private readonly uploadDirectory: string
+  private readonly sweepTimer: ReturnType<typeof setInterval>
+
+  constructor(mediaStateDir = DEFAULT_INTERFACE_MEDIA_STATE_DIR) {
+    const ledgerDirectory = resolve(mediaStateDir, 'mobile-image-input')
+    // The generic Discord media route only serves files exactly two segments below its root.
+    this.uploadDirectory = resolve(attachmentSpoolRoot(mediaStateDir), 'mobile', 'uploads')
+    mkdirSync(ledgerDirectory, { recursive: true, mode: 0o700 })
+    mkdirSync(this.uploadDirectory, { recursive: true, mode: 0o700 })
+    this.db = new Database(join(ledgerDirectory, 'ledger.sqlite'), { strict: true })
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
+      PRAGMA busy_timeout = 2000;
+
+      CREATE TABLE IF NOT EXISTS mobile_uploads (
+        upload_id TEXT PRIMARY KEY,
+        host_session_id TEXT NOT NULL,
+        upload_key TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        digest TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        retain_until INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS mobile_upload_key
+        ON mobile_uploads (host_session_id, upload_key, expires_at DESC);
+      CREATE INDEX IF NOT EXISTS mobile_upload_expiry ON mobile_uploads (expires_at);
+
+      CREATE TABLE IF NOT EXISTS mobile_inputs (
+        id INTEGER PRIMARY KEY,
+        host_session_id TEXT NOT NULL,
+        client_input_id TEXT NOT NULL,
+        has_attachments INTEGER NOT NULL,
+        request_json TEXT NOT NULL,
+        outcome_json TEXT NOT NULL,
+        status INTEGER,
+        owner_run_id TEXT,
+        UNIQUE(host_session_id, client_input_id)
+      );
+      CREATE INDEX IF NOT EXISTS mobile_input_session ON mobile_inputs (host_session_id, id);
+      CREATE INDEX IF NOT EXISTS mobile_input_attachments
+        ON mobile_inputs (host_session_id, id) WHERE has_attachments = 1;
+    `)
+    // A server instance owns this ledger. Work uncommitted by a dead instance cannot run again.
+    this.db
+      .query(MARK_PENDING_UNCERTAIN)
+      .run(INPUT_UNCERTAIN.code, INPUT_UNCERTAIN.message, INPUT_UNCERTAIN.status)
+    this.sweep()
+    this.sweepTimer = setInterval(() => {
+      try {
+        this.sweep()
+      } catch (err) {
+        writeLogLine({
+          level: 'warn',
+          component: 'mobile-image-input',
+          event: 'upload_sweep_failed',
+          err,
+        })
+      }
+    }, SWEEP_INTERVAL_MS)
+    this.sweepTimer.unref()
+  }
+
+  close(): void {
+    clearInterval(this.sweepTimer)
+    this.db.close()
+  }
+
+  private filename(image: { uploadId: string; contentType: MobileImageType }): string {
+    return ensureAttachmentExtension(image.uploadId, image.contentType)
+  }
+
+  path(image: MobileImage): string {
+    return join(this.uploadDirectory, this.filename(image))
+  }
+
+  private sweep(): void {
+    this.db
+      .transaction(() => {
+        this.removeExpired(Date.now())
+        const rows = this.db.query<UploadRow, []>('SELECT * FROM mobile_uploads').all()
+        const liveFiles = new Set(rows.map((row) => this.filename(uploadMetadata(row))))
+        for (const filename of readdirSync(this.uploadDirectory)) {
+          if (!liveFiles.has(filename)) this.removeFile(join(this.uploadDirectory, filename))
+        }
+      })
+      .immediate()
+  }
+
+  private removeFile(path: string): boolean {
+    try {
+      unlinkSync(path)
+      return true
+    } catch (error) {
+      return isMissing(error)
+    }
+  }
+
+  private removeExpired(now: number): void {
+    const rows = this.db
+      .query<UploadRow, [number, number]>(`
+      SELECT * FROM mobile_uploads WHERE expires_at <= ? AND retain_until <= ?
+    `)
+      .all(now, now)
+    const remove = this.db.query('DELETE FROM mobile_uploads WHERE upload_id = ?')
+    for (const row of rows) {
+      if (this.removeFile(this.path(uploadMetadata(row)))) remove.run(row.upload_id)
+    }
+  }
+
+  replayUpload(
+    host: string,
+    key: string,
+    contentType: MobileImageType,
+    digest: string
+  ): UploadReplay | undefined {
+    const existing = this.db
+      .query<UploadRow, [string, string, number]>(`
+      SELECT * FROM mobile_uploads WHERE host_session_id = ? AND upload_key = ? AND expires_at > ?
+      ORDER BY expires_at DESC LIMIT 1
+    `)
+      .get(host, key, Date.now())
+    if (existing === null) return undefined
+    if (existing.digest !== digest || existing.content_type !== contentType)
+      return { kind: 'conflict' }
+    return { kind: 'replay', upload: uploadMetadata(existing) }
+  }
+
+  upload(
+    host: string,
+    key: string,
+    contentType: MobileImageType,
+    digest: string,
+    bytes: Uint8Array
+  ): { kind: 'created'; upload: Upload } | { kind: 'full' } | UploadReplay {
+    let writtenPath: string | undefined
+    try {
+      return this.db
+        .transaction(() => {
+          const now = Date.now()
+          this.removeExpired(now)
+          const replay = this.replayUpload(host, key, contentType, digest)
+          if (replay !== undefined) return replay
+
+          // Count actual files so a failed unlink or interrupted write cannot bypass the ceiling.
+          let usedBytes = 0
+          for (const filename of readdirSync(this.uploadDirectory)) {
+            usedBytes += statSync(join(this.uploadDirectory, filename)).size
+          }
+          if (usedBytes + bytes.byteLength > DISK_CEILING) return { kind: 'full' } as const
+
+          const uploadId = randomUUID()
+          const path = this.path({ uploadId, contentType, sizeBytes: bytes.byteLength })
+          const fd = openSync(path, 'wx', 0o600)
+          writtenPath = path
+          try {
+            writeFileSync(fd, bytes)
+            fsyncSync(fd)
+          } finally {
+            closeSync(fd)
+          }
+
+          const expires = now + IMAGE_TTL_SECONDS * 1000
+          this.db
+            .query(`
+          INSERT INTO mobile_uploads (upload_id, host_session_id, upload_key, content_type, size_bytes, digest, expires_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `)
+            .run(uploadId, host, key, contentType, bytes.byteLength, digest, expires)
+          return {
+            kind: 'created',
+            upload: {
+              uploadId,
+              contentType,
+              sizeBytes: bytes.byteLength,
+              expiresAt: new Date(expires).toISOString(),
+            },
+          } as const
+        })
+        .immediate()
+    } catch (error) {
+      if (writtenPath !== undefined) this.removeFile(writtenPath)
+      throw error
+    }
+  }
+
+  private findUpload(host: string, uploadId: string, now: number): UploadRow | null {
+    return this.db
+      .query<UploadRow, [string, string, number]>(`
+      SELECT * FROM mobile_uploads WHERE host_session_id = ? AND upload_id = ? AND expires_at > ?
+    `)
+      .get(host, uploadId, now)
+  }
+
+  readUpload(
+    host: string,
+    uploadId: string
+  ): { contentType: MobileImageType; bytes: Buffer } | undefined {
+    return this.db
+      .transaction(() => {
+        const row = this.findUpload(host, uploadId, Date.now())
+        if (row === null) return undefined
+        try {
+          return {
+            contentType: row.content_type,
+            bytes: readFileSync(this.path(uploadMetadata(row))),
+          }
+        } catch (error) {
+          if (!isMissing(error)) throw error
+          return undefined
+        }
+      })
+      .immediate()
+  }
+
+  reserve(
+    host: string,
+    key: string,
+    requestJson: string,
+    text: string | null,
+    hasAttachments: boolean
+  ): { kind: 'new' | 'replay'; record: StoredMobileInput } | { kind: 'conflict' } {
+    return this.db
+      .transaction(() => {
+        const row = this.inputRow(host, key)
+        if (row !== null) {
+          return row.request_json === requestJson
+            ? ({ kind: 'replay', record: inputRecord(row) } as const)
+            : ({ kind: 'conflict' } as const)
+        }
+        const outcome: MobileInputOutcome = {
+          clientInputId: key,
+          state: 'recording',
+          text,
+          attachments: [],
+          deliveredText: null,
+          acceptedAt: null,
+          generation: null,
+        }
+        const result = this.db
+          .query(`
+        INSERT INTO mobile_inputs (host_session_id, client_input_id, has_attachments, request_json, outcome_json)
+        VALUES (?, ?, ?, ?, ?)
+      `)
+          .run(host, key, Number(hasAttachments), requestJson, JSON.stringify(outcome))
+        return {
+          kind: 'new',
+          record: { id: Number(result.lastInsertRowid), outcome, status: null, ownerRunId: null },
+        } as const
+      })
+      .immediate()
+  }
+
+  startDelivery(
+    host: string,
+    record: StoredMobileInput,
+    uploadIds: string[],
+    generation: number,
+    render: (attachments: MobileImage[]) => string
+  ): MobileInputOutcome | undefined {
+    return this.db
+      .transaction(() => {
+        const now = Date.now()
+        const attachments: MobileImage[] = []
+        for (const uploadId of uploadIds) {
+          const row = this.findUpload(host, uploadId, now)
+          if (row === null) return undefined
+          const image = { uploadId, contentType: row.content_type, sizeBytes: row.size_bytes }
+          try {
+            if (!statSync(this.path(image)).isFile()) return undefined
+          } catch (error) {
+            if (!isMissing(error)) throw error
+            return undefined
+          }
+          attachments.push(image)
+        }
+        for (const { uploadId } of attachments) {
+          this.db
+            .query(`
+          UPDATE mobile_uploads SET retain_until = MAX(retain_until, ?) WHERE upload_id = ?
+        `)
+            .run(now + POST_SEND_RETENTION_MS, uploadId)
+        }
+        const outcome: MobileInputOutcome = {
+          ...record.outcome,
+          state: 'delivering',
+          attachments,
+          deliveredText: render(attachments),
+          generation,
+        }
+        this.db
+          .query('UPDATE mobile_inputs SET outcome_json = ? WHERE id = ?')
+          .run(JSON.stringify(outcome), record.id)
+        return outcome
+      })
+      .immediate()
+  }
+
+  storeOutcome(id: number, outcome: MobileInputOutcome, status: number, runId?: string): void {
+    this.db
+      .query('UPDATE mobile_inputs SET outcome_json = ?, status = ?, owner_run_id = ? WHERE id = ?')
+      .run(JSON.stringify(outcome), status, runId ?? null, id)
+  }
+
+  abandonPending(id: number): void {
+    this.db
+      .query(`${MARK_PENDING_UNCERTAIN} AND id = ?`)
+      .run(INPUT_UNCERTAIN.code, INPUT_UNCERTAIN.message, INPUT_UNCERTAIN.status, id)
+  }
+
+  saveTimelineIdentity(
+    id: number,
+    identity: NonNullable<MobileInputOutcome['timelineIdentity']>
+  ): void {
+    this.db
+      .query(`
+      UPDATE mobile_inputs SET outcome_json = json_set(outcome_json, '$.timelineIdentity', json(?))
+      WHERE id = ?
+    `)
+      .run(JSON.stringify(identity), id)
+  }
+
+  private inputRow(host: string, key: string): InputRow | null {
+    return this.db
+      .query<InputRow, [string, string]>(`
+      SELECT * FROM mobile_inputs WHERE host_session_id = ? AND client_input_id = ?
+    `)
+      .get(host, key)
+  }
+
+  lookup(host: string, key: string): StoredMobileInput | undefined {
+    const row = this.inputRow(host, key)
+    if (row !== null) return inputRecord(row)
+  }
+
+  list(host: string, before: number, limit: number, imagesOnly: boolean): StoredMobileInput[] {
+    const rows = this.db
+      .query<InputRow, [string, number, number]>(`
+      SELECT * FROM mobile_inputs WHERE host_session_id = ? AND id < ?
+      ${imagesOnly ? 'AND has_attachments = 1' : ''} ORDER BY id DESC LIMIT ?
+    `)
+      .all(host, before, limit)
+    return rows.map(inputRecord)
+  }
+}

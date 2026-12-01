@@ -1,5 +1,6 @@
 import { json } from '../http.js'
 import { mobileUnauthorizedResponse } from '../mobile-auth/gate.js'
+import { MOBILE_IMAGE_INPUT } from '../mobile-image-input-store.js'
 import { parseJsonBody, readOptionalTrimmedStringField, requireRecord } from '../parsers/body.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteHandler } from '../routing/route-context.js'
@@ -53,6 +54,7 @@ export const handleMobileHealth: RouteHandler = async ({ deps }) => {
     dashboard: hrcClient !== undefined,
     diagnostics: hrcClient !== undefined,
     input: hrcClient !== undefined,
+    ...(deps.mobileImageInputStore === undefined ? {} : { imageInput: true as const }),
     interrupt: hrcClient !== undefined,
     pairing: true,
     federationDashboard:
@@ -89,6 +91,7 @@ export const handleMobileHealth: RouteHandler = async ({ deps }) => {
       },
     },
     capabilities,
+    ...(capabilities.imageInput === true ? { imageInput: MOBILE_IMAGE_INPUT } : {}),
   })
 }
 

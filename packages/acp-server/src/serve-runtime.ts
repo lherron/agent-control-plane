@@ -25,6 +25,7 @@ import {
 } from './jobs/node-identity.js'
 import { resolveLauncherDeps } from './launcher-deps.js'
 import { resolveMobileAuthStore } from './mobile-auth/store.js'
+import { MobileImageInputStore } from './mobile-image-input-store.js'
 import { startServeWorkers } from './serve-workers.js'
 import {
   type AcpServerCliOptions,
@@ -248,6 +249,9 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   // router + WS upgrade path), and two stores over one flat file would mean two
   // writers and a gate that could disagree with itself between HTTP and WS.
   serverDeps.mobileAuthStore = resolveMobileAuthStore()
+  const mobileImageInputStore =
+    launcherDeps.hrcClient === undefined ? undefined : new MobileImageInputStore()
+  Object.assign(serverDeps, { mobileImageInputStore })
   const acpServer = createAcpServer(serverDeps)
   const resolvedDeps = resolveAcpServerDeps(serverDeps)
   const accessLogger = await createAccessLogger(process.env['ACP_ACCESS_LOG_PATH'])
@@ -305,6 +309,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       conversationStore?.close()
       interfaceStore.close()
       stateStore.close()
+      mobileImageInputStore?.close()
       await capabilityHost.shutdown()
       await wrkfLifecycle.close()
     },

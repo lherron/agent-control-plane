@@ -34,6 +34,11 @@ import { handleCancelLedgerInput } from '../handlers/ledger-input-cancel.js'
 import { handleGetMediaAttachment } from '../handlers/media-attachments.js'
 import { handleMobileApi } from '../handlers/mobile-apis.js'
 import { handleMobileAttachInfo } from '../handlers/mobile-attach-info.js'
+import { handleMobileImageRead, handleMobileImageUpload } from '../handlers/mobile-image-upload.js'
+import {
+  handleMobileInputList,
+  handleMobileInputLookup,
+} from '../handlers/mobile-input-outcomes.js'
 import {
   handleJobhuntAsk,
   handleJobhuntDecision,
@@ -318,6 +323,18 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/mobile/c2/v2/actions/:requestId', handleC2Reconcile),
     createParamRoute('GET', '/v1/mobile/c2/v2/artifacts/:id', handleC2Artifact),
     createParamRoute('POST', '/v1/mobile/sessions/:hostSessionId/input', handleMobileInput),
+    createParamRoute('POST', '/v1/mobile/sessions/:hostSessionId/uploads', handleMobileImageUpload),
+    createParamRoute(
+      'GET',
+      '/v1/mobile/sessions/:hostSessionId/uploads/:uploadId',
+      handleMobileImageRead
+    ),
+    createParamRoute('GET', '/v1/mobile/sessions/:hostSessionId/inputs', handleMobileInputList),
+    createParamRoute(
+      'GET',
+      '/v1/mobile/sessions/:hostSessionId/inputs/:clientInputId',
+      handleMobileInputLookup
+    ),
     createParamRoute('POST', '/v1/mobile/sessions/:hostSessionId/interrupt', handleMobileInterrupt),
     createParamRoute('POST', '/v1/mobile/sessions/:hostSessionId/restart', handleMobileRestart),
     createParamRoute('POST', '/v2/mobile/sessions/:hostSessionId/restart', handleMobileRestartV2),

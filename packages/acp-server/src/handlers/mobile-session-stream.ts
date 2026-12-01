@@ -358,7 +358,7 @@ export async function openMobileSessionWebSocket(
         ledgerIncarnationId: timelineHrcLedgerIncarnationId,
         afterSeq: options.fromSeq ?? 0,
         scopeRef: lane.scopeRef,
-        laneRef: lane.laneRef,
+        laneRef: lane.laneRef.replace(/^lane:/, ''),
         hostSessionId: timelineIdentity.hostSessionId,
         generation: timelineIdentity.generation,
         signal: abortController.signal,

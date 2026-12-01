@@ -88,6 +88,7 @@ export type MobileSessionSummary = {
   lastActivityAt?: string | undefined
   capabilities: {
     input: boolean
+    imageInput?: boolean | undefined
     interrupt: boolean
     launchHeadlessTurn: boolean
     history: boolean
@@ -253,6 +254,20 @@ export function mobileStatus(status: string, runtime?: HrcRuntimeSnapshot): Mobi
   }
 }
 
+const IMAGE_INPUT_RUNTIME_STATES = new Set(['ready', 'idle', 'running', 'busy', 'awaiting_input'])
+
+export function supportsMobileImageInput(runtime?: HrcRuntimeSnapshot): boolean {
+  return (
+    runtime !== undefined &&
+    (runtime.transport === 'tmux' || runtime.transport === 'hrcpty') &&
+    runtime.supportsInflightInput === true &&
+    runtime.controllerKind === 'harness-broker' &&
+    typeof runtime.activeInvocationId === 'string' &&
+    runtime.activeInvocationId.length > 0 &&
+    IMAGE_INPUT_RUNTIME_STATES.has(runtime.status)
+  )
+}
+
 export function projectSession(input: {
   record: HrcSessionRecord
   runtime?: HrcRuntimeSnapshot | undefined
@@ -336,6 +351,7 @@ export function projectSession(input: {
       input.record.updatedAt,
     capabilities: {
       input: supportsInput,
+      imageInput: supportsMobileImageInput(input.runtime),
       interrupt: runtimeActive || input.runtime !== undefined,
       launchHeadlessTurn: false,
       history: true,

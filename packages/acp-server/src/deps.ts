@@ -58,6 +58,7 @@ import { InMemoryRunStore, type RunStore, type StoredRun } from './domain/run-st
 import type { AcpHrcSdkClient } from './hrc-client.js'
 import type { JobExecPolicy } from './jobs/exec-policy.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
+import type { MobileImageInputStore } from './mobile-image-input-store.js'
 import type { SeatHandoffCall, SeatRestartCall } from './seat-restart-client.js'
 import { acpStateDir } from './state-dir.js'
 import type { AcpWrkfWorkflowPort } from './wrkf/port.js'
@@ -319,6 +320,7 @@ export interface AcpServerDeps {
   runStore?: RunStore | undefined
   runLivenessResolver?: RunLivenessResolver | undefined
   mediaStateDir?: string | undefined
+  mobileImageInputStore?: MobileImageInputStore | undefined
   /**
    * Base URL other nodes use to reach this server (first non-loopback bind).
    * Spooled inbound attachments are announced as `<base>/v1/media/attachments/...`
