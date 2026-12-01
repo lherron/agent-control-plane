@@ -48,19 +48,30 @@ type UploadRow = {
   expires_at: number
   digest: string
 }
-export type MobileInputFailure = { status: number; code: string; message: string }
+export type MobileInputFailure = { status: number; code: string; message: string; reason?: string }
 export type MobileInputOutcome = {
   clientInputId: string
-  state: 'recording' | 'delivering' | 'accepted' | 'refused' | 'uncertain'
+  state:
+    | 'recording'
+    | 'delivering'
+    | 'queued'
+    | 'accepted'
+    | 'refused'
+    | 'uncertain'
+    | 'not_admitted'
   text: string | null
   attachments: MobileImage[]
   deliveredText: string | null
   acceptedAt: string | null
+  queuedAt?: string
+  final?: boolean
+  recheckAfter?: string
   generation: number | null
   inputApplicationId?: string
   timelineIdentity?: { runId: string; hrcSeq: number }
   code?: string
   message?: string
+  reason?: string
 }
 type InputRow = {
   id: number
@@ -74,6 +85,8 @@ export type StoredMobileInput = {
   outcome: MobileInputOutcome
   status: number | null
   ownerRunId: string | null
+  encoded: string
+  queue?: { processId?: string; attemptEndedAt?: number }
 }
 
 export const INPUT_UNCERTAIN: MobileInputFailure = {
@@ -99,11 +112,16 @@ function uploadMetadata(row: UploadRow): Upload {
 }
 
 function inputRecord(row: InputRow): StoredMobileInput {
+  const { _queue, ...outcome } = JSON.parse(row.outcome_json) as MobileInputOutcome & {
+    _queue?: NonNullable<StoredMobileInput['queue']>
+  }
   return {
     id: row.id,
-    outcome: JSON.parse(row.outcome_json) as MobileInputOutcome,
+    outcome,
     status: row.status,
     ownerRunId: row.owner_run_id,
+    encoded: row.outcome_json,
+    ...(_queue === undefined ? {} : { queue: _queue }),
   }
 }
 
@@ -112,6 +130,7 @@ function isMissing(error: unknown): boolean {
 }
 
 export class MobileImageInputStore {
+  readonly processId = randomUUID()
   private readonly db: Database
   private readonly uploadDirectory: string
   private readonly sweepTimer: ReturnType<typeof setInterval>
@@ -154,6 +173,7 @@ export class MobileImageInputStore {
         UNIQUE(host_session_id, client_input_id)
       );
       CREATE INDEX IF NOT EXISTS mobile_input_session ON mobile_inputs (host_session_id, id);
+      CREATE INDEX IF NOT EXISTS mobile_input_client_id ON mobile_inputs (client_input_id);
       CREATE INDEX IF NOT EXISTS mobile_input_attachments
         ON mobile_inputs (host_session_id, id) WHERE has_attachments = 1;
     `)
@@ -338,6 +358,7 @@ export class MobileImageInputStore {
   ): { kind: 'new' | 'replay'; record: StoredMobileInput } | { kind: 'conflict' } {
     return this.db
       .transaction(() => {
+        if (this.hasOtherInputHost(host, key, true)) return { kind: 'conflict' } as const
         const row = this.inputRow(host, key)
         if (row !== null) {
           return row.request_json === requestJson
@@ -353,16 +374,56 @@ export class MobileImageInputStore {
           acceptedAt: null,
           generation: null,
         }
+        const encoded = JSON.stringify(outcome)
         const result = this.db
           .query(`
         INSERT INTO mobile_inputs (host_session_id, client_input_id, has_attachments, request_json, outcome_json)
         VALUES (?, ?, ?, ?, ?)
       `)
-          .run(host, key, Number(hasAttachments), requestJson, JSON.stringify(outcome))
+          .run(host, key, Number(hasAttachments), requestJson, encoded)
         return {
           kind: 'new',
-          record: { id: Number(result.lastInsertRowid), outcome, status: null, ownerRunId: null },
+          record: {
+            id: Number(result.lastInsertRowid),
+            outcome,
+            status: null,
+            ownerRunId: null,
+            encoded,
+          },
         } as const
+      })
+      .immediate()
+  }
+
+  private hasOtherInputHost(host: string, key: string, queueOnly: boolean): boolean {
+    return (
+      this.db
+        .query(`
+      SELECT 1 FROM mobile_inputs WHERE client_input_id = ? AND host_session_id <> ?
+      AND (? = 0 OR json_type(outcome_json, '$._queue') = 'object') LIMIT 1
+    `)
+        .get(key, host, Number(queueOnly)) !== null
+    )
+  }
+
+  bindQueue(host: string, record: StoredMobileInput): StoredMobileInput | undefined {
+    return this.db
+      .transaction(() => {
+        if (this.hasOtherInputHost(host, record.outcome.clientInputId, false)) return undefined
+        return this.storeQueueOutcome(record, record.outcome, null, {})
+      })
+      .immediate()
+  }
+
+  claimQueueRetry(record: StoredMobileInput): StoredMobileInput | undefined {
+    return this.db
+      .transaction(() => {
+        const current = this.readInputById(record.id)
+        if (current.encoded !== record.encoded || current.outcome.state !== 'not_admitted') {
+          return undefined
+        }
+        const { code, message, final, recheckAfter, ...outcome } = current.outcome
+        return this.storeQueueOutcome(current, { ...outcome, state: 'recording' }, null, {})
       })
       .immediate()
   }
@@ -404,9 +465,14 @@ export class MobileImageInputStore {
           deliveredText: render(attachments),
           generation,
         }
+        const encoded = JSON.stringify(
+          record.queue === undefined
+            ? outcome
+            : { ...outcome, _queue: { processId: this.processId } }
+        )
         this.db
           .query('UPDATE mobile_inputs SET outcome_json = ? WHERE id = ?')
-          .run(JSON.stringify(outcome), record.id)
+          .run(encoded, record.id)
         return outcome
       })
       .immediate()
@@ -416,6 +482,41 @@ export class MobileImageInputStore {
     this.db
       .query('UPDATE mobile_inputs SET outcome_json = ?, status = ?, owner_run_id = ? WHERE id = ?')
       .run(JSON.stringify(outcome), status, runId ?? null, id)
+  }
+
+  storeQueueOutcome(
+    record: StoredMobileInput,
+    outcome: MobileInputOutcome,
+    status: number | null,
+    queue = record.queue,
+    runId = record.ownerRunId
+  ): StoredMobileInput {
+    const row = this.db
+      .query<
+        InputRow,
+        [string, number | null, string | null, number, string, number | null, string | null]
+      >(`
+      UPDATE mobile_inputs SET outcome_json = ?, status = ?, owner_run_id = ?
+      WHERE id = ? AND outcome_json = ? AND status IS ? AND owner_run_id IS ? RETURNING *
+    `)
+      .get(
+        JSON.stringify({ ...outcome, _queue: queue }),
+        status,
+        runId,
+        record.id,
+        record.encoded,
+        record.status,
+        record.ownerRunId
+      )
+    return row === null ? this.readInputById(record.id) : inputRecord(row)
+  }
+
+  private readInputById(id: number): StoredMobileInput {
+    const row = this.db
+      .query<InputRow, [number]>('SELECT * FROM mobile_inputs WHERE id = ?')
+      .get(id)
+    if (row === null) throw new Error('Mobile input reservation is missing.')
+    return inputRecord(row)
   }
 
   abandonPending(id: number): void {

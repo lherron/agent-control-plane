@@ -10,6 +10,7 @@ import { badRequest, json } from '../http.js'
 import {
   INPUT_UNCERTAIN,
   MOBILE_IMAGE_INPUT,
+  type MobileImageInputStore,
   type MobileInputFailure,
   type MobileInputOutcome,
   type StoredMobileInput,
@@ -26,11 +27,16 @@ import {
   INPUT_UNAVAILABLE,
   findMobileTimelineIdentity,
   inputError,
+  mobileQueueKey,
+  queueUncertainOutcome,
+  reconcileMobileQueueInput,
 } from './mobile-input-outcomes.js'
 import {
+  isMobileDesktopRuntime,
   latestRuntimeForSession,
   sessionRef,
   supportsMobileImageInput,
+  supportsMobileQueueInput,
 } from './mobile-session-projection.js'
 
 export const REMOTE_CONTROL_UNAVAILABLE_MESSAGE =
@@ -218,6 +224,17 @@ const INELIGIBLE_TERMINAL: MobileInputFailure = {
   code: 'session_not_interactive',
   message: 'This session cannot accept mobile images.',
 }
+const QUEUE_UNSUPPORTED: MobileInputFailure = {
+  status: 409,
+  code: 'queue_input_unsupported',
+  message: 'The target has no serving Codex Desktop queue.',
+  reason: 'desktop_queue_unavailable',
+}
+const INPUT_CONFLICT: MobileInputFailure = {
+  status: 409,
+  code: 'input_conflict',
+  message: 'Input ID was used for a different request.',
+}
 const REMOTE_INPUT: MobileInputFailure = {
   status: 422,
   code: 'remote_control_unavailable',
@@ -251,6 +268,9 @@ function savedInputResponse(record: StoredMobileInput): Response {
   if (state === 'recording' || state === 'delivering') {
     return json({ ok: false, clientInputId, state }, 202)
   }
+  if (state === 'queued') {
+    return json({ ok: true, clientInputId, state, queuedAt: outcome.queuedAt }, 202)
+  }
   if (state === 'accepted') return json({ ok: true, clientInputId, acceptedAt })
   if (outcome.code === 'malformed_request') return malformedMobileText()
   return inputError(
@@ -258,6 +278,7 @@ function savedInputResponse(record: StoredMobileInput): Response {
       status: status ?? INPUT_UNCERTAIN.status,
       code: outcome.code ?? INPUT_UNCERTAIN.code,
       message: outcome.message ?? INPUT_UNCERTAIN.message,
+      ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
     },
     clientInputId
   )
@@ -282,8 +303,13 @@ function imageRequest(body: Record<string, unknown>): ImageRequest {
     if (typeof id !== 'string' || id.length === 0 || id.length > 160) return INVALID_INPUT
     uploadIds.push(id)
   }
-  const rawFence = body['fences']
-  if (!isRecord(rawFence)) return INVALID_IMAGE_FENCE
+  const fences = exactInputFence(body['fences'])
+  if (fences === undefined) return INVALID_IMAGE_FENCE
+  return { uploadIds, fences }
+}
+
+function exactInputFence(rawFence: unknown): HrcFence | undefined {
+  if (!isRecord(rawFence)) return undefined
   const expectedHostSessionId = rawFence['expectedHostSessionId']
   const expectedGeneration = rawFence['expectedGeneration']
   if (
@@ -294,9 +320,107 @@ function imageRequest(body: Record<string, unknown>): ImageRequest {
     expectedGeneration < 0 ||
     (rawFence['followLatest'] !== undefined && rawFence['followLatest'] !== false)
   ) {
-    return INVALID_IMAGE_FENCE
+    return undefined
   }
-  return { uploadIds, fences: { expectedHostSessionId, expectedGeneration } }
+  return { expectedHostSessionId, expectedGeneration }
+}
+
+function desktopInputFence(
+  body: Record<string, unknown>,
+  host: string,
+  generation: number,
+  runtime: HrcRuntimeSnapshot | undefined
+): { fences: HrcFence } | MobileInputFailure {
+  if (body['enter'] !== undefined && body['enter'] !== true) return INVALID_INPUT
+  const fences = exactInputFence(body['fences'])
+  if (fences === undefined) {
+    return { ...INVALID_IMAGE_FENCE, message: 'Desktop input requires both fences.' }
+  }
+  if (fences.expectedHostSessionId !== host || fences.expectedGeneration !== generation) {
+    return STALE_CONTEXT
+  }
+  if (!supportsMobileQueueInput(runtime)) return QUEUE_UNSUPPORTED
+  return { fences }
+}
+
+async function dispatchMobileQueue(
+  hrc: AcpHrcClient,
+  store: MobileImageInputStore,
+  host: string,
+  record: StoredMobileInput,
+  fences: HrcFence
+): Promise<Response> {
+  const { outcome } = record
+  const { clientInputId, generation } = outcome
+  const finishRefusal = (failure: MobileInputFailure) =>
+    savedInputResponse(
+      store.storeQueueOutcome(
+        record,
+        {
+          ...outcome,
+          state: 'refused',
+          code: failure.code,
+          message: failure.message,
+          ...(failure.reason === undefined ? {} : { reason: failure.reason }),
+        },
+        failure.status
+      )
+    )
+  if (hrc.dispatchMobileQueueInput === undefined || hrc.readMobileQueueRun === undefined) {
+    return finishRefusal(INPUT_UNAVAILABLE)
+  }
+  try {
+    const receipt = await hrc.dispatchMobileQueueInput({
+      hostSessionId: host,
+      fences,
+      prompt: outcome.deliveredText ?? '',
+      idempotencyKey: mobileQueueKey(host, clientInputId),
+      waitFor: 'accepted',
+    })
+    if (receipt.admission === 'rejected' && receipt.submissionId) {
+      return finishRefusal({
+        status: 422,
+        code: receipt.error?.code ?? 'input_refused',
+        message:
+          receipt.reason ?? receipt.error?.message ?? 'The desktop broker refused this input.',
+      })
+    }
+    if (receipt.hostSessionId !== host || receipt.generation !== generation || !receipt.runId) {
+      throw new Error('HRC admission did not identify the fenced Desktop run.')
+    }
+    const admitted = receipt.admission === 'admitted' && Boolean(receipt.submissionId)
+    return savedInputResponse(
+      store.storeQueueOutcome(
+        record,
+        {
+          ...outcome,
+          state: admitted ? 'queued' : 'delivering',
+          ...(admitted ? { queuedAt: new Date().toISOString() } : {}),
+        },
+        202,
+        record.queue,
+        receipt.runId
+      )
+    )
+  } catch (error) {
+    if (error instanceof HrcDomainError) {
+      if (error.code === 'stale_context') return finishRefusal(STALE_CONTEXT)
+      const detail = isRecord(error.detail) ? error.detail : {}
+      const reason = detail['reason'] ?? detail['code'] ?? error.code
+      if (typeof reason === 'string' && reason.startsWith('participant_')) {
+        return finishRefusal({ ...QUEUE_UNSUPPORTED, message: error.message, reason })
+      }
+    }
+    const attemptEndedAt = Date.now()
+    return savedInputResponse(
+      store.storeQueueOutcome(
+        record,
+        queueUncertainOutcome(outcome, attemptEndedAt),
+        INPUT_UNCERTAIN.status,
+        { processId: store.processId, attemptEndedAt }
+      )
+    )
+  }
 }
 
 function imageCaption(text: string): string {
@@ -370,7 +494,8 @@ async function deliverLegacyMobileText(
   text: string
 ): Promise<Response> {
   try {
-    const { record } = await resolveMobileSessionByHostSessionId(hrcClient, hostSessionId)
+    const { record, runtime } = await resolveMobileSessionByHostSessionId(hrcClient, hostSessionId)
+    if (isMobileDesktopRuntime(runtime)) return inputError(INPUT_UNAVAILABLE, clientInputId)
     await hrcClient.deliverLiteralBySelector({
       selector: { sessionRef: sessionRef(record.scopeRef, record.laneRef) },
       text,
@@ -426,25 +551,35 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
       text || null,
       hasAttachments
     )
-    if (reservation.kind === 'conflict') {
-      return inputError(
-        {
-          status: 409,
-          code: 'input_conflict',
-          message: 'Input ID was used for a different request.',
-        },
-        clientInputId
-      )
+    if (reservation.kind === 'conflict') return inputError(INPUT_CONFLICT, clientInputId)
+    let record = reservation.record
+    if (reservation.kind === 'replay') {
+      if (record.queue === undefined) return savedInputResponse(record)
+      if (record.outcome.state !== 'not_admitted') {
+        return savedInputResponse(await reconcileMobileQueueInput(store, record, host, hrc))
+      }
+      const retry = store.claimQueueRetry(record)
+      if (retry === undefined) {
+        return savedInputResponse(store.lookup(host, clientInputId) ?? record)
+      }
+      record = retry
     }
-    if (reservation.kind === 'replay') return savedInputResponse(reservation.record)
-    outcome = reservation.record.outcome
-    const id = reservation.record.id
+    outcome = record.outcome
+    const id = record.id
     recordId = id
 
     const finish = (failure: MobileInputFailure): Response => {
-      const { status, code, message } = failure
+      const { status, code, message, reason } = failure
       const state = code === INPUT_UNCERTAIN.code ? 'uncertain' : 'refused'
-      store.storeOutcome(id, { ...outcome, state, code, message }, status)
+      const failed = {
+        ...outcome,
+        state,
+        code,
+        message,
+        ...(reason === undefined ? {} : { reason }),
+      } as const
+      if (record.queue === undefined) store.storeOutcome(id, failed, status)
+      else store.storeQueueOutcome(record, failed, status)
       return inputError(failure, clientInputId)
     }
 
@@ -481,7 +616,18 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
       )
     }
     const { generation, scopeRef, laneRef } = target.record
-    if (image !== undefined) {
+    const desktop = record.queue !== undefined || isMobileDesktopRuntime(target.runtime)
+    let queueFences: HrcFence | undefined
+    if (desktop) {
+      if (record.queue === undefined) {
+        const bound = store.bindQueue(host, record)
+        if (bound === undefined) return finish(INPUT_CONFLICT)
+        record = bound
+      }
+      const fence = desktopInputFence(body, host, generation, target.runtime)
+      if ('code' in fence) return finish(fence)
+      queueFences = fence.fences
+    } else if (image !== undefined) {
       if (
         image.fences.expectedHostSessionId !== host ||
         image.fences.expectedGeneration !== generation
@@ -494,7 +640,7 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
     const caption = imageCaption(text)
     const prepared = store.startDelivery(
       host,
-      reservation.record,
+      record,
       image?.uploadIds ?? [],
       generation,
       (attachments) => {
@@ -515,6 +661,11 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
       })
     }
     outcome = prepared
+    if (queueFences !== undefined) {
+      const delivery = store.lookup(host, clientInputId)
+      if (delivery === undefined) throw new Error('Mobile Desktop input reservation is missing.')
+      return await dispatchMobileQueue(hrc, store, host, delivery, queueFences)
+    }
 
     let runId: string | undefined
     try {

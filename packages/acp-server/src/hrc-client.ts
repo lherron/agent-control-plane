@@ -2,7 +2,13 @@
  * ACP's HRC client: the pinned hrc-sdk `HrcClient` plus the HRC routes ACP reads that it has no method for yet.
  */
 import type { SessionRef } from 'agent-scope'
-import type { HrcRuntimeSnapshot, HrcSessionRecord } from 'hrc-core'
+import type {
+  DispatchTurnRequest,
+  DispatchTurnResponse,
+  HrcRunRecord,
+  HrcRuntimeSnapshot,
+  HrcSessionRecord,
+} from 'hrc-core'
 import { HrcDomainError, resolveControlSocketPath } from 'hrc-core'
 import { HrcClient } from 'hrc-sdk'
 import type {
@@ -78,6 +84,40 @@ function eventParams(q: HrcEventSelectors): Params {
 }
 
 export class AcpHrcSdkClient extends HrcClient implements HrcRouteReader {
+  dispatchMobileQueueInput(input: DispatchTurnRequest): Promise<DispatchTurnResponse> {
+    return this.postJson('/v1/turns', input, AbortSignal.timeout(10_000))
+  }
+
+  async readMobileQueueRun(
+    hostSessionId: string,
+    generation: number,
+    dispatchIdempotencyKey: string,
+    ownerRunId?: string
+  ): Promise<HrcRunRecord | undefined> {
+    const result = await this.unixFetch(
+      `/v1/runs${query({ hostSessionId, generation, dispatchIdempotencyKey, runId: ownerRunId, limit: 2 })}`,
+      { method: 'GET', signal: AbortSignal.timeout(5_000) }
+    )
+    if (!result.ok) await this.throwTypedError(result)
+    const runs = (await result.json()) as HrcRunRecord[]
+    if (
+      !Array.isArray(runs) ||
+      runs.length > 1 ||
+      runs.some(
+        (run) =>
+          typeof run.runId !== 'string' ||
+          run.runId.length === 0 ||
+          (ownerRunId !== undefined && run.runId !== ownerRunId) ||
+          run.hostSessionId !== hostSessionId ||
+          run.generation !== generation ||
+          run.dispatchIdempotencyKey !== dispatchIdempotencyKey
+      )
+    ) {
+      throw new Error('HRC did not return an exact queue run lookup.')
+    }
+    return runs[0]
+  }
+
   /** Thread routes use HRC's independently fenced continuity work register. */
   getSessionWork(scopeRef: string): Promise<SessionWorkState> {
     return this.getJson(`/v1/sessions/work?scopeRef=${encodeURIComponent(scopeRef)}&laneRef=main`)

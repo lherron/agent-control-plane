@@ -1,3 +1,4 @@
+import type { HrcRunRecord } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
 import { json } from '../http.js'
 import type {
@@ -5,6 +6,7 @@ import type {
   MobileInputFailure,
   StoredMobileInput,
 } from '../mobile-image-input-store.js'
+import { INPUT_UNCERTAIN } from '../mobile-image-input-store.js'
 import { isRecord } from '../parsers/body.js'
 import type { RouteHandler } from '../routing/route-context.js'
 
@@ -14,6 +16,196 @@ export const INPUT_UNAVAILABLE: MobileInputFailure = {
   message: 'Mobile input storage or its local HRC connection is unavailable.',
 }
 
+const QUEUE_RETRY_MARGIN_MS = 30_000
+
+export function mobileQueueKey(host: string, clientInputId: string): string {
+  return `mobile-desktop:${host}:${clientInputId}`
+}
+
+export function queueUncertainOutcome(
+  outcome: StoredMobileInput['outcome'],
+  attemptEndedAt: number
+): StoredMobileInput['outcome'] {
+  return {
+    ...outcome,
+    state: 'uncertain',
+    code: INPUT_UNCERTAIN.code,
+    message: 'Check the exact input outcome before resending.',
+    final: false,
+    recheckAfter: new Date(attemptEndedAt + QUEUE_RETRY_MARGIN_MS).toISOString(),
+  }
+}
+
+async function hasQueueRejection(
+  hrc: AcpHrcClient,
+  hostSessionId: string,
+  generation: number,
+  run: HrcRunRecord
+): Promise<boolean> {
+  const { runId, runtimeId, brokerSubmissionId } = run
+  const { events } = await hrc.tailEvents({
+    hostSessionId,
+    generation,
+    runId,
+    eventKind: 'submission.admission',
+    limit: 20,
+  })
+  const rejected = events.some((event) => {
+    if (
+      event.hostSessionId !== hostSessionId ||
+      event.generation !== generation ||
+      event.runId !== runId ||
+      !isRecord(event.payload)
+    )
+      return false
+    return (
+      event.eventKind === 'submission.admission' &&
+      event.payload['door'] === 'turns' &&
+      event.payload['outcome'] === 'routed' &&
+      event.payload['routeOutcome'] === 'rejected_unlanded'
+    )
+  })
+  if (rejected) return true
+  if (runtimeId === undefined || brokerSubmissionId === undefined) return false
+  const event = await hrc.queryBrokerEvents?.({
+    op: 'disposition',
+    runtimeId,
+    submissionId: brokerSubmissionId,
+  })
+  return (
+    event?.result?.op === 'disposition' &&
+    (event.result.type === 'submission.rejected' || event.result.type === 'submission.withdrawn')
+  )
+}
+
+export async function reconcileMobileQueueInput(
+  store: MobileImageInputStore,
+  record: StoredMobileInput,
+  hostSessionId: string,
+  hrc?: AcpHrcClient
+): Promise<StoredMobileInput> {
+  const { queue, outcome } = record
+  const { generation, state, clientInputId } = outcome
+  if (
+    generation === null ||
+    queue?.processId === undefined ||
+    state === 'recording' ||
+    state === 'accepted' ||
+    state === 'not_admitted' ||
+    state === 'refused' ||
+    record.status === null ||
+    (state === 'uncertain' && outcome.final === true)
+  )
+    return record
+
+  const endedAt = queue.attemptEndedAt
+  const inMargin =
+    state === 'uncertain' &&
+    queue.processId === store.processId &&
+    endedAt !== undefined &&
+    Date.now() < endedAt + QUEUE_RETRY_MARGIN_MS
+  const { final, recheckAfter, code, message, ...base } = outcome
+  const uncertain = (runId = record.ownerRunId) =>
+    state === 'queued'
+      ? record
+      : store.storeQueueOutcome(
+          record,
+          {
+            ...base,
+            state: 'uncertain',
+            final: true,
+            code: INPUT_UNCERTAIN.code,
+            message: INPUT_UNCERTAIN.message,
+          },
+          INPUT_UNCERTAIN.status,
+          queue,
+          runId
+        )
+  try {
+    if (hrc?.readMobileQueueRun === undefined) return inMargin ? record : uncertain()
+    const run = await hrc.readMobileQueueRun(
+      hostSessionId,
+      generation,
+      mobileQueueKey(hostSessionId, clientInputId),
+      record.ownerRunId ?? undefined
+    )
+    if (inMargin) return record
+    if (run === undefined) {
+      if (record.ownerRunId !== null || state === 'queued') return uncertain()
+      return store.storeQueueOutcome(
+        record,
+        {
+          ...base,
+          state: 'not_admitted',
+          code: 'input_not_admitted',
+          message: 'The owner had no run for this input. The original refusal reason is unknown.',
+        },
+        409
+      )
+    }
+    if (record.ownerRunId !== null && record.ownerRunId !== run.runId) return uncertain()
+    if (run.startedAt !== undefined && run.startedAt !== null) {
+      const identity = await findMobileTimelineIdentity(hrc, hostSessionId, generation, run.runId)
+      if (identity === undefined) {
+        if (state === 'queued') return record
+        return store.storeQueueOutcome(
+          record,
+          { ...base, state: 'delivering' },
+          202,
+          queue,
+          run.runId
+        )
+      }
+      return store.storeQueueOutcome(
+        record,
+        {
+          ...base,
+          state: 'accepted',
+          acceptedAt: run.startedAt,
+          timelineIdentity: identity,
+        },
+        200,
+        queue,
+        run.runId
+      )
+    }
+    if (run.completedAt != null || run.status === 'failed') {
+      if (!(await hasQueueRejection(hrc, hostSessionId, generation, run))) {
+        return uncertain(run.runId)
+      }
+      return store.storeQueueOutcome(
+        record,
+        {
+          ...base,
+          state: 'refused',
+          code: run.errorCode ?? 'input_refused',
+          message: run.errorMessage ?? 'The desktop broker refused this input.',
+        },
+        422,
+        queue,
+        run.runId
+      )
+    }
+    if (run.status === 'accepted' && run.brokerSubmissionId) {
+      return store.storeQueueOutcome(
+        record,
+        {
+          ...base,
+          state: 'queued',
+          queuedAt: outcome.queuedAt ?? run.acceptedAt ?? new Date().toISOString(),
+        },
+        202,
+        queue,
+        run.runId
+      )
+    }
+    if (state === 'queued') return record
+    return store.storeQueueOutcome(record, { ...base, state: 'delivering' }, 202, queue, run.runId)
+  } catch {
+    return inMargin ? record : uncertain()
+  }
+}
+
 export function inputError(failure: MobileInputFailure, clientInputId?: string): Response {
   return json(
     {
@@ -21,6 +213,7 @@ export function inputError(failure: MobileInputFailure, clientInputId?: string):
       ...(clientInputId === undefined ? {} : { clientInputId }),
       code: failure.code,
       message: failure.message,
+      ...(failure.reason === undefined ? {} : { reason: failure.reason }),
     },
     failure.status
   )
@@ -77,6 +270,9 @@ async function readOutcome(
   hostSessionId: string,
   hrc?: AcpHrcClient
 ) {
+  if (record.queue !== undefined) {
+    return (await reconcileMobileQueueInput(store, record, hostSessionId, hrc)).outcome
+  }
   const { outcome, ownerRunId } = record
   if (
     outcome.state !== 'accepted' ||

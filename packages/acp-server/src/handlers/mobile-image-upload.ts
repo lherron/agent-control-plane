@@ -6,7 +6,7 @@ import {
   findLocalMobileSessionByHostSessionId,
   requireHostSessionIdParam,
 } from './mobile-session-access.js'
-import { supportsMobileImageInput } from './mobile-session-projection.js'
+import { supportsMobileImageInput, supportsMobileQueueInput } from './mobile-session-projection.js'
 
 function uploadError(status: number, code: string, message: string): Response {
   return json({ ok: false, code, message }, status)
@@ -102,11 +102,11 @@ export const handleMobileImageUpload: RouteHandler = async ({ deps, request, par
     if (target === undefined) {
       return uploadError(404, 'session_not_found', 'Local session not found.')
     }
-    if (!supportsMobileImageInput(target.runtime)) {
+    if (!supportsMobileImageInput(target.runtime) && !supportsMobileQueueInput(target.runtime)) {
       return uploadError(
         409,
         'image_input_unsupported',
-        'This terminal session cannot accept mobile images.'
+        'This session cannot accept mobile images.'
       )
     }
     const result = store.upload(host, key, contentType, digest, bytes)

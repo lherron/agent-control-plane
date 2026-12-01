@@ -7,6 +7,7 @@ import {
 } from 'hrc-core'
 
 import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
+import { isRecord } from '../parsers/body.js'
 
 export type MobileSessionMode = 'interactive' | 'headless'
 type MobileSessionStatus = 'active' | 'stale' | 'inactive' | 'detached'
@@ -89,6 +90,7 @@ export type MobileSessionSummary = {
   capabilities: {
     input: boolean
     imageInput?: boolean | undefined
+    queueInput?: boolean | undefined
     interrupt: boolean
     launchHeadlessTurn: boolean
     history: boolean
@@ -256,9 +258,35 @@ export function mobileStatus(status: string, runtime?: HrcRuntimeSnapshot): Mobi
 
 const IMAGE_INPUT_RUNTIME_STATES = new Set(['ready', 'idle', 'running', 'busy', 'awaiting_input'])
 
+export function isMobileDesktopRuntime(runtime?: HrcRuntimeSnapshot): boolean {
+  const state = runtime?.runtimeStateJson
+  return (
+    state?.['lifecycleOwner'] === 'external' &&
+    isRecord(state['participantRegistration']) &&
+    typeof state['participantRegistration']['registrationId'] === 'string' &&
+    isRecord(state['invocation']) &&
+    state['invocation']['driver'] === 'codex-desktop'
+  )
+}
+
+export function supportsMobileQueueInput(runtime?: HrcRuntimeSnapshot): boolean {
+  const control = runtime?.runtimeStateJson?.['control']
+  return (
+    runtime !== undefined &&
+    isMobileDesktopRuntime(runtime) &&
+    runtime.controllerKind === 'harness-broker' &&
+    typeof runtime.activeInvocationId === 'string' &&
+    runtime.activeInvocationId.length > 0 &&
+    IMAGE_INPUT_RUNTIME_STATES.has(runtime.status) &&
+    isRecord(control) &&
+    control['brokerAttached'] === true
+  )
+}
+
 export function supportsMobileImageInput(runtime?: HrcRuntimeSnapshot): boolean {
   return (
     runtime !== undefined &&
+    !isMobileDesktopRuntime(runtime) &&
     (runtime.transport === 'tmux' || runtime.transport === 'hrcpty') &&
     runtime.supportsInflightInput === true &&
     runtime.controllerKind === 'harness-broker' &&
@@ -275,6 +303,7 @@ export function projectSession(input: {
   lastEvent?: HrcLifecycleEvent | undefined
   raw?: boolean | undefined
   includeSessionDetails?: boolean | undefined
+  remote?: boolean | undefined
 }): MobileSessionSummary {
   const execution = executionMode(input.record, input.runtime)
   const mode = mobileMode(execution, input.runtime)
@@ -286,7 +315,9 @@ export function projectSession(input: {
   // still a live TUI (Lance 2026-11-24, R-00777).
   const supportsInput =
     (input.runtime?.transport === 'tmux' || input.runtime?.transport === 'hrcpty') &&
-    input.runtime.supportsInflightInput === true
+    input.runtime.supportsInflightInput === true &&
+    !isMobileDesktopRuntime(input.runtime)
+  const queueInput = input.remote !== true && supportsMobileQueueInput(input.runtime)
   const projectedRuntime =
     input.runtime === undefined
       ? undefined
@@ -351,7 +382,8 @@ export function projectSession(input: {
       input.record.updatedAt,
     capabilities: {
       input: supportsInput,
-      imageInput: supportsMobileImageInput(input.runtime),
+      imageInput: supportsMobileImageInput(input.runtime) || queueInput,
+      queueInput,
       interrupt: runtimeActive || input.runtime !== undefined,
       launchHeadlessTurn: false,
       history: true,

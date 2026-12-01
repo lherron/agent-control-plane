@@ -121,6 +121,7 @@ function projectRemoteRuntime(
       semanticDm: true,
       timeline: federatedRead,
       literalInput: false,
+      queueInput: false,
       answerPrompt: false,
     },
     session: {

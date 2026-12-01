@@ -117,6 +117,7 @@ export async function openMobileSessionWebSocket(
       lastEvent,
       raw,
       includeSessionDetails,
+      remote: resolved.remote,
     })
     const session = {
       ...projectedSession,

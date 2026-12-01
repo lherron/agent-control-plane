@@ -232,6 +232,9 @@ export type AcpHrcClient = Pick<
   ): ReturnType<HrcClient['interrupt']>
   ensureTarget?: HrcClient['ensureTarget']
   invoke?: HrcClient['invoke']
+  dispatchMobileQueueInput?: import('./hrc-client.js').AcpHrcSdkClient['dispatchMobileQueueInput']
+  readMobileQueueRun?: import('./hrc-client.js').AcpHrcSdkClient['readMobileQueueRun']
+  queryBrokerEvents?: HrcClient['queryBrokerEvents']
   resumeContinuation?: HrcClient['resumeContinuation']
   getSessionWork?: (scopeRef: string) => Promise<import('./hrc-client.js').SessionWorkState>
   putSessionWork?: (

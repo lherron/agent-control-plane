@@ -167,6 +167,7 @@ function projectThinIndexedSession(input: {
       semanticDm: true,
       timeline: readable,
       literalInput: false,
+      queueInput: false,
       answerPrompt: isLocal,
     },
     session: {
