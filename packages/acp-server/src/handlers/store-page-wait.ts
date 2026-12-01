@@ -1,5 +1,6 @@
 import { writeLogLine } from 'acp-core'
 import { badRequest } from '../http.js'
+import type { RouteContext } from '../routing/route-context.js'
 import type { StoreCommitBus, StoreCommitTopic } from '../store-commit-bus.js'
 
 export function readStorePageWaitMs(url: URL): number {
@@ -20,6 +21,8 @@ export async function readStorePage<T>(input: {
   waitMs: number
   signal: AbortSignal
   read(): T[]
+  /** The request's log fields: `read` warm or poll and the parked `waitMs` (R-00916). */
+  logFields?: RouteContext['logFields']
 }): Promise<T[]> {
   const version = input.bus?.version(input.topic) ?? 0
   const read = () => {
@@ -36,8 +39,11 @@ export async function readStorePage<T>(input: {
     return page
   }
   const page = read()
+  input.logFields?.({ read: 'warm', waitMs: 0 })
   if (page.length > 0 || input.waitMs === 0 || input.bus === undefined) return page
+  const parkedAt = performance.now()
   await input.bus.wait(input.topic, version, { timeoutMs: input.waitMs, signal: input.signal })
+  input.logFields?.({ read: 'poll', waitMs: Math.round(performance.now() - parkedAt) })
   // A timeout without a commit returns the initial empty page. In particular,
   // immediate renewal performs only one scan per backstop interval at idle.
   return input.bus.version(input.topic) > version && !input.signal.aborted ? read() : page

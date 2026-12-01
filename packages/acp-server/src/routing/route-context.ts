@@ -22,6 +22,10 @@ export type RouteContext = {
   onDiscardRequestBody?: (() => void) | undefined
   /** End a failed streaming hop without completing the HTTP response framing. */
   abortResponseStream?: (() => void) | undefined
+  /** Add route-specific fields to this request's `http.request` line (never payloads). */
+  logFields?: ((fields: RequestLogFields) => void) | undefined
 }
+
+export type RequestLogFields = Record<string, string | number | boolean>
 
 export type RouteHandler = (context: RouteContext) => Response | Promise<Response>

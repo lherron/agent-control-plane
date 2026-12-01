@@ -12,6 +12,8 @@
 
 import { callerFromHeader, clientFromUserAgent, writeLogLine } from 'acp-core'
 
+import type { RequestLogFields } from './routing/route-context.js'
+
 type LogLevel = 'info' | 'warn' | 'error'
 
 /** The TCP listener(s) bound by `bindAcpHostListeners`, every bind host alike. */
@@ -30,6 +32,8 @@ export interface RequestLogContext {
   remote: string | undefined
   startedAt: number
   requestId?: string | undefined
+  /** Route-specific fields a handler added (RouteContext.logFields); never payloads. */
+  fields?: RequestLogFields | undefined
 }
 
 const MOBILE_SESSIONS_CREATE_PATH = '/v1/mobile/sessions'
@@ -96,6 +100,7 @@ export function finishRequestLog(context: RequestLogContext, response: Response)
     durationMs: elapsed(context),
     remote: context.remote ?? null,
     ...(context.requestId !== undefined ? { requestId: context.requestId } : {}),
+    ...context.fields,
   }
 
   if (response.ok) {

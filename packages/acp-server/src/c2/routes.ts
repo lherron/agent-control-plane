@@ -24,9 +24,12 @@ function parseInteger(raw: string | null): number | undefined {
   return Number.parseInt(raw, 10)
 }
 
-export const handleC2Snapshot: RouteHandler = async ({ url, deps }) => {
+export const handleC2Snapshot: RouteHandler = async ({ url, deps, logFields }) => {
   const service = ensureC2Service(deps)
-  if (service === undefined) return unavailable()
+  if (service === undefined) {
+    logFields?.({ outcome: 'unavailable' })
+    return unavailable()
+  }
   const after = url.searchParams.get('after') ?? undefined
   const rawWait = url.searchParams.get('waitMs')
   let waitMs: number | undefined
@@ -37,7 +40,13 @@ export const handleC2Snapshot: RouteHandler = async ({ url, deps }) => {
     }
   }
   const result = await service.snapshot({ after, waitMs })
-  return Response.json(result.body, { status: result.status })
+  const text = JSON.stringify(result.body)
+  // Timing fields for Foundry's request-timing check (R-00916), on the http.request line.
+  logFields?.({ ...result.timing, responseBytes: Buffer.byteLength(text) })
+  return new Response(text, {
+    status: result.status,
+    headers: { 'content-type': 'application/json;charset=utf-8' },
+  })
 }
 
 export const handleC2Action: RouteHandler = async ({ request, deps }) => {

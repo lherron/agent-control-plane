@@ -9,7 +9,7 @@ import { buildExactRouteHandlers, exactRouteKey } from './routing/exact-routes.j
 import { buildParamRoutes, matchParamRoute } from './routing/param-routes.js'
 
 import type { RequestPeer } from './routing/peer.js'
-import type { RouteHandler, RouteParams } from './routing/route-context.js'
+import type { RouteContext, RouteHandler, RouteParams } from './routing/route-context.js'
 
 export type AcpServerHandlerOptions = {
   /**
@@ -28,6 +28,8 @@ export type AcpServerHandlerOptions = {
   onDiscardRequestBody?: (() => void) | undefined
   /** Abort an incomplete streamed response at the listener. */
   abortResponseStream?: (() => void) | undefined
+  /** Route-specific fields for the request log line. */
+  logFields?: RouteContext['logFields']
 }
 
 export interface AcpServer {
@@ -110,6 +112,7 @@ export function createAcpServer(deps: AcpServerDeps): AcpServer {
               mobileDeviceId: mobileAuth.deviceId,
               onDiscardRequestBody: options?.onDiscardRequestBody,
               abortResponseStream: options?.abortResponseStream,
+              logFields: options?.logFields,
             })
           )
         }

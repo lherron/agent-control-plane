@@ -64,11 +64,27 @@ type WireBody = ReturnType<typeof toWire>
 type Snapshot = { body: WireBody; revision: string; asOf: string; okAt: number; node: string }
 export type C2HttpResult = { status: number; body: unknown }
 
+/**
+ * How one snapshot GET was answered, as fields on its `http.request` line (Foundry's
+ * request-timing contract, R-00916; no payload, no credentials). `read`: `cold` waited
+ * for the first read on a cold cache (wins over poll), `poll` parked on a matching
+ * `after`, else `warm`. `waitMs` is the cold wait plus the poll wait, so serve time is
+ * durationMs - waitMs. `pollsOpen` counts other parked long polls when this one
+ * arrived. `mode` says whether the request named a revision (`after`).
+ */
+export type C2SnapshotTiming = {
+  read: 'warm' | 'cold' | 'poll'
+  waitMs: number
+  pollsOpen: number
+  outcome: 'full' | 'unchanged' | 'unavailable'
+  mode: 'immediate' | 'revision'
+}
+
 export type C2Service = {
   snapshot(query: {
     after?: string | undefined
     waitMs?: number | undefined
-  }): Promise<C2HttpResult>
+  }): Promise<C2HttpResult & { timing: C2SnapshotTiming }>
   act(raw: unknown): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
   artifact(id: string): Promise<Response>
@@ -288,14 +304,30 @@ export function createC2Service(
 
   return {
     async snapshot({ after, waitMs }) {
+      const cold = last === undefined
+      const startedAt = performance.now()
+      const timing: C2SnapshotTiming = {
+        read: cold ? 'cold' : 'warm',
+        waitMs: 0,
+        pollsOpen: waiters.size,
+        outcome: 'unavailable',
+        mode: after === undefined ? 'immediate' : 'revision',
+      }
       const read = await current()
-      if (read === undefined) return { status: 503, body: { ok: false, code: 'home_unavailable' } }
+      if (cold) timing.waitMs = Math.round(performance.now() - startedAt)
+      if (read === undefined)
+        return { status: 503, body: { ok: false, code: 'home_unavailable' }, timing }
       const { snapshot, reachable } = read
       if (after === undefined || snapshot.revision !== after)
-        return { status: 200, body: full(snapshot, reachable) }
+        return {
+          status: 200,
+          body: full(snapshot, reachable),
+          timing: { ...timing, outcome: 'full' },
+        }
 
       const wait = Math.min(waitMs ?? LONG_POLL_MAX_MS, LONG_POLL_MAX_MS)
       if (wait > 0) {
+        const pollStartedAt = performance.now()
         await new Promise<void>((resolve) => {
           const done = () => {
             clearTimeout(timer)
@@ -305,12 +337,18 @@ export function createC2Service(
           const timer = setTimeout(done, wait)
           waiters.add(done)
         })
+        if (!cold) timing.read = 'poll'
+        timing.waitMs += Math.round(performance.now() - pollStartedAt)
       }
       const latest = last ?? snapshot
       if (latest.revision === after)
-        return { status: 200, body: { ok: true, unchanged: true, revision: after } }
+        return {
+          status: 200,
+          body: { ok: true, unchanged: true, revision: after },
+          timing: { ...timing, outcome: 'unchanged' },
+        }
       // Waiters wake only from a successful read, so a changed `last` is current.
-      return { status: 200, body: full(latest, true) }
+      return { status: 200, body: full(latest, true), timing: { ...timing, outcome: 'full' } }
     },
 
     async act(raw) {

@@ -22,6 +22,7 @@ export const handleStreamGatewayDeliveries: RouteHandler = async ({
   url,
   params,
   deps,
+  logFields,
 }) => {
   const gatewayId = requireGatewayId(params)
   const rawCursor = url.searchParams.get('since')?.trim() || undefined
@@ -31,6 +32,7 @@ export const handleStreamGatewayDeliveries: RouteHandler = async ({
     topic: 'deliveries',
     waitMs: readStorePageWaitMs(url),
     signal: request.signal,
+    logFields,
     read: () =>
       deps.interfaceStore.deliveries
         .listQueuedForGateway(gatewayId)

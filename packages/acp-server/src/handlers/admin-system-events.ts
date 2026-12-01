@@ -30,13 +30,14 @@ export const handleAppendSystemEvent: RouteHandler = async ({ request, deps }) =
   return json({ event }, 201)
 }
 
-export const handleListSystemEvents: RouteHandler = async ({ request, url, deps }) => {
+export const handleListSystemEvents: RouteHandler = async ({ request, url, deps, logFields }) => {
   return json({
     events: await readStorePage({
       bus: deps.commitBus,
       topic: 'system-events',
       waitMs: readStorePageWaitMs(url),
       signal: request.signal,
+      logFields,
       read: () =>
         deps.adminStore.systemEvents.list({
           ...(readOptionalQueryValue(url, 'projectId') !== undefined

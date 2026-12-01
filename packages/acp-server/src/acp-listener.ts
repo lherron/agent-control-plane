@@ -146,6 +146,9 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
           onRoute: (route) => {
             requestLog.route = route
           },
+          logFields: (fields) => {
+            requestLog.fields = { ...requestLog.fields, ...fields }
+          },
         })
       }
       const response = islandOrigin === undefined ? handled : withIslandCors(handled, islandOrigin)

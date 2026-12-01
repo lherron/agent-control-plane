@@ -66,6 +66,7 @@ export const handleGetWrkqProjectTimeline: RouteHandler = async ({
   url,
   params,
   deps,
+  logFields,
 }) => {
   const project = params['project']?.trim()
   if (project === undefined || project.length === 0) {
@@ -119,6 +120,7 @@ export const handleGetWrkqProjectTimeline: RouteHandler = async ({
   }
 
   const waker = deps.commitWaker
+  logFields?.({ read: 'warm', waitMs: 0 })
   const token = waitMs > 0 ? await waker?.token() : undefined
   const page = await workClient.wrkq.container.timelineView(request)
   if (
@@ -127,7 +129,10 @@ export const handleGetWrkqProjectTimeline: RouteHandler = async ({
     waker !== undefined &&
     !httpRequest.signal.aborted
   ) {
+    const parkedAt = performance.now()
     await waker.wait(token, { timeoutMs: waitMs, signal: httpRequest.signal })
+    // Parked time, so request-timing measures serve time as durationMs - waitMs (R-00916).
+    logFields?.({ read: 'poll', waitMs: Math.round(performance.now() - parkedAt) })
     if (!httpRequest.signal.aborted) {
       // A fresh tail read mints a cursor. Use it on the re-read so a commit
       // arriving while parked is read rather than skipped by another tail seed.
