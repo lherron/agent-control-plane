@@ -193,17 +193,6 @@ function encodedBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8')
 }
 
-/**
- * wrkq exports UTC timestamps at whole-second precision. That timestamp does
- * not establish which event came first within the same second. Preserve the
- * committed order there and rebuild only when the envelope is definitely older.
- */
-function latestCollaborationTimestamp(timestamp: string): string {
-  if (!/:[0-9]{2}Z$/.test(timestamp)) return timestamp
-  const time = Date.parse(timestamp)
-  return Number.isFinite(time) ? new Date(time + 999).toISOString() : timestamp
-}
-
 function compareClosedInputs(
   lhs: { source: 'hrc' | 'wrkq'; seq: number; ts: string },
   rhs: { source: 'hrc' | 'wrkq'; seq: number; ts: string }
@@ -795,16 +784,6 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     ) {
       return replaceFromRecent(identity, config, sources, 'catch_up_limit_exceeded')
     }
-    const earliestCollaboration = atoms.find((atom) => atom.sourceKind === 'wrkq')
-    if (
-      earliestCollaboration !== undefined &&
-      deps.store.hasHrcAtomAfter(
-        active.projectionEpoch,
-        latestCollaborationTimestamp(earliestCollaboration.sourceTs)
-      )
-    ) {
-      return replaceFromRecent(identity, config, sources, 'late_collaboration')
-    }
     // Forward admission moves only the producer high-waters; a reverse frontier
     // and the epoch origin are untouched, so a pending historical head stays
     // eligible for the next older scan.
@@ -1115,27 +1094,6 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
               sourceTs: message.createdAt,
             },
           ]
-    const atom = atoms[0]
-    if (
-      atom !== undefined &&
-      deps.store.hasHrcAtomAfter(
-        projection.projectionEpoch,
-        latestCollaborationTimestamp(atom.sourceTs)
-      ) &&
-      !deps.store.hasAtom(projection.projectionEpoch, atom.atomId)
-    ) {
-      const config = options()
-      const sources = await recentSources(identity, config)
-      await replaceFromRecent(
-        await refreshLifetime(identity),
-        config,
-        sources,
-        'late_collaboration'
-      )
-      throw new MobileTimelineCursorInvalidError(
-        'late collaboration rebuilt the live timeline epoch'
-      )
-    }
     return deps.store.appendAtoms({
       projectionEpoch: projection.projectionEpoch,
       atoms,

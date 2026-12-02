@@ -262,39 +262,48 @@ describe('mobile timeline projector', () => {
     }
   })
 
-  test('keeps live delivery within a shared clock second and resets for a definitely older envelope', async () => {
+  test.each(['live', 'catch-up'])('appends an older envelope during %s admission', async (mode) => {
     const fx = fixture()
     try {
-      fx.events.push(event(1, 'already committed', '2026-08-30T01:00:02.100Z'))
-      const initial = await fx.projector.open(IDENTITY)
+      fx.events.push(
+        event(1, 'older history', '2026-08-30T01:00:00Z'),
+        event(2, 'already committed', '2026-08-30T01:00:02.100Z')
+      )
+      const initial = await fx.projector.open(IDENTITY, { target: 1 })
+      const cursor = initial.olderCursor
+      if (cursor === null) throw new Error('expected a cursor for older history')
       const options = { expectedProjectionEpoch: initial.projectionEpoch }
-      const overlap = message(1, 'same-second live envelope', '2026-08-30T01:00:02Z')
-      fx.messages.push(overlap)
-      const admitted = await fx.projector.admitLiveCollaboration(IDENTITY, overlap, options)
-      expect(admitted.map((atom) => atom.projectionEpoch)).toEqual([initial.projectionEpoch])
-
-      const late = message(2, 'definitely earlier envelope', '2026-08-30T01:00:01Z')
+      const late = message(1, 'delayed envelope', '2026-08-30T01:00:01Z')
       fx.messages.push(late)
-      await expect(
-        fx.projector.admitLiveCollaboration(IDENTITY, late, options)
-      ).rejects.toBeInstanceOf(MobileTimelineCursorInvalidError)
-      const rebuilt = await fx.projector.open(IDENTITY)
-      expect(rebuilt.projectionEpoch).not.toBe(initial.projectionEpoch)
-      expect(rebuilt.atoms.map((atom) => [atom.sourceKind, atom.sourceSeq])).toEqual([
-        ['wrkq', 1],
-        ['wrkq', 2],
-        ['hrc', 1],
+      if (mode === 'live') {
+        const admitted = await fx.projector.admitLiveCollaboration(IDENTITY, late, options)
+        expect(admitted.map((atom) => atom.timelineOrdinal)).toEqual(['1'])
+      }
+      const opened = await fx.projector.open(IDENTITY)
+      expect(opened.projectionEpoch).toBe(initial.projectionEpoch)
+      expect(opened.atoms).toEqual([
+        ...initial.atoms,
+        expect.objectContaining({
+          sourceKind: 'wrkq',
+          sourceSeq: 1,
+          timelineOrdinal: '1',
+          payload: { blocks: [{ kind: 'markdown', text: late.body }] },
+        }),
       ])
-      expect(
-        await fx.projector.admitLiveCollaboration(IDENTITY, late, {
-          expectedProjectionEpoch: rebuilt.projectionEpoch,
-        })
-      ).toEqual([])
-      expect((await fx.projector.open(IDENTITY)).projectionEpoch).toBe(rebuilt.projectionEpoch)
+      expect(opened.highWater).toEqual({ hrcSeq: 2, messageSeq: 1 })
+      expect(await fx.projector.admitLiveCollaboration(IDENTITY, late, options)).toEqual([])
+      expect(await fx.projector.open(IDENTITY)).toEqual(opened)
+      const older = await fx.projector.page(IDENTITY, cursor)
+      expect(older.atoms.map((atom) => [atom.sourceSeq, atom.timelineOrdinal])).toEqual([[1, '-1']])
+      expect(await fx.projector.page(IDENTITY, cursor)).toEqual(older)
+
+      fx.replaceHrc()
+      const rebuilt = await fx.projector.open(IDENTITY)
+      expect(rebuilt.resetReason).toBe('producer_incarnation_changed')
       await expect(
         fx.projector.admitLiveHrc(
           IDENTITY,
-          event(2, 'stale', '2026-08-30T01:00:03Z'),
+          event(3, 'stale', '2026-08-30T01:00:03Z'),
           undefined,
           initial.projectionEpoch
         )

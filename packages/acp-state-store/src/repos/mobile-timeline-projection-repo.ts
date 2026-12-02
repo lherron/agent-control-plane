@@ -453,26 +453,6 @@ export class MobileTimelineProjectionRepo {
     })()
   }
 
-  hasAtom(projectionEpoch: string, atomId: string): boolean {
-    return (
-      this.context.sqlite
-        .prepare('SELECT 1 FROM mobile_timeline_atoms WHERE projection_epoch = ? AND atom_id = ?')
-        .get(projectionEpoch, atomId) != null
-    )
-  }
-
-  hasHrcAtomAfter(projectionEpoch: string, timestamp: string): boolean {
-    return (
-      this.context.sqlite
-        .prepare(
-          `SELECT 1 FROM mobile_timeline_atoms
-          WHERE projection_epoch = ? AND source_kind = 'hrc'
-            AND julianday(source_ts) > julianday(?) LIMIT 1`
-        )
-        .get(projectionEpoch, timestamp) != null
-    )
-  }
-
   hasCollaborationAtomAtOrAfter(projectionEpoch: string, timestamp: string): boolean {
     const second = new Date(Math.floor(Date.parse(timestamp) / 1_000) * 1_000).toISOString()
     return (
