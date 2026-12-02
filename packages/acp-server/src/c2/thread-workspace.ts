@@ -26,7 +26,14 @@ type SourceKind =
   | 'revision'
   | 'url'
 export type WorkspaceSource = { kind: SourceKind; ref: string; label: string }
-type Activity = { kind: string; author: string | null; at: string; text: string; ref: string }
+type Activity = {
+  kind: string
+  author: string | null
+  at: string
+  text: string
+  ref: string
+  etag?: number
+}
 type History = {
   id: number
   task_id?: string
@@ -35,6 +42,7 @@ type History = {
   event_type: string
   principal_ref?: string
   scope_ref?: string
+  etag?: number
   payload?: string
 }
 
@@ -556,7 +564,7 @@ export async function workspaceDetail(
       title: thread.title,
       note: thread.description,
       state: thread.state,
-      outcome: thread.outcome ?? null,
+      outcome: thread.state === 'completed' ? (thread.outcome ?? null) : null,
       etag: thread.etag,
       project,
       seatScopeRef: seat?.scopeRef ?? null,
@@ -615,6 +623,39 @@ function readHistory(work: WorkClient, id: string, cursor?: string) {
   })
 }
 
+function historyBefore(id: number): string {
+  return Buffer.from(
+    JSON.stringify({ sort_fields: ['id'], last_values: [id], last_id: String(id) })
+  ).toString('base64')
+}
+
+function historyPayload(event: History): Record<string, unknown> {
+  try {
+    return record(JSON.parse(event.payload ?? '{}'))
+  } catch {
+    return {}
+  }
+}
+
+async function precedingOutcome(work: WorkClient, id: string, before: number) {
+  let cursor: string | undefined = historyBefore(before)
+  do {
+    const page = await readHistory(work, id, cursor)
+    for (const event of page.items) {
+      if (
+        event.id >= before ||
+        (event.task_id && event.task_id !== id) ||
+        !['task.updated', 'task.outcome_set', 'task.created'].includes(event.event_type)
+      )
+        continue
+      const change = historyPayload(event)
+      if (Object.hasOwn(change, 'outcome')) return change['outcome']
+    }
+    cursor = page.next_cursor
+  } while (cursor)
+  return null
+}
+
 export function workspaceCursor<T>(
   kind: string,
   id: string,
@@ -666,16 +707,7 @@ export async function workspaceActivity(work: WorkClient, thread: Thread, cursor
     readHistory(
       work,
       thread.id,
-      position?.owner ??
-        (position
-          ? Buffer.from(
-              JSON.stringify({
-                sort_fields: ['id'],
-                last_values: [position.watermark + 1],
-                last_id: String(position.watermark + 1),
-              })
-            ).toString('base64')
-          : undefined)
+      position?.owner ?? (position ? historyBefore(position.watermark + 1) : undefined)
     ),
     workspaceExtension(work, thread.id, 'progress'),
     workspaceExtension(work, thread.id, 'evidence'),
@@ -723,6 +755,29 @@ export async function workspaceActivity(work: WorkClient, thread: Thread, cursor
   const hydrate = async (event: History): Promise<Activity | null> => {
     if (event.id > watermark || (event.task_id && event.task_id !== thread.id)) return null
     const ref = event.resource_id
+    if (event.event_type === 'task.updated' && ref === thread.id) {
+      const change = historyPayload(event)
+      if (
+        change['state'] !== 'completed' ||
+        typeof change['state_from'] !== 'string' ||
+        change['state_from'] === 'completed'
+      )
+        return null
+      const outcome = Object.hasOwn(change, 'outcome')
+        ? change['outcome']
+        : await precedingOutcome(work, thread.id, event.id)
+      return {
+        kind: 'system',
+        author: event.principal_ref ?? null,
+        at: normalizeAt(event.timestamp),
+        text:
+          typeof outcome === 'string' && outcome.trim()
+            ? outputText(outcome)
+            : 'Completed without a recorded outcome',
+        ref: `event:${event.id}`,
+        ...(event.etag === undefined ? {} : { etag: event.etag }),
+      }
+    }
     if (event.event_type === 'comment.created' && ref) {
       const comment = await maybe(work.wrkq.comment.show({ id: ref }))
       return comment?.id === ref && comment.task === thread.id ? commentActivity(comment) : null

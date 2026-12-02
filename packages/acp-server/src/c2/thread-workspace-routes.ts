@@ -27,6 +27,7 @@ type Operation =
   | 'pin'
   | 'edit'
   | 'close'
+  | 'reopen'
 
 export const validThreadRequestId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
@@ -86,7 +87,7 @@ function workspaceRefusal(error: unknown, operation: Operation): Response {
   } else if (knownRefusal(error)) {
     status = 400
     code = reason(error)
-  } else if (['thought', 'pin', 'edit', 'close'].includes(operation)) {
+  } else if (['thought', 'pin', 'edit', 'close', 'reopen'].includes(operation)) {
     code = 'unknown_outcome'
   }
   const outcome = status === 503 ? 'unknown_outcome' : status === 409 ? 'conflict' : 'refused'
@@ -104,6 +105,11 @@ export function workspaceRoute(operation: Operation): RouteHandler {
       if (!/^[TW]-\d{5,}$/.test(id)) throw new ThreadRequestError('thread_not_found', 404)
       const service = createThreads(deps)
       if (operation === 'detail') return Response.json(await service.workspace(id))
+      if (operation === 'reopen') {
+        const { requestId, expectEtag } = await writeBody(context, operation)
+        const result = await service.reopen(id, { requestId, expectEtag })
+        return Response.json(result, { status: 'outcome' in result ? 409 : 200 })
+      }
       if (operation === 'edit' || operation === 'close') {
         const { raw, requestId, expectEtag } = await writeBody(context, operation)
         if (operation === 'close') {
@@ -181,3 +187,23 @@ export const handleWorkspaceThought = workspaceRoute('thought')
 export const handleWorkspacePin = workspaceRoute('pin')
 export const handleWorkspaceEdit = workspaceRoute('edit')
 export const handleWorkspaceClose = workspaceRoute('close')
+export const handleWorkspaceReopen = workspaceRoute('reopen')
+
+export const handleCompletedThreads: RouteHandler = async (context) => {
+  const { deps, url } = context
+  if (!url.pathname.startsWith('/v1/mobile/') && !isLoopbackPeer(context.peer))
+    return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
+  logThreadRequestId(context)
+  try {
+    if (url.searchParams.get('state') !== 'completed')
+      throw new ThreadRequestError('completed_state_required')
+    return Response.json(
+      await createThreads(deps).completed(
+        url.searchParams.get('cursor'),
+        url.searchParams.get('fixtures') === 'include'
+      )
+    )
+  } catch (error) {
+    return workspaceRefusal(error, 'detail')
+  }
+}

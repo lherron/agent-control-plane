@@ -49,6 +49,7 @@ Routes:
 | `/v1/mobile/c2/v2/*` (`snapshot`, `actions`, `actions/:requestId`, `artifacts/:id`) | http | C2 mobile cards host (`packages/acp-server/src/c2/`). The v1 C2 paths (`/v1/mobile/c2/cards`, `actions`, `artifacts`) answer `410 wire_version_unsupported`. |
 | `GET /v1/mobile/c2/threads`, `GET /v1/mobile/c2/threads/:id` | http | C2 thread rows and thread detail. |
 | `GET /v1/mobile/c2/threads/options`, `POST /v1/mobile/c2/threads`, `POST /v1/mobile/c2/threads/:id/open` | http | C2 composer options, dedicated-seat creation and session navigation. |
+| `POST /v1/mobile/c2/threads/:id/reopen` | http | Reopen the owner record and resume its dedicated seat from a saved continuation. |
 | `GET /v1/mobile/sessions/:hostSessionId/attach-info` | http | Loopback-only attach descriptor for an embedded terminal (HRCMac). |
 | `POST /v1/mobile/auth/pairing-code` | http | Loopback-only. Mint the single outstanding pairing code. |
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
@@ -75,8 +76,15 @@ return up to 4 KiB of UTF-8. Text and image previews return typed bytes up to
 64 KiB and 2 MiB respectively. Larger files return metadata with
 `outcome:"too_large"`.
 
+Add `state=completed` to the collection GET for completed history beyond the
+default drawer window. History returns `{ok,threads,nextCursor}` in completion
+order. Detail v2 shows `readyToComplete` when the bound seat has a matching
+ready row. Activity retains each owner completion and its original outcome.
+
 Workspace `thoughts` and `pins` writes use a request ID. Pins, edit
-(`PATCH :id`) and close (`POST :id/close`) also require `expectEtag`.
+(`PATCH :id`), close (`POST :id/close`) and reopen (`POST :id/reopen`)
+also require `expectEtag`. Reopen reports its seat result separately from
+the committed open state.
 Close requires a recorded outcome. A committed close still returns HTTP
 200 and `closed:true` when its seat cleanup fails. For request correlation,
 send an optional `X-Request-Id` with 1–128 letters, digits, underscores

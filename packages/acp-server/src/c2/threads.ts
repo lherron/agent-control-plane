@@ -1,6 +1,7 @@
 /** Lance's thread writes, with wrkq replay/fences and explicit HRC partial outcomes. */
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { rowsOf } from '@praesidium/c2-core'
 import { type WorkClient, WorkRpcError } from '@wrkq/client'
 import { HrcDomainError, isTerminalRuntimeStatus } from 'hrc-core'
 import { agentCatalogResponseSchema } from 'spaces-aspc-protocol/agent-inspection'
@@ -35,7 +36,9 @@ import {
 } from './thread-projection.js'
 import {
   THREAD_FIXTURE_LABEL,
+  encodeWorkspaceCursor,
   isFixtureMark,
+  workspaceCursor,
   workspaceDetail,
   workspaceExtension,
 } from './thread-workspace.js'
@@ -65,6 +68,19 @@ type OpenResult =
       threadId: string
       seatScopeRef?: string
     }
+type ReopenResult = { state: 'open' } & (
+  | { seat: 'none' | 'no_continuation' | 'already_running' }
+  | { seat: 'resumed'; session: ThreadSession }
+  | { seat: 'refused' | 'unconfirmed'; reason: string }
+)
+type ResumeReservation = {
+  scope: string
+  priorHost: string
+  priorGeneration: number
+  successorHost?: string
+  result?: ReopenResult
+}
+type ReopenJournal = ResumeReservation | { result: ReopenResult }
 
 export function missingThreadRecord(error: unknown): boolean {
   return error instanceof WorkRpcError && /NOT_FOUND/.test(error.domainCode ?? '')
@@ -129,6 +145,32 @@ export async function allThreads(client: WorkClient): Promise<Thread[]> {
   } while (cursor)
   return rows
 }
+type CompletedBoundary = { id: string; completedAt?: string | null }
+
+function compareCompleted(a: CompletedBoundary, b: CompletedBoundary): number {
+  if (!a.completedAt && b.completedAt) return 1
+  if (!b.completedAt && a.completedAt) return -1
+  return (
+    (a.completedAt && b.completedAt
+      ? Date.parse(b.completedAt) - Date.parse(a.completedAt) ||
+        (b.completedAt.match(/\.(\d+)Z$/)?.[1] ?? '')
+          .replace(/0+$/, '')
+          .localeCompare((a.completedAt.match(/\.(\d+)Z$/)?.[1] ?? '').replace(/0+$/, ''))
+      : 0) || b.id.localeCompare(a.id, undefined, { numeric: true })
+  )
+}
+
+function completedBoundary(value: unknown): CompletedBoundary | null {
+  if (!value || typeof value !== 'object' || !('id' in value) || !('completedAt' in value))
+    return null
+  const { id, completedAt } = value
+  return typeof id === 'string' &&
+    /^[TW]-\d+$/.test(id) &&
+    (completedAt === null ||
+      (typeof completedAt === 'string' && Number.isFinite(Date.parse(completedAt))))
+    ? { id, completedAt }
+    : null
+}
 export function threadLine(id: string, project: string): string {
   return `This seat is Lance's thread ${id}. Read it with prae workstream get ${id}. Once you know what it is about, retitle it with prae workstream update. When Lance rules something here that binds the project, mail mable@${project}:primary yourself, reply-required, at the time.`
 }
@@ -139,6 +181,31 @@ export type ThreadsDeps = Pick<
   Partial<Pick<ResolvedAcpServerDeps, 'interfaceStore' | 'c2'>>
 // Routes construct short-lived services; share admission across those services and the card host.
 const pendingOpens = new WeakMap<object, Map<string, Promise<unknown>>>()
+const lifecycle = new WeakMap<object, Map<string, Promise<void>>>()
+
+/** Route services and the scheduled sweep share a sequence on the C2 HRC home. */
+export async function sequenceThread<T>(
+  home: object,
+  id: string,
+  operation: () => Promise<T>
+): Promise<T> {
+  let pending = lifecycle.get(home)
+  if (!pending) {
+    pending = new Map()
+    lifecycle.set(home, pending)
+  }
+  const result = (pending.get(id) ?? Promise.resolve()).then(operation)
+  const tail = result.then(
+    () => {},
+    () => {}
+  )
+  pending.set(id, tail)
+  try {
+    return await result
+  } finally {
+    if (pending.get(id) === tail) pending.delete(id)
+  }
+}
 function coalesceOpen<T>(host: object, id: string, operation: () => Promise<T>): Promise<T> {
   let pending = pendingOpens.get(host)
   if (!pending) {
@@ -515,6 +582,113 @@ export function createThreads(deps: ThreadsDeps) {
     }
   }
 
+  async function resumeReopened(
+    work: WorkClient,
+    committed: Thread,
+    key: string,
+    fresh: boolean
+  ): Promise<ReopenResult> {
+    const state = 'open' as const
+    const unconfirmed = { state, seat: 'unconfirmed', reason: 'resume_unconfirmed' } as const
+    const journal = deps.interfaceStore?.c2ThreadRequests
+    const reserved = journal?.get(key)?.session_json
+    const existing = reserved ? (JSON.parse(reserved) as ReopenJournal) : undefined
+    if (existing?.result && existing.result.seat !== 'resumed') return existing.result
+    const binding = await seatRecord(work, committed.id)
+    if (!binding) return existing ? unconfirmed : { state, seat: 'none' }
+    if (!journal) return { state, seat: 'refused', reason: 'reopen_journal_unavailable' }
+    await requireFixtureMark(work, committed)
+    const stillCurrent = async () => {
+      const row = await readThread(work, committed.id)
+      return (
+        row.state === 'open' &&
+        row.etag === committed.etag &&
+        (await seatRecord(work, committed.id)) === binding
+      )
+    }
+    const matchingSuccessor = (seat: ThreadSeat | undefined, reservation: ResumeReservation) =>
+      seat?.scopeRef === reservation.scope &&
+      seat.laneRef === 'main' &&
+      seat.priorHostSessionId === reservation.priorHost &&
+      seat.generation === reservation.priorGeneration + 1 &&
+      (!reservation.successorHost || seat.hostSessionId === reservation.successorHost)
+    const save = (reservation: ResumeReservation, result?: ReopenResult) =>
+      journal.finish(
+        key,
+        Date.now(),
+        JSON.stringify({ ...reservation, ...(result ? { result } : {}) })
+      )
+    const reconcile = async (reservation: ResumeReservation): Promise<ReopenResult> => {
+      if (reservation.scope !== binding || !(await stillCurrent())) return unconfirmed
+      const [seat] = await threadSeats(host(), binding)
+      if (!seat || !matchingSuccessor(seat, reservation)) return unconfirmed
+      const session = await liveSession(binding)
+      if (
+        !session ||
+        session.hostSessionId !== seat.hostSessionId ||
+        session.generation !== seat.generation
+      )
+        return unconfirmed
+      return { state, seat: 'resumed', session }
+    }
+    if (existing) return 'scope' in existing ? reconcile(existing) : unconfirmed
+    if (!fresh || !(await stillCurrent())) return unconfirmed
+    const reserve = (record: ReopenJournal) =>
+      journal.reserve(key, committed.id, Date.now(), JSON.stringify(record))
+    const remember = (result: ReopenResult) => (reserve({ result }) ? result : unconfirmed)
+    const [prior] = await threadSeats(host(), binding)
+    if (prior?.runtimeId) return remember({ state, seat: 'already_running' })
+    if (!prior?.continuation) return remember({ state, seat: 'no_continuation' })
+    const resume = host().resumeContinuation?.bind(host())
+    if (!resume) return { state, seat: 'refused', reason: 'resume_unavailable' }
+    const reservation: ResumeReservation = {
+      scope: binding,
+      priorHost: prior.hostSessionId,
+      priorGeneration: prior.generation,
+    }
+    if (!reserve(reservation)) return unconfirmed
+    try {
+      const [current] = await threadSeats(host(), binding)
+      if (
+        current?.hostSessionId !== reservation.priorHost ||
+        current.generation !== reservation.priorGeneration ||
+        !(await stillCurrent())
+      ) {
+        const result = { state, seat: 'refused', reason: 'reopen_target_changed' } as const
+        save(reservation, result)
+        return result
+      }
+      if (current.runtimeId) {
+        const result = { state, seat: 'already_running' } as const
+        save(reservation, result)
+        return result
+      }
+      const successor = await resume({
+        sessionRef: sessionRef(binding, 'main'),
+        priorHostSessionId: reservation.priorHost,
+      })
+      if (!matchingSuccessor(successor.session, reservation)) return unconfirmed
+      reservation.successorHost = successor.hostSessionId
+      save(reservation)
+      if (!(await stillCurrent())) return unconfirmed
+      await startResumedThreadSeat(host(), binding, successor.hostSessionId, false)
+      const result = await reconcile(reservation)
+      if (result.seat === 'resumed') save(reservation, result)
+      return result
+    } catch (error) {
+      if (!knownRefusal(error)) return reconcile(reservation).catch(() => unconfirmed)
+      const code = reason(error)
+      const result: ReopenResult =
+        code === 'no_resumable_continuation'
+          ? { state, seat: 'no_continuation' }
+          : code === 'resume_runtime_live'
+            ? { state, seat: 'already_running' }
+            : { state, seat: 'refused', reason: code }
+      save(reservation, result)
+      return result
+    }
+  }
+
   async function visibleRows(work: WorkClient, threads: Thread[]) {
     const now = Date.now()
     const [owned, registry] = await Promise.all([
@@ -578,6 +752,59 @@ export function createThreads(deps: ThreadsDeps) {
         })),
       }
     })
+  }
+
+  async function visibleThreads(work: WorkClient, threads: Thread[], includeFixtures: boolean) {
+    if (includeFixtures) return threads
+    const fixtures = await mapLimit(
+      threads,
+      8,
+      async (thread) =>
+        thread.labels.includes(THREAD_FIXTURE_LABEL) ||
+        isFixtureMark(await workspaceExtension(work, thread.id, 'fixture'))
+    )
+    return threads.filter((_, index) => !fixtures[index])
+  }
+
+  async function readyToComplete(
+    work: WorkClient,
+    thread: Thread,
+    scopeRef: string | null,
+    dedicated: boolean
+  ) {
+    if (thread.state !== 'open' || !scopeRef || !hrc?.listSessionAnnotations) return null
+    const isBound = async () => {
+      if (dedicated) return (await seatRecord(work, thread.id)) === scopeRef
+      const binding = (await hrc.getSessionWork?.(scopeRef))?.work
+      return binding?.kind === 'workstream' && binding.workstreamId === thread.id
+    }
+    try {
+      if (!dedicated && !(await isBound())) return null
+      const { annotations } = await hrc.listSessionAnnotations({
+        scopeRef,
+        laneRef: 'main',
+        subject: 'seat',
+        ns: 'hrc',
+        kind: 'asks',
+      })
+      const asks = annotations.find(
+        (row) =>
+          row.scopeRef === scopeRef &&
+          (row.laneRef ?? 'main') === 'main' &&
+          row.subject === 'seat' &&
+          row.ns === 'hrc' &&
+          row.kind === 'asks' &&
+          row.id === 'open'
+      )
+      const ready = rowsOf(asks?.body).find(
+        (row) => row.id === 'ready-to-complete' && row.task === thread.id && !row.sent
+      )
+      if (!ready?.problem || !(await isBound())) return null
+      return { rowId: ready.id, draftOutcome: ready.problem }
+    } catch (error) {
+      if (knownRefusal(error)) return null
+      throw error
+    }
   }
 
   function openRefusal(
@@ -658,7 +885,7 @@ export function createThreads(deps: ThreadsDeps) {
         }
       }
       const submitKey = createHash('sha256').update(`mobile-thread-open:${requestId}`).digest('hex')
-      const opened = await coalesceOpen(host(), id, () => openSeat(id, submitKey))
+      const opened = await openSeat(id, submitKey)
       if (opened.outcome !== 'work_refused' && !opened.ok) {
         const outcome =
           opened.outcome === 'start_failed' || opened.outcome === 'unknown_outcome'
@@ -711,8 +938,48 @@ export function createThreads(deps: ThreadsDeps) {
     }
     if (!current.runtimeId) return true
     const createdAt = Date.parse(current.runtimeCreatedAt ?? '')
-    const completedAt = Date.parse(committed.completedAt ?? committed.updatedAt)
+    const completedAt = Date.parse(committed.completedAt ?? '')
     return Number.isFinite(createdAt) && createdAt < completedAt
+  }
+
+  async function clearClosedBookmarks(
+    work: WorkClient,
+    committed: Thread,
+    requestId: string,
+    observed: ThreadSeat[] | null,
+    currentClose: () => Promise<boolean>,
+    cleanupRefused: (error: unknown) => void,
+    errors: string[]
+  ) {
+    const id = committed.id
+    try {
+      for (const seat of await threadSeats(host(), undefined, true)) {
+        if (seat.work?.kind !== 'workstream' || seat.work.workstreamId !== id) continue
+        try {
+          if (!(await currentClose()) || !closeSeatMatches(observed, seat, committed))
+            throw new Error('close_cleanup_runtime_changed')
+          if ((await host().getSessionWork?.(seat.scopeRef))?.workEtag !== seat.workEtag)
+            throw new Error('close_cleanup_binding_changed')
+          await writeThreadWork(host(), seat.scopeRef, { kind: 'none' }, seat.workEtag)
+        } catch (error) {
+          cleanupRefused(error)
+          continue
+        }
+        try {
+          await mail(
+            work,
+            id,
+            seat.scopeRef,
+            `Lance closed thread ${id}.`,
+            `${requestId}:closed:${seat.scopeRef}`
+          )
+        } catch (error) {
+          errors.push(reason(error))
+        }
+      }
+    } catch (error) {
+      cleanupRefused(error)
+    }
   }
 
   async function closeProposals(work: WorkClient, committed: Thread, errors: string[]) {
@@ -750,7 +1017,7 @@ export function createThreads(deps: ThreadsDeps) {
       const current = await readThread(work, id)
       if (current.state !== 'open' || (await seatRecord(work, id)) !== scope)
         return { code: 'not_submitted', detail: { reason: 'thread_binding_changed' } } as const
-      const opened = await coalesceOpen(host(), id, () => openSeat(id, requestId))
+      const opened = await sequenceThread(host(), id, () => openSeat(id, requestId))
       if (!opened.ok) {
         if (opened.outcome === 'unknown_outcome') throw new Error('thread_open_unconfirmed')
         return {
@@ -825,12 +1092,14 @@ export function createThreads(deps: ThreadsDeps) {
       )
       if (packetOnly) return detail
       const vesta = vestaScope(deps.c2)
-      const [{ exchanges }, busy] = await Promise.all([
+      const [{ exchanges }, busy, ready] = await Promise.all([
         readExchanges(work, thread, vesta),
         observeVestaBusy(hrc, vesta),
+        readyToComplete(work, thread, scopeRef, Boolean(bare)),
       ])
       return {
         ...detail,
+        readyToComplete: ready,
         vesta: { exchanges: exchanges.length, latestState: exchanges[0]?.state ?? null, busy },
         attention: { ...detail.attention, openProposals: openExchangeProposals(exchanges).length },
       }
@@ -849,16 +1118,44 @@ export function createThreads(deps: ThreadsDeps) {
             Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
             a.id.localeCompare(b.id, undefined, { numeric: true })
         )
-      if (includeFixtures) return threads.length ? visibleRows(work, threads) : []
-      const fixtures = await mapLimit(
-        threads,
-        8,
-        async (thread) =>
-          thread.labels.includes(THREAD_FIXTURE_LABEL) ||
-          isFixtureMark(await workspaceExtension(work, thread.id, 'fixture'))
-      )
-      const visible = threads.filter((_, index) => !fixtures[index])
+      const visible = await visibleThreads(work, threads, includeFixtures)
       return visible.length ? visibleRows(work, visible) : []
+    },
+    async completed(cursor: string | null, includeFixtures: boolean) {
+      const filter = includeFixtures ? 'include' : 'exclude'
+      const boundary = workspaceCursor('completed', filter, cursor, completedBoundary)
+      const work = await client()
+      const completed: Thread[] = []
+      let ownerCursor: string | undefined
+      do {
+        const page = await work.wrkq.task.list({
+          kind: 'workstream',
+          state: 'completed',
+          summary: true,
+          limit: 200,
+          ...(ownerCursor ? { cursor: ownerCursor } : {}),
+        })
+        completed.push(...page.items)
+        ownerCursor = page.nextCursor
+      } while (ownerCursor)
+      const candidates = completed
+        .filter((thread) => !boundary || compareCompleted(thread, boundary) > 0)
+        .sort(compareCompleted)
+      const visible = await visibleThreads(work, candidates, includeFixtures)
+      const page = visible.slice(0, 50)
+      const last = page.at(-1)
+      const rows = page.length ? await visibleRows(work, page) : []
+      return {
+        ok: true,
+        threads: rows.map((row, index) => ({ ...row, outcome: page[index]?.outcome ?? null })),
+        nextCursor:
+          last && visible.length > page.length
+            ? encodeWorkspaceCursor('completed', filter, {
+                id: last.id,
+                completedAt: last.completedAt ?? null,
+              })
+            : null,
+      }
     },
     async detail(id: string) {
       const work = await client()
@@ -900,7 +1197,11 @@ export function createThreads(deps: ThreadsDeps) {
     openNavigable(id: string, requestId: string) {
       const key = `mobile-open:${requestId}:${id}`
       const owner = deps.interfaceStore ?? deps
-      return coalesceOpen(owner, key, () => openNavigable(id, requestId))
+      return coalesceOpen(owner, key, async () => {
+        const work = await client()
+        const thread = await readThread(work, id)
+        return sequenceThread(hrc ?? work, thread.id, () => openNavigable(thread.id, requestId))
+      })
     },
     async options(project?: string) {
       const [options, seats] = await Promise.all([composerOptions(project), bookmarks()])
@@ -1176,8 +1477,47 @@ export function createThreads(deps: ThreadsDeps) {
       }
       return { ok: true, outcome: 'updated', thread: await read(id) }
     },
-    open(id: string, requestId: string) {
-      return coalesceOpen(host(), id, () => openSeat(id, requestId))
+    async open(selector: string, requestId: string) {
+      const work = await client()
+      const { id } = await readThread(work, selector)
+      return coalesceOpen(hrc ?? work, id, () =>
+        sequenceThread(hrc ?? work, id, () => openSeat(id, requestId))
+      )
+    },
+    async reopen(selector: string, body: { requestId: string; expectEtag: number }) {
+      const work = await client()
+      const { id } = await readThread(work, selector)
+      const key = createHash('sha256')
+        .update(`c2-thread-reopen:${id}:${body.requestId}`)
+        .digest('hex')
+      return sequenceThread(hrc ?? work, id, async () => {
+        const before = await readThread(work, id)
+        const fresh = before.etag === body.expectEtag
+        const conflict = async () =>
+          ({ ok: false, outcome: 'conflict', current: await read(id) }) as const
+        if (fresh && before.state !== 'completed') return conflict()
+        let committed: Thread
+        try {
+          committed = await work.wrkq.task.update({
+            task: id,
+            actor: LANCE,
+            expectEtag: body.expectEtag,
+            idempotencyKey: `c2-reopen:${key}`,
+            patch: { state: 'open' },
+          })
+        } catch (error) {
+          if (error instanceof WorkRpcError && /CONFLICT/.test(error.domainCode ?? ''))
+            return conflict()
+          throw error
+        }
+        return resumeReopened(work, committed, `reopen:${key}`, fresh).catch(
+          (error: unknown): ReopenResult => ({
+            state: 'open',
+            seat: knownRefusal(error) ? 'refused' : 'unconfirmed',
+            reason: knownRefusal(error) ? reason(error) : 'resume_unconfirmed',
+          })
+        )
+      })
     },
     async close(
       selector: string,
@@ -1185,162 +1525,136 @@ export function createThreads(deps: ThreadsDeps) {
       workspace = false
     ) {
       const work = await client()
-      const thread = await readThread(work, selector)
-      const id = thread.id
-      if (
-        workspace &&
-        thread.state !== 'open' &&
-        (thread.state !== 'completed' || thread.etag === body.expectEtag)
-      )
-        return { ok: false, outcome: 'conflict', current: await read(id) }
-      const observed =
-        workspace && thread.state === 'open' && thread.etag === body.expectEtag
-          ? await observeCloseSeats(work, thread)
-              .then((seats) => ({ seats, error: null }))
-              .catch((error: unknown) => ({ seats: [], error: reason(error) }))
-          : { seats: null, error: null }
-      let committed: Thread
-      try {
-        committed = await work.wrkq.task.update({
-          task: id,
-          actor: LANCE,
-          expectEtag: body.expectEtag,
-          idempotencyKey: body.requestId,
-          patch: {
-            state: 'completed',
-            ...(body.outcome !== undefined ? { outcome: body.outcome } : {}),
-          },
-        })
-      } catch (error) {
-        if (error instanceof WorkRpcError && /CONFLICT/.test(error.domainCode ?? ''))
-          return { ok: false, outcome: 'conflict', current: await read(id) }
-        throw error
-      }
-      const errors: string[] = []
-      const cleanupErrors: string[] = []
-      const currentClose = async () => {
-        const current = await readThread(work, id)
-        return (
-          current.state === 'completed' &&
-          current.completedAt === committed.completedAt &&
-          current.etag === committed.etag
+      const { id } = await readThread(work, selector)
+      return sequenceThread(hrc ?? work, id, async () => {
+        const thread = await readThread(work, id)
+        if (
+          workspace &&
+          thread.state !== 'open' &&
+          (thread.state !== 'completed' || thread.etag === body.expectEtag)
         )
-      }
-      const cleanupRefused = (error: unknown) => {
-        const code = reason(error)
-        cleanupErrors.push(code)
-        errors.push(code)
-      }
-      if (observed.error) cleanupRefused(observed.error)
-      let scope: string | null = null
-      let cleanupEligible = true
-      try {
-        cleanupEligible = !workspace || (await currentClose())
-        if (cleanupEligible) scope = await seatRecord(work, id)
-      } catch (error) {
-        cleanupRefused(error)
-        cleanupEligible = false
-      }
-      if (!cleanupEligible) {
-        if (!cleanupErrors.length) cleanupRefused('close_state_changed')
-      } else if (scope) {
+          return { ok: false, outcome: 'conflict', current: await read(id) }
+        const observed =
+          thread.state === 'open' && thread.etag === body.expectEtag
+            ? await observeCloseSeats(work, thread)
+                .then((seats) => ({ seats, error: null }))
+                .catch((error: unknown) => ({ seats: [], error: reason(error) }))
+            : { seats: null, error: null }
+        let committed: Thread
         try {
-          const seat = (await threadSeats(host(), scope))[0]
-          if (seat) {
-            if (
-              workspace &&
-              (!(await currentClose()) || !closeSeatMatches(observed.seats, seat, committed))
-            )
-              throw new Error('close_cleanup_runtime_changed')
-            await archiveThreadSeat(host(), seat, `Thread ${id} closed`)
-          }
+          committed = await work.wrkq.task.update({
+            task: id,
+            actor: LANCE,
+            expectEtag: body.expectEtag,
+            idempotencyKey: body.requestId,
+            patch: {
+              state: 'completed',
+              ...(body.outcome !== undefined ? { outcome: body.outcome } : {}),
+            },
+          })
         } catch (error) {
-          cleanupRefused(error)
+          if (error instanceof WorkRpcError && /CONFLICT/.test(error.domainCode ?? ''))
+            return { ok: false, outcome: 'conflict', current: await read(id) }
+          throw error
         }
-        try {
-          await mail(
-            work,
-            id,
-            `mable@${await projectFor(thread, scope)}:primary`,
-            `Lance closed thread ${id}: ${thread.title}. Outcome: ${body.outcome ?? thread.outcome ?? ''}`,
-            `${body.requestId}:close-note`,
-            true
+        const errors: string[] = []
+        const cleanupErrors: string[] = []
+        const currentClose = async () => {
+          const current = await readThread(work, id)
+          return (
+            current.state === 'completed' &&
+            current.completedAt === committed.completedAt &&
+            current.etag === committed.etag
           )
-        } catch (error) {
-          errors.push(reason(error))
         }
-      } else {
+        const cleanupRefused = (error: unknown) => {
+          const code = reason(error)
+          cleanupErrors.push(code)
+          errors.push(code)
+        }
+        if (observed.error) cleanupRefused(observed.error)
+        let scope: string | null = null
+        let cleanupEligible = true
         try {
-          for (const seat of await threadSeats(host(), undefined, true)) {
-            if (seat.work?.kind !== 'workstream' || seat.work.workstreamId !== id) continue
-            try {
-              if (
-                workspace &&
-                (!(await currentClose()) || !closeSeatMatches(observed.seats, seat, committed))
-              )
-                throw new Error('close_cleanup_runtime_changed')
-              if (
-                workspace &&
-                (await host().getSessionWork?.(seat.scopeRef))?.workEtag !== seat.workEtag
-              )
-                throw new Error('close_cleanup_binding_changed')
-              await writeThreadWork(host(), seat.scopeRef, { kind: 'none' }, seat.workEtag)
-            } catch (error) {
-              cleanupRefused(error)
-              continue
-            }
-            try {
-              await mail(
-                work,
-                id,
-                seat.scopeRef,
-                `Lance closed thread ${id}.`,
-                `${body.requestId}:closed:${seat.scopeRef}`
-              )
-            } catch (error) {
-              errors.push(reason(error))
-            }
-          }
+          cleanupEligible = await currentClose()
+          if (cleanupEligible) scope = await seatRecord(work, id)
         } catch (error) {
           cleanupRefused(error)
+          cleanupEligible = false
         }
-      }
-      const threadResult = workspace
-        ? { ...committed, note: committed.description, seatScopeRef: scope }
-        : await read(id)
-      const outstandingTasks = workspace
-        ? (
-            await mapLimit(committed.covers?.tasks ?? [], 5, async (taskId) => {
-              try {
-                const task = await work.wrkq.task.show({ task: taskId })
-                return task.id === taskId && !TERMINAL.has(task.state)
-                  ? { id: task.id, title: task.title, state: task.state }
-                  : null
-              } catch (error) {
-                if (!missingThreadRecord(error)) errors.push('outstanding_tasks_unavailable')
-                return null
-              }
-            })
-          ).filter((task) => task !== null)
-        : []
-      const openProposals = workspace ? await closeProposals(work, committed, errors) : []
-      return {
-        ok: errors.length === 0,
-        closed: true,
-        outcome: errors.length ? 'seat_refused' : 'closed',
-        reasons: errors,
-        thread: threadResult,
-        ...(workspace
-          ? {
-              cleanup: {
-                ok: cleanupErrors.length === 0,
-                ...(cleanupErrors[0] ? { reason: cleanupErrors[0] } : {}),
-              },
-              outstandingTasks,
-              openProposals,
+        if (!cleanupEligible) {
+          if (!cleanupErrors.length) cleanupRefused('close_state_changed')
+        } else if (scope) {
+          try {
+            const seat = (await threadSeats(host(), scope))[0]
+            if (seat) {
+              if (!(await currentClose()) || !closeSeatMatches(observed.seats, seat, committed))
+                throw new Error('close_cleanup_runtime_changed')
+              await archiveThreadSeat(host(), seat, `Thread ${id} closed`)
             }
-          : {}),
-      }
+          } catch (error) {
+            cleanupRefused(error)
+          }
+          try {
+            await mail(
+              work,
+              id,
+              `mable@${await projectFor(thread, scope)}:primary`,
+              `Lance closed thread ${id}: ${thread.title}. Outcome: ${body.outcome ?? thread.outcome ?? ''}`,
+              `${body.requestId}:close-note`,
+              true
+            )
+          } catch (error) {
+            errors.push(reason(error))
+          }
+        } else {
+          await clearClosedBookmarks(
+            work,
+            committed,
+            body.requestId,
+            observed.seats,
+            currentClose,
+            cleanupRefused,
+            errors
+          )
+        }
+        const threadResult = workspace
+          ? { ...committed, note: committed.description, seatScopeRef: scope }
+          : await read(id)
+        const outstandingTasks = workspace
+          ? (
+              await mapLimit(committed.covers?.tasks ?? [], 5, async (taskId) => {
+                try {
+                  const task = await work.wrkq.task.show({ task: taskId })
+                  return task.id === taskId && !TERMINAL.has(task.state)
+                    ? { id: task.id, title: task.title, state: task.state }
+                    : null
+                } catch (error) {
+                  if (!missingThreadRecord(error)) errors.push('outstanding_tasks_unavailable')
+                  return null
+                }
+              })
+            ).filter((task) => task !== null)
+          : []
+        const openProposals = workspace ? await closeProposals(work, committed, errors) : []
+        return {
+          ok: errors.length === 0,
+          closed: true,
+          outcome: errors.length ? 'seat_refused' : 'closed',
+          reasons: errors,
+          thread: threadResult,
+          ...(workspace
+            ? {
+                cleanup: {
+                  ok: cleanupErrors.length === 0,
+                  ...(cleanupErrors[0] ? { reason: cleanupErrors[0] } : {}),
+                },
+                outstandingTasks,
+                openProposals,
+              }
+            : {}),
+        }
+      })
     },
   }
 }

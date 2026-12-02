@@ -6,6 +6,7 @@ import {
 import { handleC2RefreshTrace } from '../c2/refresh-trace.js'
 import { handleC2Action, handleC2Snapshot, handleC2V1Gone } from '../c2/routes.js'
 import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
+import { handleCompletedThreads } from '../c2/thread-workspace-routes.js'
 import { handleCreateAdminAgent, handleListAdminAgents } from '../handlers/admin-agents.js'
 import { handleReconcileAdminContributions } from '../handlers/admin-contributions-reconcile.js'
 import { handleCreateMembership, handleListMemberships } from '../handlers/admin-memberships.js'
@@ -152,6 +153,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/health')]: handleHealth,
     [exactRouteKey('GET', '/v1/mobile/health')]: handleMobileHealth,
     [exactRouteKey('GET', '/v1/c2/threads/options')]: handleThreadOptions,
+    [exactRouteKey('GET', '/v1/c2/threads')]: handleCompletedThreads,
     [exactRouteKey('POST', '/v1/c2/threads')]: handleThreadCreate,
     [exactRouteKey('GET', '/v1/mobile/c2/threads')]: handleMobileThreadList,
     [exactRouteKey('GET', '/v1/mobile/c2/threads/options')]: handleMobileThreadOptions,

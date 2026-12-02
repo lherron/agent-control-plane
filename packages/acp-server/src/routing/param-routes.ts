@@ -20,6 +20,7 @@ import {
   handleWorkspaceClose,
   handleWorkspaceEdit,
   handleWorkspacePin,
+  handleWorkspaceReopen,
   handleWorkspaceSource,
   handleWorkspaceThought,
 } from '../c2/thread-workspace-routes.js'
@@ -263,6 +264,7 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('PATCH', '/v1/c2/threads/:id', handleThreadEdit),
     createParamRoute('POST', '/v1/c2/threads/:id/open', handleThreadOpen),
     createParamRoute('POST', '/v1/c2/threads/:id/close', handleThreadClose),
+    createParamRoute('POST', '/v1/c2/threads/:id/reopen', handleWorkspaceReopen),
     createParamRoute('GET', '/v1/mobile/c2/threads/:id', handleMobileThreadRead),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/open', handleMobileThreadOpen),
     createParamRoute('GET', '/v1/c2/threads/:id/activity', handleWorkspaceActivity),
@@ -291,6 +293,7 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/pins', handleWorkspacePin),
     createParamRoute('PATCH', '/v1/mobile/c2/threads/:id', handleWorkspaceEdit),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/close', handleWorkspaceClose),
+    createParamRoute('POST', '/v1/mobile/c2/threads/:id/reopen', handleWorkspaceReopen),
     createParamRoute('POST', '/v1/c2/threads/:id/asks', handleThreadAsk),
     createParamRoute('GET', '/v1/c2/threads/:id/exchanges', handleThreadExchanges),
     createParamRoute('POST', '/v1/c2/threads/:id/proposals/accept', handleThreadProposalAccept),

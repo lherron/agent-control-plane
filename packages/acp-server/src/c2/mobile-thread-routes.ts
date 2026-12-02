@@ -1,5 +1,6 @@
 import type { RouteHandler } from '../routing/route-context.js'
 import {
+  handleCompletedThreads,
   handleWorkspaceDetail,
   logThreadRequestId,
   parseFixture,
@@ -24,6 +25,8 @@ function mobileThreadRoute(
     const threads = createThreads(deps)
     const id = params['id'] ?? ''
     try {
+      if (operation === 'list' && url.searchParams.get('state') === 'completed')
+        return handleCompletedThreads(context)
       if (operation === 'list')
         return Response.json({
           ok: true,

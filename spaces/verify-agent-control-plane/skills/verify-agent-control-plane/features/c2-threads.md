@@ -2,14 +2,16 @@
 
 ## Sub-features
 
-The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads`, read bodies and etags, edit with fences, open with continuation resume, and close with outcomes. A thread's own seat is named by its `acp/thread/seat` extension and has a W-id scope. Bookmarks use the independent HRC work register. A bounded sweep archives recorded own seats after idle time, protects running turns and lit attention, and retries archives for recently closed threads. Thread sends resume through Open rather than starting a fresh conversation.
+The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads`, read bodies and etags, edit with fences, open with continuation resume, and close with outcomes. A thread's own seat is named by its `acp/thread/seat` extension and has a W-id scope. Bookmarks use the independent HRC work register. The sweep discovers live dedicated runtimes and applies the idle and attention policy to open and completed threads. Both gateways share a per-thread sequence for Open, Close, Reopen and sweep cleanup. Completed history pages on owner completion time. Reopen keeps the same workstream and can resume a dedicated seat's saved continuation.
 
+- Surface: `route:GET /v1/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads/options @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:PATCH /v1/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/c2/threads/:id/close @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/c2/threads/:id/open @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/c2/threads/:id/reopen @ packages/acp-server/src/routing/param-routes.ts`
 
 - Surface: `route:GET /v1/c2/threads/:id/activity @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads/:id/sources @ packages/acp-server/src/routing/param-routes.ts`
@@ -25,6 +27,7 @@ The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads
 - Surface: `route:POST /v1/mobile/c2/threads/:id/thoughts @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:PATCH /v1/mobile/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/close @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads/:id/reopen @ packages/acp-server/src/routing/param-routes.ts`
 
 - Surface: `route:POST /v1/c2/threads/:id/asks @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads/:id/exchanges @ packages/acp-server/src/routing/param-routes.ts`

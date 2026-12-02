@@ -16,13 +16,13 @@ export class C2ThreadRequestRepo {
       .get(requestId) as ThreadOpenRow | undefined
   }
 
-  reserve(requestId: string, threadId: string, now: number): boolean {
+  reserve(requestId: string, threadId: string, now: number, receipt?: string): boolean {
     return (
       this.context.sqlite
         .prepare(
-          'INSERT INTO c2_thread_opens (request_id, thread_id, recorded_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
+          'INSERT INTO c2_thread_opens (request_id, thread_id, recorded_at, session_json) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING'
         )
-        .run(requestId, threadId, now).changes === 1
+        .run(requestId, threadId, now, receipt ?? null).changes === 1
     )
   }
 

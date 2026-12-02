@@ -8,6 +8,7 @@ export type ThreadSeat = {
   laneRef: string
   hostSessionId: string
   generation: number
+  priorHostSessionId?: string | undefined
   status: string
   runtimeId?: string | null | undefined
   runtimeStatus?: string | null | undefined
@@ -47,7 +48,12 @@ export async function threadSeats(
   for (const session of sessions) {
     if (session.laneRef !== 'main' || (scopeRef && session.scopeRef !== scopeRef)) continue
     const runtime = runtimes.find(
-      (r) => r.hostSessionId === session.hostSessionId && !isTerminalRuntimeStatus(r.status)
+      (r) =>
+        r.scopeRef === session.scopeRef &&
+        r.laneRef === session.laneRef &&
+        r.generation === session.generation &&
+        r.hostSessionId === session.hostSessionId &&
+        !isTerminalRuntimeStatus(r.status)
     )
     const seat: ThreadSeat = {
       ...session,
@@ -127,7 +133,8 @@ export async function submitThreadPrompt(
 export async function startResumedThreadSeat(
   client: AcpHrcClient,
   scopeRef: string,
-  hostSessionId: string
+  hostSessionId: string,
+  allowStaleGeneration = true
 ): Promise<void> {
   const { intent } = await client.resolveRuntimeIntent({
     scopeRef,
@@ -138,7 +145,7 @@ export async function startResumedThreadSeat(
   const started = await client.startRuntime({
     hostSessionId,
     intent,
-    allowStaleGeneration: true,
+    allowStaleGeneration,
     restartStyle: 'reuse_pty',
   })
   if (!started.runtimeId || isTerminalRuntimeStatus(started.status))
