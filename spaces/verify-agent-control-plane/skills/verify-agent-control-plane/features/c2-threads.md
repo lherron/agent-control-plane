@@ -11,6 +11,21 @@ The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads
 - Surface: `route:POST /v1/c2/threads/:id/close @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/c2/threads/:id/open @ packages/acp-server/src/routing/param-routes.ts`
 
+- Surface: `route:GET /v1/c2/threads/:id/activity @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/c2/threads/:id/sources @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/c2/threads/:id/tasks/:tid/artifacts @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/c2/threads/:id/tasks/:tid/artifacts/*path @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/c2/threads/:id/pins @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/c2/threads/:id/thoughts @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id/activity @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id/sources @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts/*path @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads/:id/pins @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads/:id/thoughts @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:PATCH /v1/mobile/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads/:id/close @ packages/acp-server/src/routing/param-routes.ts`
+
 ## How to get to it
 
 Call ACP's `/v1/c2/threads` routes on loopback. An absent socket peer and a non-loopback peer are denied. The composer options read the existing ASP agent catalog and wrkq project registry, merging matching ACP admin presentation/default fields; bodies come from wrkq. Bookmark choices are running standing seats only: T-/W- scopes are excluded before work reads, and the HRC owner has no bounded enumeration of parked seats. The read never pages historical sessions. Write bodies carry `requestId`, and edits/close carry the `expectEtag` returned by Read. Instance c2 config exposes `threadIdleMs` (default four hours) and `threadSweepMs` (default ten minutes), populated from `ACP_C2_THREAD_IDLE_MS` and `ACP_C2_THREAD_SWEEP_MS`.

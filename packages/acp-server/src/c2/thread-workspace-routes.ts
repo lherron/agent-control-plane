@@ -1,0 +1,183 @@
+import { isLoopbackPeer } from '../routing/peer.js'
+import type { RouteContext, RouteHandler } from '../routing/route-context.js'
+import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
+import {
+  addWorkspaceThought,
+  openWorkspaceSource,
+  parseWorkspaceSource,
+  pinWorkspaceSource,
+  workspaceActivity,
+} from './thread-workspace.js'
+import {
+  ThreadRequestError,
+  createThreads,
+  knownRefusal,
+  missingThreadRecord,
+  readThread,
+  reason,
+} from './threads.js'
+
+type Operation =
+  | 'detail'
+  | 'activity'
+  | 'source'
+  | 'artifacts'
+  | 'artifact'
+  | 'thought'
+  | 'pin'
+  | 'edit'
+  | 'close'
+
+export const validThreadRequestId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
+
+export function logThreadRequestId(context: RouteContext) {
+  const header = context.request.headers.get('x-request-id')
+  if (validThreadRequestId(header)) context.logFields?.({ requestId: header })
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new ThreadRequestError('body_must_be_object')
+  return value as Record<string, unknown>
+}
+
+export function parseFixture(value: unknown) {
+  if (value === undefined) return undefined
+  const { purpose } = object(value)
+  if (typeof purpose !== 'string' || !purpose.trim() || purpose.length > 280)
+    throw new ThreadRequestError('fixture_purpose_required')
+  return { purpose: purpose.trim() }
+}
+
+async function writeBody(context: RouteContext, operation: Operation) {
+  const raw = object(await context.request.json())
+  const requestId = raw['requestId']
+  if (!validThreadRequestId(requestId)) throw new ThreadRequestError('requestId_required')
+  const expectEtag = raw['expectEtag']
+  if (
+    operation !== 'thought' &&
+    (typeof expectEtag !== 'number' ||
+      !Number.isSafeInteger(expectEtag) ||
+      expectEtag < (operation === 'pin' ? 0 : 1))
+  )
+    throw new ThreadRequestError('expectEtag_required')
+  return { raw, requestId, expectEtag: Number(expectEtag) }
+}
+
+function workspaceRefusal(error: unknown, operation: Operation): Response {
+  let status = 503
+  let code = 'owner_unavailable'
+  if (
+    missingThreadRecord(error) ||
+    (error instanceof ThreadRequestError && error.message === 'not_a_thread')
+  ) {
+    status = 404
+    code = 'thread_not_found'
+  } else if (error instanceof ThreadRequestError) {
+    status = error.status
+    code = error.message
+  } else if (error instanceof SyntaxError) {
+    status = 400
+    code = 'invalid_json'
+  } else if (reason(error) === 'WRKQ_CONFLICT') {
+    status = 409
+    code = 'request_id_conflict'
+  } else if (knownRefusal(error)) {
+    status = 400
+    code = reason(error)
+  } else if (['thought', 'pin', 'edit', 'close'].includes(operation)) {
+    code = 'unknown_outcome'
+  }
+  const outcome = status === 503 ? 'unknown_outcome' : status === 409 ? 'conflict' : 'refused'
+  return Response.json({ ok: false, outcome, reason: code }, { status })
+}
+
+export function workspaceRoute(operation: Operation): RouteHandler {
+  return async (context) => {
+    const { deps, params, url } = context
+    if (!url.pathname.startsWith('/v1/mobile/') && !isLoopbackPeer(context.peer))
+      return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
+    logThreadRequestId(context)
+    const id = params['id'] ?? ''
+    try {
+      if (!/^[TW]-\d{5,}$/.test(id)) throw new ThreadRequestError('thread_not_found', 404)
+      const service = createThreads(deps)
+      if (operation === 'detail') return Response.json(await service.workspace(id))
+      if (operation === 'edit' || operation === 'close') {
+        const { raw, requestId, expectEtag } = await writeBody(context, operation)
+        if (operation === 'close') {
+          const outcome = raw['outcome']
+          if (typeof outcome !== 'string' || !outcome.trim())
+            throw new ThreadRequestError('outcome_required')
+          const result = await service.close(id, { requestId, expectEtag, outcome }, true)
+          return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
+        }
+        const title = raw['title']
+        const note = raw['note']
+        const seat = raw['seat']
+        if (title !== undefined && typeof title !== 'string')
+          throw new ThreadRequestError('title_must_be_string')
+        if (note !== undefined && typeof note !== 'string')
+          throw new ThreadRequestError('note_must_be_string')
+        if (seat !== undefined && seat !== null && typeof seat !== 'string')
+          throw new ThreadRequestError('seat_must_be_string_or_null')
+        const result = await service.edit(id, {
+          requestId,
+          expectEtag,
+          ...(title !== undefined ? { title } : {}),
+          ...(note !== undefined ? { note } : {}),
+          ...(seat !== undefined ? { seat } : {}),
+        })
+        return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
+      }
+      if (operation === 'thought' || operation === 'pin') {
+        const { raw, requestId, expectEtag } = await writeBody(context, operation)
+        const work = await service.client()
+        const thread = await readThread(work, id)
+        if (operation === 'thought') {
+          const body = raw['body']
+          if (typeof body !== 'string' || !body.trim())
+            throw new ThreadRequestError('body_required')
+          return Response.json(await addWorkspaceThought(work, thread, requestId, body))
+        }
+        const source = parseWorkspaceSource(raw['source'])
+        if (!source) throw new ThreadRequestError('invalid_source')
+        const result = await pinWorkspaceSource(work, thread, expectEtag, source)
+        return Response.json(result, { status: result.ok ? 200 : 409 })
+      }
+      const work = await service.client()
+      const thread = await readThread(work, id)
+      const cursor = url.searchParams.get('cursor')
+      switch (operation) {
+        case 'activity':
+          return Response.json(await workspaceActivity(work, thread, cursor))
+        case 'source':
+          return Response.json(
+            await openWorkspaceSource(
+              work,
+              thread,
+              url.searchParams.get('kind') ?? '',
+              url.searchParams.get('ref') ?? ''
+            )
+          )
+        case 'artifacts':
+          return Response.json(await listThreadArtifacts(work, thread, params['tid'] ?? '', cursor))
+        case 'artifact':
+          return await readThreadArtifact(work, thread, params['tid'] ?? '', params['path'] ?? '')
+      }
+    } catch (error) {
+      return workspaceRefusal(error, operation)
+    }
+  }
+}
+
+export const handleWorkspaceDetail = workspaceRoute('detail')
+export const handleWorkspaceActivity = workspaceRoute('activity')
+export const handleWorkspaceSource = workspaceRoute('source')
+export const handleWorkspaceArtifactList = workspaceRoute('artifacts')
+export const handleWorkspaceArtifact = workspaceRoute('artifact')
+export const handleWorkspaceThought = workspaceRoute('thought')
+export const handleWorkspacePin = workspaceRoute('pin')
+export const handleWorkspaceEdit = workspaceRoute('edit')
+export const handleWorkspaceClose = workspaceRoute('close')

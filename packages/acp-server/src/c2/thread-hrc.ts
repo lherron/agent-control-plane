@@ -11,6 +11,7 @@ export type ThreadSeat = {
   status: string
   runtimeId?: string | null | undefined
   runtimeStatus?: string | null | undefined
+  runtimeCreatedAt?: string | undefined
   lastActivityAt?: string
   disposition?: string | null | undefined
   work?: ThreadWork
@@ -52,6 +53,7 @@ export async function threadSeats(
       ...session,
       runtimeId: runtime?.runtimeId,
       runtimeStatus: runtime?.status,
+      runtimeCreatedAt: runtime?.createdAt,
       ...(runtime?.lastActivityAt ? { lastActivityAt: runtime.lastActivityAt } : {}),
     }
     if (withWork && client.getSessionByContinuity && client.getSessionWork) {

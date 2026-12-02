@@ -1,11 +1,20 @@
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteHandler } from '../routing/route-context.js'
+import {
+  handleWorkspaceDetail,
+  logThreadRequestId,
+  parseFixture,
+  validThreadRequestId,
+} from './thread-workspace-routes.js'
 import { ThreadRequestError, createThreads, knownRefusal, reason } from './threads.js'
 
 function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'close'): RouteHandler {
   return async (context) => {
     if (!isLoopbackPeer(context.peer))
       return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
+    logThreadRequestId(context)
+    if (operation === 'read' && context.url.searchParams.get('v') === '2')
+      return handleWorkspaceDetail(context)
     const service = createThreads(context.deps)
     const id = context.params['id'] ?? ''
     try {
@@ -18,8 +27,7 @@ function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'clo
       if (!raw || typeof raw !== 'object' || Array.isArray(raw))
         throw new ThreadRequestError('body_must_be_object')
       const b = raw as Record<string, unknown>
-      if (typeof b['requestId'] !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(b['requestId']))
-        throw new ThreadRequestError('requestId_required')
+      if (!validThreadRequestId(b['requestId'])) throw new ThreadRequestError('requestId_required')
       for (const key of ['project', 'agent', 'prompt', 'title', 'note', 'outcome']) {
         if (b[key] !== undefined && typeof b[key] !== 'string')
           throw new ThreadRequestError(`${key}_must_be_string`)
@@ -42,14 +50,18 @@ function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'clo
         prompt?: string
         outcome?: string
       }
+      const fixture = operation === 'create' ? parseFixture(b['fixture']) : undefined
       const result =
         operation === 'create'
-          ? await service.create(input)
+          ? await service.create({
+              ...input,
+              ...(fixture ? { fixture } : {}),
+            })
           : operation === 'edit'
             ? await service.edit(id, input)
             : operation === 'open'
               ? await service.open(id, input.requestId)
-              : await service.close(id, input)
+              : await service.close(id, input, input.outcome !== undefined)
       return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
     } catch (error) {
       const refused =

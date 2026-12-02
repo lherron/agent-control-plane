@@ -1,5 +1,11 @@
 import type { RouteHandler } from '../routing/route-context.js'
 import {
+  handleWorkspaceDetail,
+  logThreadRequestId,
+  parseFixture,
+  validThreadRequestId,
+} from './thread-workspace-routes.js'
+import {
   ThreadRequestError,
   createThreads,
   knownRefusal,
@@ -10,11 +16,19 @@ import {
 function mobileThreadRoute(
   operation: 'list' | 'read' | 'options' | 'create' | 'open'
 ): RouteHandler {
-  return async ({ deps, params, url, request, mobileDeviceId, logFields }) => {
+  return async (context) => {
+    const { deps, params, url, request, mobileDeviceId, logFields } = context
+    logThreadRequestId(context)
+    if (operation === 'read' && url.searchParams.get('v') === '2')
+      return handleWorkspaceDetail(context)
     const threads = createThreads(deps)
     const id = params['id'] ?? ''
     try {
-      if (operation === 'list') return Response.json({ ok: true, threads: await threads.list() })
+      if (operation === 'list')
+        return Response.json({
+          ok: true,
+          threads: await threads.list(url.searchParams.get('fixtures') === 'include'),
+        })
       if (operation === 'read') return Response.json({ ok: true, thread: await threads.detail(id) })
       if (operation === 'options')
         return Response.json(
@@ -27,8 +41,7 @@ function mobileThreadRoute(
         throw new ThreadRequestError('body_must_be_object')
       const body = raw as Record<string, unknown>
       const requestId = body['requestId']
-      if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(requestId))
-        throw new ThreadRequestError('requestId_required')
+      if (!validThreadRequestId(requestId)) throw new ThreadRequestError('requestId_required')
 
       if (operation === 'open') {
         const result = await threads.openNavigable(id, requestId)
@@ -41,6 +54,7 @@ function mobileThreadRoute(
       const agent = body['agent']
       const title = body['title']
       const note = body['note']
+      const fixture = parseFixture(body['fixture'])
       if (typeof project !== 'string' || !project.trim())
         throw new ThreadRequestError('project_required')
       if (typeof agent !== 'string' || !agent.trim()) throw new ThreadRequestError('agent_required')
@@ -53,6 +67,7 @@ function mobileThreadRoute(
           project: project.trim(),
           agent: agent.trim(),
           prompt: note?.trim() || title.trim(),
+          ...(fixture ? { fixture } : {}),
         },
         title.trim()
       )

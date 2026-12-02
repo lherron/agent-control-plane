@@ -64,7 +64,24 @@ Use `id` as the row key. `title` may change after creation. Rows include
 the list for 24 hours and have a null `state`. `lastActivityAt` includes
 seat activity and thread updates. The detail route returns `{ok:true, thread}`
 with the same fields plus `note`, `outcome` and `coveredTasks`
-(`id`, `title`, `state`).
+(`id`, `title`, `state`). The list excludes acceptance fixtures by default.
+Use `?fixtures=include` to see them.
+
+Use `GET /v1/mobile/c2/threads/:id?v=2` for owner-backed workspace detail.
+It uses the same v2 document as loopback C2. The workspace and its activity,
+source and covered-task artifact reads do not start a seat. Activity and
+artifact listings page with `cursor` and return `nextCursor`. Source reads
+return up to 4 KiB of UTF-8. Text and image previews return typed bytes up to
+64 KiB and 2 MiB respectively. Larger files return metadata with
+`outcome:"too_large"`.
+
+Workspace `thoughts` and `pins` writes use a request ID. Pins, edit
+(`PATCH :id`) and close (`POST :id/close`) also require `expectEtag`.
+Close requires a recorded outcome. A committed close still returns HTTP
+200 and `closed:true` when its seat cleanup fails. For request correlation,
+send an optional `X-Request-Id` with 1–128 letters, digits, underscores
+or hyphens. The structured HTTP request log records that ID separately
+from the write's replay key.
 
 Options accepts `?project=<projectId>` and returns `projects`, `agents` and
 `defaultAgent` from the C2 composer catalog. Create takes

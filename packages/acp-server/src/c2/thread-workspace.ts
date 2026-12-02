@@ -1,0 +1,841 @@
+import type { WorkClient } from '@wrkq/client'
+import { mapLimit } from './hrc-adapter.js'
+import { type Thread, ThreadRequestError, missingThreadRecord } from './threads.js'
+
+type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
+type ReadComment = Pick<Comment, 'id' | 'body' | 'createdAt' | 'createdByPrincipalRef'> & {
+  scope?: string | undefined
+}
+type OwnerComment = {
+  id: string
+  body: string
+  created_at: string
+  created_by_principal_ref?: string
+  created_by_scope_ref?: string
+  task_id: string
+}
+type Envelope = Awaited<ReturnType<WorkClient['wrkq']['envelope']['show']>>
+type Extension = Awaited<ReturnType<WorkClient['wrkq']['ext']['show']>>['ext']
+type SourceKind =
+  | 'task_report'
+  | 'comment'
+  | 'envelope'
+  | 'artifact'
+  | 'review'
+  | 'revision'
+  | 'url'
+export type WorkspaceSource = { kind: SourceKind; ref: string; label: string }
+type Activity = { kind: string; author: string | null; at: string; text: string; ref: string }
+type History = {
+  id: number
+  task_id?: string
+  timestamp: string
+  resource_id?: string
+  event_type: string
+  principal_ref?: string
+  scope_ref?: string
+  payload?: string
+}
+
+const SOURCE_KINDS = new Set([
+  'task_report',
+  'comment',
+  'envelope',
+  'artifact',
+  'review',
+  'revision',
+  'url',
+])
+const LANCE = 'agent:lance'
+export const THREAD_FIXTURE_LABEL = 'acp-thread-fixture'
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+function boundedText(value: unknown, limit: number): string | null {
+  return typeof value === 'string' && value.length <= limit ? value : null
+}
+
+export function parseWorkspaceSource(value: unknown): WorkspaceSource | null {
+  const { kind, ref, label } = record(value)
+  if (
+    typeof kind !== 'string' ||
+    !SOURCE_KINDS.has(kind) ||
+    typeof ref !== 'string' ||
+    !ref.trim() ||
+    ref.length > 2048 ||
+    typeof label !== 'string' ||
+    label.length > 280 ||
+    !label.trim()
+  )
+    return null
+  if (kind === 'url' && !httpsUrl(ref)) return null
+  return { kind: kind as SourceKind, ref, label }
+}
+
+function httpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+async function maybe<T>(read: Promise<T>): Promise<T | null> {
+  try {
+    return await read
+  } catch (error) {
+    if (missingThreadRecord(error)) return null
+    throw error
+  }
+}
+
+export async function workspaceExtension(
+  work: WorkClient,
+  id: string,
+  key: string
+): Promise<Extension | null> {
+  const result = await maybe(
+    work.wrkq.ext.show({
+      subject: { task: id },
+      ns: 'acp',
+      kind: 'thread',
+      id: key,
+    })
+  )
+  return result?.ext ?? null
+}
+
+export function isFixtureMark(ext: Extension | null): boolean {
+  const { body } = ext ?? {}
+  return (
+    body?.['v'] === 1 &&
+    typeof body['purpose'] === 'string' &&
+    Boolean(body['purpose'].trim()) &&
+    typeof body['by'] === 'string' &&
+    Boolean(body['by'].trim())
+  )
+}
+
+const ruling = /^(?:Grade (?:PASS|FAIL)|Ruling)\b/i
+const automated = /(?:\bpreservation record\b|\bpreservation for\b|^\s*\[auto\]|^\s*`?prae\s)/i
+
+function firstLine(body: string): string {
+  return body.trimStart().split('\n', 1)[0] ?? ''
+}
+
+function normalizeAt(at: string): string {
+  const utc = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(at) ? `${at.replace(' ', 'T')}Z` : at
+  const parsed = Date.parse(utc)
+  return Number.isNaN(parsed) ? at : new Date(parsed).toISOString()
+}
+
+function compare(a: Activity, b: Activity): number {
+  return (
+    b.at.localeCompare(a.at) ||
+    b.ref.localeCompare(a.ref, undefined, { numeric: true }) ||
+    a.kind.localeCompare(b.kind)
+  )
+}
+
+function commentDto(comment: ReadComment, clean = false) {
+  return {
+    id: comment.id,
+    body: clean ? outputText(comment.body) : comment.body,
+    author: comment.createdByPrincipalRef ?? null,
+    at: normalizeAt(comment.createdAt),
+    refs: [],
+  }
+}
+
+function commentActivity(comment: ReadComment): Activity {
+  return {
+    kind: comment.createdByPrincipalRef === LANCE ? 'thought' : 'system',
+    author: comment.createdByPrincipalRef ?? null,
+    at: normalizeAt(comment.createdAt),
+    text: comment.body,
+    ref: comment.id,
+  }
+}
+
+function envelopeActivity(envelope: Envelope): Activity {
+  return {
+    kind: /^c2-(?:ask|answer)\/1\b/.test(envelope.body) ? 'exchange' : 'system',
+    author: envelope.from.principalRef ?? null,
+    at: normalizeAt(envelope.createdAt),
+    text: envelope.body,
+    ref: envelope.id,
+  }
+}
+
+export function outputText(text: string): string {
+  return text
+    .split('\n')
+    .filter((line) => !/^\s*(?:[-*]\s*)?(?:revision|commit|pin|sha)(?: hash)?\s*[:=]/i.test(line))
+    .join('\n')
+    .replace(/`?\b(?=[0-9a-f]{7,64}\b)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b`?/gi, '')
+}
+
+function isRuling(text: string): boolean {
+  return ruling.test(firstLine(text))
+}
+
+function taskId(value: string): boolean {
+  return /^[TW]-\d{5,}$/.test(value)
+}
+
+function covers(thread: Thread): string[] {
+  return [...new Set((thread.covers?.tasks ?? []).filter(taskId))]
+}
+
+async function taskRecord(work: WorkClient, id: string): Promise<Thread | null> {
+  const task = await maybe(work.wrkq.task.show({ task: id }))
+  return task?.id === id ? task : null
+}
+
+async function recentComments(work: WorkClient, id: string, limit: number) {
+  const page = await work.call<{ items: OwnerComment[]; next_cursor?: string }>(
+    'wrkq.comment.listView',
+    { task: id, desc: true, limit }
+  )
+  const items = page.items
+    .filter((comment) => comment.task_id === id)
+    .map(
+      (comment): ReadComment => ({
+        id: comment.id,
+        body: comment.body,
+        createdAt: normalizeAt(comment.created_at),
+        ...(comment.created_by_principal_ref
+          ? { createdByPrincipalRef: comment.created_by_principal_ref }
+          : {}),
+        scope: comment.created_by_scope_ref,
+      })
+    )
+  return { items, hasMore: Boolean(page.next_cursor) }
+}
+
+async function taskReport(work: WorkClient, task: Thread, seatScope: string | null) {
+  const completionAt = Date.parse(task.completedAt ?? '')
+  const [comments, room] = await Promise.all([
+    recentComments(work, task.id, 250),
+    maybe(work.wrkq.room.logView({ room: task.roomLocator ?? task.id, task: task.id, limit: 80 })),
+  ])
+  const assignee = task.assigneePrincipalRef
+  const isAssignee = (comment: ReadComment) => {
+    const scopeMatches = task.claimedScope
+      ? comment.scope === task.claimedScope
+      : !comment.scope || comment.scope.endsWith(`:task:${task.id}`)
+    return Boolean(assignee && comment.createdByPrincipalRef === assignee && scopeMatches)
+  }
+  const scoped = comments.items.sort(
+    (a, b) =>
+      Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+      b.id.localeCompare(a.id, undefined, { numeric: true })
+  )
+  const completion = scoped.find(
+    (comment) =>
+      Date.parse(comment.createdAt) <= completionAt &&
+      !isRuling(comment.body) &&
+      (!assignee || isAssignee(comment))
+  )
+  const corrections = scoped.filter(
+    (comment) =>
+      Date.parse(comment.createdAt) > completionAt &&
+      !isRuling(comment.body) &&
+      (isAssignee(comment) || Boolean(seatScope && comment.scope === seatScope))
+  )
+  const rulings = [
+    ...scoped.filter((comment) => isRuling(comment.body)).map((comment) => comment.id),
+    ...(room?.items ?? [])
+      .filter((envelope) => envelope.taskId === task.id && isRuling(envelope.body))
+      .map((envelope) => envelope.id),
+  ].map((ref) => ({ kind: 'review' as const, ref, label: 'Ruling', resolved: true }))
+  return {
+    completion: completion ? commentDto(completion, true) : null,
+    corrections: corrections.map((c) => commentDto(c, true)),
+    rulings,
+  }
+}
+
+function evidenceBody(ext: Extension | null) {
+  const body = record(ext?.body)
+  return body['v'] === 1 ? body : {}
+}
+
+function validOutputs(thread: Thread, ext: Extension | null) {
+  const covered = new Set(covers(thread))
+  const seen = new Set<string>()
+  return list(evidenceBody(ext)['outputs']).flatMap((raw) => {
+    const entry = record(raw)
+    const { id, task, title, delivered, reportedBy, reportedAt, addedBy, addedAt } = entry
+    if (
+      typeof id !== 'string' ||
+      !id ||
+      seen.has(id) ||
+      (task !== null && (typeof task !== 'string' || !covered.has(task))) ||
+      typeof title !== 'string' ||
+      typeof delivered !== 'string' ||
+      typeof reportedBy !== 'string' ||
+      typeof reportedAt !== 'string' ||
+      typeof addedBy !== 'string' ||
+      typeof addedAt !== 'string'
+    )
+      return []
+    seen.add(id)
+    return [
+      {
+        id,
+        task,
+        title: outputText(title),
+        delivered: outputText(delivered),
+        reportedBy,
+        reportedAt,
+        addedBy,
+        addedAt,
+        limitation:
+          typeof entry['limitation'] === 'string' ? outputText(entry['limitation']) : null,
+        verification: list(entry['verification']).flatMap((raw) => {
+          const { status, text } = record(raw)
+          return (status === 'verified' || status === 'qualified' || status === 'failed') &&
+            typeof text === 'string'
+            ? [{ status, text: outputText(text) }]
+            : []
+        }),
+        sources: list(entry['sources']),
+      },
+    ]
+  })
+}
+
+function progressDto(ext: Extension | null) {
+  if (
+    !ext ||
+    ext.body['v'] !== 1 ||
+    typeof ext.body['summary'] !== 'string' ||
+    ext.body['summary'].length > 280 ||
+    typeof ext.body['waitingOn'] !== 'string' ||
+    !['lance', 'seat', 'task', 'vesta', 'none'].includes(ext.body['waitingOn'])
+  )
+    return null
+  const by = ext.updatedByPrincipalRef ?? null
+  const name = by?.split(':')[1] ?? null
+  return {
+    v: 1,
+    summary: ext.body['summary'],
+    next: boundedText(ext.body['next'], 200),
+    waitingOn: ext.body['waitingOn'],
+    waitingDetail: boundedText(ext.body['waitingDetail'], 160),
+    sources: list(ext.body['sources']),
+    history: list(ext.body['history'])
+      .slice(0, 20)
+      .flatMap((value) => {
+        const { summary, next, waitingOn, waitingDetail, by, at } = record(value)
+        return typeof summary === 'string' &&
+          summary.length <= 280 &&
+          typeof at === 'string' &&
+          typeof by === 'string' &&
+          typeof waitingOn === 'string' &&
+          ['lance', 'seat', 'task', 'vesta', 'none'].includes(waitingOn)
+          ? [
+              {
+                summary,
+                next: boundedText(next, 200),
+                waitingOn,
+                waitingDetail: boundedText(waitingDetail, 160),
+                by,
+                at,
+              },
+            ]
+          : []
+      }),
+    etag: ext.etag,
+    updatedBy: by,
+    updatedByName: name ? name[0]?.toUpperCase() + name.slice(1) : null,
+    updatedAt: ext.updatedAt,
+  }
+}
+
+type SourceText = { author: string | null; at: string; text: string }
+
+function sourceContext(work: WorkClient, thread: Thread) {
+  const ids = new Set([thread.id, ...covers(thread)])
+  const reports = new Map<string, ReturnType<typeof taskReport>>()
+  return {
+    reports,
+    async read(kind: SourceKind, ref: string): Promise<SourceText | null> {
+      if ((kind === 'comment' || kind === 'review') && /^C-\d+$/.test(ref)) {
+        const comment = await maybe(work.wrkq.comment.show({ id: ref }))
+        return comment?.id === ref && comment.task && ids.has(comment.task) && !comment.deletedAt
+          ? {
+              author: comment.createdByPrincipalRef ?? null,
+              at: normalizeAt(comment.createdAt),
+              text: comment.body,
+            }
+          : null
+      }
+      if ((kind === 'envelope' || kind === 'review') && /^EN-\d+$/.test(ref)) {
+        const envelope = await maybe(work.wrkq.envelope.show({ envelope: ref }))
+        if (!envelope || envelope.id !== ref) return null
+        const grounded =
+          envelope.roomKind === 'task'
+            ? ids.has(envelope.roomKey) &&
+              (!envelope.taskId || envelope.taskId === envelope.roomKey)
+            : Boolean(envelope.taskId && ids.has(envelope.taskId))
+        return grounded
+          ? {
+              author: envelope.from.principalRef ?? null,
+              at: normalizeAt(envelope.createdAt),
+              text: envelope.body,
+            }
+          : null
+      }
+      if (kind === 'task_report' && ids.has(ref) && ref !== thread.id) {
+        let report = reports.get(ref)
+        if (!report) {
+          const task = await taskRecord(work, ref)
+          if (!task) return null
+          report = taskReport(work, task, null)
+          reports.set(ref, report)
+        }
+        const comment = (await report).completion
+        if (!comment) return null
+        const original = await maybe(work.wrkq.comment.show({ id: comment.id }))
+        return original?.id === comment.id && original.task === ref
+          ? { author: comment.author, at: comment.at, text: original.body }
+          : null
+      }
+      return null
+    },
+  }
+}
+
+function utf8Excerpt(text: string, limit: number) {
+  const bytes = Buffer.from(text)
+  if (bytes.length <= limit) return { text, truncated: false }
+  let end = limit
+  while (((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1
+  return { text: bytes.toString('utf8', 0, end), truncated: true }
+}
+
+export async function openWorkspaceSource(
+  work: WorkClient,
+  thread: Thread,
+  kind: string,
+  ref: string
+) {
+  if (!SOURCE_KINDS.has(kind)) throw new ThreadRequestError('source_unavailable', 404)
+  const found = await sourceContext(work, thread).read(kind as SourceKind, ref)
+  if (!found) throw new ThreadRequestError('source_unavailable', 404)
+  return {
+    source: { kind, ref, label: ref, resolved: true },
+    author: found.author,
+    at: found.at,
+    ...utf8Excerpt(found.text, 4096),
+  }
+}
+
+export async function workspaceDetail(
+  work: WorkClient,
+  thread: Thread,
+  project: string | null,
+  seat: { scopeRef: string; state: string; canOpen: boolean } | null,
+  artifactExists: (ref: string) => Promise<boolean>
+) {
+  const ids = covers(thread)
+  const [comments, room, progressExt, evidence, fixture, tasks] = await Promise.all([
+    recentComments(work, thread.id, 250),
+    maybe(
+      work.wrkq.room.logView({ room: thread.roomLocator ?? thread.id, task: thread.id, limit: 100 })
+    ),
+    workspaceExtension(work, thread.id, 'progress'),
+    workspaceExtension(work, thread.id, 'evidence'),
+    workspaceExtension(work, thread.id, 'fixture'),
+    mapLimit(ids.slice(0, 10), 5, (id) => taskRecord(work, id)),
+  ])
+  const context = sourceContext(work, thread)
+  for (const task of tasks) {
+    if (task) context.reports.set(task.id, taskReport(work, task, seat?.scopeRef ?? null))
+  }
+  const resolve = async (value: unknown) => {
+    const source = parseWorkspaceSource(value)
+    if (!source || source.kind === 'revision') return null
+    const resolved =
+      source.kind === 'url'
+        ? true
+        : source.kind === 'artifact'
+          ? await artifactExists(source.ref)
+          : Boolean(await context.read(source.kind, source.ref))
+    return { ...source, label: outputText(source.label), resolved }
+  }
+  const resolveAll = async (values: unknown[]) =>
+    (await mapLimit(values.slice(0, 30), 5, resolve)).filter((source) => source !== null)
+  const entries = validOutputs(thread, evidence)
+  const visibleTasks = new Set(ids.slice(0, 10))
+  const window = entries
+    .filter((entry) => entry.task === null || visibleTasks.has(entry.task))
+    .slice(0, 30)
+  const rendered = await mapLimit(window, 5, async (entry) => ({
+    ...entry,
+    sources: await resolveAll(entry.sources),
+  }))
+  const outputs = await mapLimit(ids.slice(0, 10), 5, async (id) => {
+    const task = tasks.find((row) => row?.id === id)
+    return {
+      task: {
+        id,
+        title: task ? outputText(task.title) : null,
+        state: task?.state ?? null,
+        assignee: task?.assigneePrincipalRef ?? null,
+      },
+      report: task ? ((await context.reports.get(id)) ?? null) : null,
+      entries: rendered.filter((entry) => entry.task === id),
+    }
+  })
+  const threadEntries = rendered.filter((entry) => entry.task === null)
+  const progress = progressDto(progressExt)
+  const progressSources = progress ? await resolveAll(progress.sources) : []
+  const commentRows = comments.items
+  const thoughtRows = commentRows.filter((comment) => comment.createdByPrincipalRef === LANCE)
+  const commentItems = commentRows.map(commentActivity)
+  const envelopes = (room?.items ?? []).filter((envelope) => envelope.taskId === thread.id)
+  const timeline = [...commentItems, ...envelopes.map(envelopeActivity)].sort(compare)
+  const fromWorkingSeat = new Set(
+    commentRows
+      .filter((comment) => seat && comment.scope === seat.scopeRef)
+      .map((comment) => comment.id)
+  )
+  const scope = seat?.scopeRef.match(/^agent:([^:]+):project:([^:]+):task:(.+)$/)
+  const handle = scope ? `${scope[1]}@${scope[2]}:${scope[3]}` : null
+  for (const envelope of envelopes) {
+    if (handle && (envelope.from.scopeRef === handle || envelope.from.scopeRef === seat?.scopeRef))
+      fromWorkingSeat.add(envelope.id)
+  }
+  const assignees = new Set(tasks.map((task) => task?.assigneePrincipalRef).filter(Boolean))
+  const latest = progress
+    ? null
+    : (timeline.find(
+        (item) =>
+          item.author &&
+          (fromWorkingSeat.has(item.ref) || assignees.has(item.author)) &&
+          item.text.length > 80 &&
+          !automated.test(firstLine(item.text))
+      ) ?? null)
+  const newer = progress
+    ? [...timeline, ...entries.map(outputActivity)]
+        .filter((item) => Date.parse(item.at) > Date.parse(progress.updatedAt))
+        .sort(compare)
+    : []
+  const progressRefs = new Set(progressSources.map((source) => source.ref))
+  const system = timeline.filter(
+    (item) => item.kind === 'system' && !progressRefs.has(item.ref) && item.ref !== latest?.ref
+  )
+  const outstandingTasks = tasks.flatMap((task) =>
+    task && !['completed', 'archived', 'cancelled', 'deleted'].includes(task.state)
+      ? [{ id: task.id, title: task.title, state: task.state }]
+      : []
+  )
+  const tags = list(thread.meta['tags']).filter((tag): tag is string => typeof tag === 'string')
+  return {
+    v: 2,
+    thread: {
+      id: thread.id,
+      title: thread.title,
+      note: thread.description,
+      state: thread.state,
+      outcome: thread.outcome ?? null,
+      etag: thread.etag,
+      project,
+      seatScopeRef: seat?.scopeRef ?? null,
+      createdAt: thread.createdAt,
+      updatedAt: thread.updatedAt,
+      completedAt: thread.completedAt ?? null,
+      fixture: thread.labels.includes(THREAD_FIXTURE_LABEL) || isFixtureMark(fixture),
+      tags,
+    },
+    seat,
+    progress: progress && { ...progress, sources: progressSources },
+    latest,
+    newerActivity: { count: newer.length, latestAt: newer[0]?.at ?? null },
+    thoughts: thoughtRows
+      .sort((a, b) => compare(commentActivity(a), commentActivity(b)))
+      .slice(0, 20)
+      .map((comment) => commentDto(comment)),
+    outputs: [
+      ...outputs,
+      ...(threadEntries.length ? [{ task: null, report: null, entries: threadEntries }] : []),
+    ],
+    pins: await resolveAll(list(evidenceBody(evidence)['pins'])),
+    evidenceEtag: evidence?.etag ?? 0,
+    systemNotes: { count: system.length, latestAt: system[0]?.at ?? null },
+    attention: {
+      needsYou:
+        progress?.waitingOn === 'lance' && progress.waitingDetail ? [progress.waitingDetail] : [],
+      outstandingTasks,
+      openProposals: 0,
+    },
+    readyToComplete: null,
+    vesta: { exchanges: 0, latestState: null, busy: false },
+    truncated: {
+      thoughts: thoughtRows.length > 20 || comments.hasMore,
+      outputs: entries.length > rendered.length,
+      tasks: ids.length > 10,
+    },
+  }
+}
+
+function outputActivity(output: ReturnType<typeof validOutputs>[number]): Activity {
+  return {
+    kind: 'output',
+    at: normalizeAt(output.reportedAt),
+    author: output.reportedBy,
+    ref: output.id,
+    text: output.delivered,
+  }
+}
+
+function readHistory(work: WorkClient, id: string, cursor?: string) {
+  return work.call<{ items: History[]; next_cursor?: string }>('wrkq.history.listView', {
+    target: id,
+    limit: 100,
+    ...(cursor ? { cursor } : {}),
+  })
+}
+
+export function workspaceCursor<T>(
+  kind: string,
+  id: string,
+  raw: string | null,
+  parse: (data: unknown) => T | null
+): T | null {
+  if (raw === null) return null
+  if (raw.length > 8192 || !/^[\w-]+$/.test(raw)) throw new ThreadRequestError('invalid_cursor')
+  try {
+    const { surface, thread, data } = record(
+      JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
+    )
+    const decoded = surface === kind && thread === id ? parse(data) : null
+    if (decoded !== null) return decoded
+  } catch {
+    // Invalid encodings and malformed payloads have the same refusal.
+  }
+  throw new ThreadRequestError('invalid_cursor')
+}
+
+export function encodeWorkspaceCursor(surface: string, thread: string, data: unknown): string {
+  return Buffer.from(JSON.stringify({ surface, thread, data })).toString('base64url')
+}
+
+function activityCursor(value: unknown) {
+  const { owner, index, extensionIndex, watermark, progressEtag, evidenceEtag } = record(value)
+  if (
+    !(owner === null || (typeof owner === 'string' && owner.length <= 512)) ||
+    typeof index !== 'number' ||
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
+    index > 100 ||
+    typeof extensionIndex !== 'number' ||
+    !Number.isSafeInteger(extensionIndex) ||
+    extensionIndex < 0 ||
+    typeof watermark !== 'number' ||
+    !Number.isSafeInteger(watermark) ||
+    watermark < 0 ||
+    typeof progressEtag !== 'number' ||
+    typeof evidenceEtag !== 'number'
+  )
+    return null
+  return { owner, index, extensionIndex, watermark, progressEtag, evidenceEtag }
+}
+
+export async function workspaceActivity(work: WorkClient, thread: Thread, cursor: string | null) {
+  const position = workspaceCursor('activity', thread.id, cursor, activityCursor)
+  const [first, progressExt, evidence, room] = await Promise.all([
+    readHistory(
+      work,
+      thread.id,
+      position?.owner ??
+        (position
+          ? Buffer.from(
+              JSON.stringify({
+                sort_fields: ['id'],
+                last_values: [position.watermark + 1],
+                last_id: String(position.watermark + 1),
+              })
+            ).toString('base64')
+          : undefined)
+    ),
+    workspaceExtension(work, thread.id, 'progress'),
+    workspaceExtension(work, thread.id, 'evidence'),
+    maybe(
+      work.wrkq.room.logView({ room: thread.roomLocator ?? thread.id, task: thread.id, limit: 1 })
+    ),
+  ])
+  const progressEtag = progressExt?.etag ?? 0
+  const evidenceEtag = evidence?.etag ?? 0
+  if (
+    position &&
+    (position.progressEtag !== progressEtag || position.evidenceEtag !== evidenceEtag)
+  )
+    throw new ThreadRequestError('cursor_changed', 409)
+  const progress = progressDto(progressExt)
+  const synthetic = [
+    ...validOutputs(thread, evidence).map(outputActivity),
+    ...(progress
+      ? [
+          {
+            kind: 'progress',
+            at: normalizeAt(progress.updatedAt),
+            author: progress.updatedBy,
+            ref: 'progress',
+            text: progress.summary,
+          },
+          ...progress.history.map((item) => ({
+            kind: 'progress',
+            at: normalizeAt(item.at),
+            author: item.by,
+            ref: `progress:${item.at}:${item.by}`,
+            text: item.summary,
+          })),
+        ]
+      : []),
+  ].sort(compare)
+  const watermark = position?.watermark ?? first.items[0]?.id ?? 0
+  let extensionIndex = position?.extensionIndex ?? 0
+  let owner = position?.owner ?? null
+  let index = position?.index ?? 0
+  let page = first
+  const items: Activity[] = []
+  let readPages = 1
+
+  const hydrate = async (event: History): Promise<Activity | null> => {
+    if (event.id > watermark || (event.task_id && event.task_id !== thread.id)) return null
+    const ref = event.resource_id
+    if (event.event_type === 'comment.created' && ref) {
+      const comment = await maybe(work.wrkq.comment.show({ id: ref }))
+      return comment?.id === ref && comment.task === thread.id ? commentActivity(comment) : null
+    }
+    if (event.event_type === 'envelope.created' && ref) {
+      const envelope = await maybe(work.wrkq.envelope.show({ envelope: ref }))
+      return envelope?.id === ref &&
+        envelope.taskId === thread.id &&
+        envelope.roomUuid === room?.room.uuid
+        ? envelopeActivity(envelope)
+        : null
+    }
+    if (/^task\.ext\.(put|delete)$/.test(event.event_type) && ref === thread.id) {
+      let change: Record<string, unknown> = {}
+      try {
+        change = record(JSON.parse(event.payload ?? '{}'))
+      } catch {
+        return null
+      }
+      return {
+        kind: 'system',
+        author: event.principal_ref ?? null,
+        at: normalizeAt(event.timestamp),
+        text: `Extension ${event.event_type.endsWith('put') ? 'updated' : 'removed'}: ${[change['ns'], change['kind'], change['id']].filter((part) => typeof part === 'string').join('/')}`,
+        ref: `event:${event.id}`,
+      }
+    }
+    return null
+  }
+
+  while (items.length < 50) {
+    const event = page.items[index]
+    if (!event && page.next_cursor) {
+      if (readPages >= 5) break
+      owner = page.next_cursor
+      page = await readHistory(work, thread.id, page.next_cursor)
+      index = 0
+      readPages += 1
+      continue
+    }
+    const extension = synthetic[extensionIndex]
+    const row = event ? await hydrate(event) : null
+    if (event && !row) {
+      index += 1
+    } else if (extension && (!row || extension.at.localeCompare(row.at) > 0)) {
+      items.push(extension)
+      extensionIndex += 1
+    } else if (row) {
+      items.push(row)
+      index += 1
+    } else {
+      break
+    }
+  }
+  const more = index < page.items.length || page.next_cursor || extensionIndex < synthetic.length
+  return {
+    ok: true,
+    items,
+    nextCursor: more
+      ? encodeWorkspaceCursor('activity', thread.id, {
+          owner,
+          index,
+          extensionIndex,
+          watermark,
+          progressEtag,
+          evidenceEtag,
+        })
+      : null,
+  }
+}
+
+export async function addWorkspaceThought(
+  work: WorkClient,
+  thread: Thread,
+  requestId: string,
+  body: string
+) {
+  const comment = await work.wrkq.comment.add({
+    task: thread.id,
+    actor: LANCE,
+    body,
+    idempotencyKey: `acp/thread/${thread.id}/thought/${requestId}`,
+  })
+  return { ok: true, comment: commentDto(comment) }
+}
+
+export async function pinWorkspaceSource(
+  work: WorkClient,
+  thread: Thread,
+  expectEtag: number,
+  source: WorkspaceSource
+) {
+  const current = await workspaceExtension(work, thread.id, 'evidence')
+  const body = evidenceBody(current)
+  const pins = list(body['pins'])
+  const same = (value: unknown) => {
+    const pin = record(value)
+    return pin['kind'] === source.kind && pin['ref'] === source.ref
+  }
+  const existing = pins.find(same)
+  if (existing) return { ok: true, evidence: current, pin: existing }
+  if ((current?.etag ?? 0) !== expectEtag || (current && body['v'] !== 1))
+    return { ok: false, outcome: 'conflict', current }
+  const pin = { ...source, addedBy: LANCE, addedAt: new Date().toISOString() }
+  try {
+    const { ext } = await work.wrkq.ext.put({
+      subject: { task: thread.id },
+      ns: 'acp',
+      kind: 'thread',
+      id: 'evidence',
+      ifMatch: expectEtag,
+      principalRef: LANCE,
+      body: { ...body, v: 1, outputs: list(body['outputs']), pins: [...pins, pin] },
+    })
+    return { ok: true, evidence: ext, pin }
+  } catch (error) {
+    const fresh = await workspaceExtension(work, thread.id, 'evidence')
+    const saved = list(evidenceBody(fresh)['pins']).find(same)
+    if (saved) return { ok: true, evidence: fresh, pin: saved }
+    if ((fresh?.etag ?? 0) !== expectEtag) return { ok: false, outcome: 'conflict', current: fresh }
+    throw error
+  }
+}

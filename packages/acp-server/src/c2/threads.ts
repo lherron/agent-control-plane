@@ -8,6 +8,7 @@ import type { ResolvedAcpServerDeps } from '../deps.js'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
 import { sessionRef } from '../handlers/mobile-session-projection.js'
 import { mapLimit } from './hrc-adapter.js'
+import { threadArtifactExists } from './thread-artifacts.js'
 import {
   archiveThreadSeat,
   startResumedThreadSeat,
@@ -24,6 +25,12 @@ import {
   standingThreadSeat,
   threadSeatState,
 } from './thread-projection.js'
+import {
+  THREAD_FIXTURE_LABEL,
+  isFixtureMark,
+  workspaceDetail,
+  workspaceExtension,
+} from './thread-workspace.js'
 
 export class ThreadRequestError extends Error {
   constructor(
@@ -288,6 +295,54 @@ export function createThreads(deps: ThreadsDeps) {
     if (!project) throw new ThreadRequestError('covered_project_missing')
     return project.slug
   }
+  async function confirmFixture(work: WorkClient, thread: Thread, purpose: string) {
+    const matches = (mark: Awaited<ReturnType<typeof workspaceExtension>>) =>
+      isFixtureMark(mark) && mark?.body['purpose'] === purpose && mark.body['by'] === LANCE
+    const current = await workspaceExtension(work, thread.id, 'fixture')
+    if (current) {
+      if (!matches(current)) throw new ThreadRequestError('fixture_mark_conflict', 409)
+      return
+    }
+    try {
+      const { ext } = await work.wrkq.ext.put({
+        subject: { task: thread.id },
+        ns: 'acp',
+        kind: 'thread',
+        id: 'fixture',
+        body: { v: 1, purpose, by: LANCE },
+        ifMatch: 0,
+        principalRef: LANCE,
+      })
+      if (!matches(ext)) throw new Error('fixture_mark_unconfirmed')
+    } catch (error) {
+      if (!matches(await workspaceExtension(work, thread.id, 'fixture'))) throw error
+    }
+  }
+  async function prepareCreatedFixture(work: WorkClient, thread: Thread, purpose: string) {
+    try {
+      if (!thread.labels.includes(THREAD_FIXTURE_LABEL))
+        throw new Error('fixture_label_unconfirmed')
+      await confirmFixture(work, thread, purpose)
+      return (await readThread(work, thread.id)).state === 'open'
+        ? null
+        : { ok: true, created: true, outcome: 'created', threadId: thread.id }
+    } catch (error) {
+      return {
+        ok: false,
+        created: true,
+        threadId: thread.id,
+        outcome: 'fixture_mark_refused',
+        reason: reason(error),
+      }
+    }
+  }
+  async function requireFixtureMark(work: WorkClient, thread: Thread) {
+    if (
+      thread.labels.includes(THREAD_FIXTURE_LABEL) &&
+      !isFixtureMark(await workspaceExtension(work, thread.id, 'fixture'))
+    )
+      throw new ThreadRequestError('fixture_mark_unconfirmed', 409)
+  }
   async function start(
     thread: Thread,
     scope: string,
@@ -379,6 +434,7 @@ export function createThreads(deps: ThreadsDeps) {
   async function openSeat(id: string, requestId: string) {
     const work = await client()
     const thread = await readThread(work, id)
+    await requireFixtureMark(work, thread)
     const binding = await readSeatRecord(work, id)
     if (!binding) return { ok: false, outcome: 'seat_refused', reason: 'no_own_seat' }
     const { scope, mobileInitial } = binding
@@ -518,6 +574,7 @@ export function createThreads(deps: ThreadsDeps) {
     if (!journal) throw new Error('thread_open_journal_unavailable')
     const work = await client()
     const thread = await readThread(work, id)
+    await requireFixtureMark(work, thread)
     if (!journal.reserve(requestId, id, Date.now())) {
       const recorded = journal.get(requestId)
       if (recorded?.thread_id !== id) throw new ThreadRequestError('request_id_conflict', 409)
@@ -621,7 +678,57 @@ export function createThreads(deps: ThreadsDeps) {
   return {
     client,
     read,
-    async list() {
+    async workspace(id: string) {
+      const work = await client()
+      const thread = await readThread(work, id)
+      const bare = await seatRecord(work, thread.id)
+      const [registry, seats] = await Promise.all([
+        loadWrkqProjectRegistry(work),
+        hrc
+          ? projectThreadSeats(
+              hrc,
+              new Set(bare ? [bare] : []),
+              new Set(bare ? [] : [thread.id]),
+              Date.now()
+            )
+          : [],
+      ])
+      const seat = bare
+        ? seats.find((entry) => entry.scopeRef === bare)
+        : rankedThreadSeats(seats.filter((entry) => entry.workstreamId === thread.id))[0]
+      const scopeRef = seat?.scopeRef ?? bare
+      const states: Record<string, string> = {
+        'Remote seat': 'remote',
+        Parked: 'parked',
+        'Waiting on you': 'waiting',
+        'No runtime': 'no_runtime',
+        Working: 'working',
+        'Seat idle': 'idle',
+      }
+      const projected = scopeRef
+        ? {
+            scopeRef,
+            state:
+              seat?.disposition === 'archived'
+                ? 'archived'
+                : seat
+                  ? (states[threadSeatState(seat)] ?? 'no_runtime')
+                  : 'no_runtime',
+            canOpen: thread.state === 'open' && (Boolean(bare) || Boolean(seat?.session)),
+          }
+        : null
+      const project = registry.find(
+        (row) => row.id === thread.covers?.container || row.slug === thread.covers?.container
+      )
+      return workspaceDetail(
+        work,
+        thread,
+        project?.slug ?? scopeRef?.split(':')[3] ?? null,
+        projected,
+        (ref) => threadArtifactExists(work, thread, ref)
+      )
+    },
+    async list(includeFixtures = false) {
       const work = await client()
       const oldestClosed = Date.now() - THREAD_WINDOW_MS
       const threads = (await allThreads(work))
@@ -635,7 +742,16 @@ export function createThreads(deps: ThreadsDeps) {
             Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
             a.id.localeCompare(b.id, undefined, { numeric: true })
         )
-      return threads.length ? visibleRows(work, threads) : []
+      if (includeFixtures) return threads.length ? visibleRows(work, threads) : []
+      const fixtures = await mapLimit(
+        threads,
+        8,
+        async (thread) =>
+          thread.labels.includes(THREAD_FIXTURE_LABEL) ||
+          isFixtureMark(await workspaceExtension(work, thread.id, 'fixture'))
+      )
+      const visible = threads.filter((_, index) => !fixtures[index])
+      return visible.length ? visibleRows(work, visible) : []
     },
     async detail(id: string) {
       const work = await client()
@@ -696,6 +812,7 @@ export function createThreads(deps: ThreadsDeps) {
         prompt?: string
         title?: string
         seat?: string | null
+        fixture?: { purpose: string }
       },
       mobileTitle?: string
     ) {
@@ -768,9 +885,14 @@ export function createThreads(deps: ThreadsDeps) {
         state: 'open',
         assigneePrincipalRef: LANCE,
         covers: { container: covered.id },
+        ...(body.fixture ? { labels: [THREAD_FIXTURE_LABEL] } : {}),
         principalRef: LANCE,
         idempotencyKey: requestKey,
       })
+      if (body.fixture) {
+        const result = await prepareCreatedFixture(work, thread, body.fixture.purpose)
+        if (result) return result
+      }
       if (own) {
         const scope = `agent:${body.agent}:project:${project}:task:${thread.id}`
         try {
@@ -805,7 +927,7 @@ export function createThreads(deps: ThreadsDeps) {
             }
           }
         }
-        if (mobileTitle === undefined) return start(thread, scope, requestKey)
+        if (mobileTitle === undefined && !body.fixture) return start(thread, scope, requestKey)
 
         try {
           const current = await readThread(work, thread.id)
@@ -856,7 +978,7 @@ export function createThreads(deps: ThreadsDeps) {
       return { ok: true, created: true, outcome: 'created', threadId: thread.id }
     },
     async edit(
-      id: string,
+      selector: string,
       body: {
         requestId: string
         expectEtag: number
@@ -866,7 +988,9 @@ export function createThreads(deps: ThreadsDeps) {
       }
     ) {
       const work = await client()
-      await readThread(work, id)
+      const thread = await readThread(work, selector)
+      const id = thread.id
+      if (body.seat !== undefined) await requireFixtureMark(work, thread)
       const own = await seatRecord(work, id)
       if (own && body.seat !== undefined) throw new ThreadRequestError('own_seat_cannot_change')
       let newWorkEtag: number | undefined
@@ -945,11 +1069,23 @@ export function createThreads(deps: ThreadsDeps) {
     open(id: string, requestId: string) {
       return coalesceOpen(host(), id, () => openSeat(id, requestId))
     },
-    async close(id: string, body: { requestId: string; expectEtag: number; outcome?: string }) {
+    async close(
+      selector: string,
+      body: { requestId: string; expectEtag: number; outcome?: string },
+      workspace = false
+    ) {
       const work = await client()
-      const thread = await readThread(work, id)
+      const thread = await readThread(work, selector)
+      const id = thread.id
+      if (
+        workspace &&
+        thread.state !== 'open' &&
+        (thread.state !== 'completed' || thread.etag === body.expectEtag)
+      )
+        return { ok: false, outcome: 'conflict', current: await read(id) }
+      let committed: Thread
       try {
-        await work.wrkq.task.update({
+        committed = await work.wrkq.task.update({
           task: id,
           actor: LANCE,
           expectEtag: body.expectEtag,
@@ -964,14 +1100,49 @@ export function createThreads(deps: ThreadsDeps) {
           return { ok: false, outcome: 'conflict', current: await read(id) }
         throw error
       }
-      const scope = await seatRecord(work, id)
       const errors: string[] = []
-      if (scope) {
+      const cleanupErrors: string[] = []
+      const currentClose = async () => {
+        const current = await readThread(work, id)
+        return (
+          current.state === 'completed' &&
+          current.completedAt === committed.completedAt &&
+          current.etag === committed.etag
+        )
+      }
+      const cleanupRefused = (error: unknown) => {
+        const code = reason(error)
+        cleanupErrors.push(code)
+        errors.push(code)
+      }
+      let scope: string | null = null
+      let cleanupEligible = true
+      try {
+        cleanupEligible = !workspace || (await currentClose())
+        if (cleanupEligible) scope = await seatRecord(work, id)
+      } catch (error) {
+        cleanupRefused(error)
+        cleanupEligible = false
+      }
+      if (!cleanupEligible) {
+        if (!cleanupErrors.length) cleanupRefused('close_state_changed')
+      } else if (scope) {
         try {
           const seat = (await threadSeats(host(), scope))[0]
-          if (seat) await archiveThreadSeat(host(), seat, `Thread ${id} closed`)
+          if (seat) {
+            if (
+              workspace &&
+              (!(await currentClose()) ||
+                (seat.runtimeId &&
+                  (!seat.runtimeCreatedAt ||
+                    Date.parse(seat.runtimeCreatedAt) >=
+                      Date.parse(committed.completedAt ?? committed.updatedAt))))
+            )
+              throw new Error('close_cleanup_runtime_changed')
+            await archiveThreadSeat(host(), seat, `Thread ${id} closed`)
+          }
         } catch (error) {
-          errors.push(reason(error))
+          cleanupRefused(error)
         }
         try {
           await mail(
@@ -990,7 +1161,26 @@ export function createThreads(deps: ThreadsDeps) {
           for (const seat of await threadSeats(host(), undefined, true)) {
             if (seat.work?.kind !== 'workstream' || seat.work.workstreamId !== id) continue
             try {
+              if (
+                workspace &&
+                (!(await currentClose()) ||
+                  (seat.runtimeId &&
+                    (!seat.runtimeCreatedAt ||
+                      Date.parse(seat.runtimeCreatedAt) >=
+                        Date.parse(committed.completedAt ?? committed.updatedAt))))
+              )
+                throw new Error('close_cleanup_runtime_changed')
+              if (
+                workspace &&
+                (await host().getSessionWork?.(seat.scopeRef))?.workEtag !== seat.workEtag
+              )
+                throw new Error('close_cleanup_binding_changed')
               await writeThreadWork(host(), seat.scopeRef, { kind: 'none' }, seat.workEtag)
+            } catch (error) {
+              cleanupRefused(error)
+              continue
+            }
+            try {
               await mail(
                 work,
                 id,
@@ -1003,15 +1193,43 @@ export function createThreads(deps: ThreadsDeps) {
             }
           }
         } catch (error) {
-          errors.push(reason(error))
+          cleanupRefused(error)
         }
       }
+      const threadResult = workspace
+        ? { ...committed, note: committed.description, seatScopeRef: scope }
+        : await read(id)
+      const outstandingTasks = workspace
+        ? (
+            await mapLimit(committed.covers?.tasks ?? [], 5, async (taskId) => {
+              try {
+                const task = await work.wrkq.task.show({ task: taskId })
+                return task.id === taskId && !TERMINAL.has(task.state)
+                  ? { id: task.id, title: task.title, state: task.state }
+                  : null
+              } catch (error) {
+                if (!missingThreadRecord(error)) errors.push('outstanding_tasks_unavailable')
+                return null
+              }
+            })
+          ).filter((task) => task !== null)
+        : []
       return {
         ok: errors.length === 0,
         closed: true,
         outcome: errors.length ? 'seat_refused' : 'closed',
         reasons: errors,
-        thread: await read(id),
+        thread: threadResult,
+        ...(workspace
+          ? {
+              cleanup: {
+                ok: cleanupErrors.length === 0,
+                ...(cleanupErrors[0] ? { reason: cleanupErrors[0] } : {}),
+              },
+              outstandingTasks,
+              openProposals: [],
+            }
+          : {}),
       }
     },
   }

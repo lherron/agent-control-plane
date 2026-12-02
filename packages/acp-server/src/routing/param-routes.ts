@@ -6,6 +6,16 @@ import {
   handleThreadOpen,
   handleThreadRead,
 } from '../c2/thread-routes.js'
+import {
+  handleWorkspaceActivity,
+  handleWorkspaceArtifact,
+  handleWorkspaceArtifactList,
+  handleWorkspaceClose,
+  handleWorkspaceEdit,
+  handleWorkspacePin,
+  handleWorkspaceSource,
+  handleWorkspaceThought,
+} from '../c2/thread-workspace-routes.js'
 import { handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js'
 import { handleGetAdminAgentSystemPrompt } from '../handlers/admin-agent-system-prompt.js'
 import { handleGetAdminAgentDetail } from '../handlers/admin-agents-detail.js'
@@ -269,6 +279,32 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('POST', '/v1/c2/threads/:id/close', handleThreadClose),
     createParamRoute('GET', '/v1/mobile/c2/threads/:id', handleMobileThreadRead),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/open', handleMobileThreadOpen),
+    createParamRoute('GET', '/v1/c2/threads/:id/activity', handleWorkspaceActivity),
+    createParamRoute('GET', '/v1/c2/threads/:id/sources', handleWorkspaceSource),
+    createParamRoute('GET', '/v1/c2/threads/:id/tasks/:tid/artifacts', handleWorkspaceArtifactList),
+    createParamRoute(
+      'GET',
+      '/v1/c2/threads/:id/tasks/:tid/artifacts/*path',
+      handleWorkspaceArtifact
+    ),
+    createParamRoute('POST', '/v1/c2/threads/:id/thoughts', handleWorkspaceThought),
+    createParamRoute('POST', '/v1/c2/threads/:id/pins', handleWorkspacePin),
+    createParamRoute('GET', '/v1/mobile/c2/threads/:id/activity', handleWorkspaceActivity),
+    createParamRoute('GET', '/v1/mobile/c2/threads/:id/sources', handleWorkspaceSource),
+    createParamRoute(
+      'GET',
+      '/v1/mobile/c2/threads/:id/tasks/:tid/artifacts',
+      handleWorkspaceArtifactList
+    ),
+    createParamRoute(
+      'GET',
+      '/v1/mobile/c2/threads/:id/tasks/:tid/artifacts/*path',
+      handleWorkspaceArtifact
+    ),
+    createParamRoute('POST', '/v1/mobile/c2/threads/:id/thoughts', handleWorkspaceThought),
+    createParamRoute('POST', '/v1/mobile/c2/threads/:id/pins', handleWorkspacePin),
+    createParamRoute('PATCH', '/v1/mobile/c2/threads/:id', handleWorkspaceEdit),
+    createParamRoute('POST', '/v1/mobile/c2/threads/:id/close', handleWorkspaceClose),
     createParamRoute('GET', '/v1/mobile/c2/actions/:requestId', handleC2V1Gone),
     createParamRoute('GET', '/v1/mobile/c2/artifacts/:id', handleC2V1Gone),
     createParamRoute('GET', '/v1/mobile/c2/v2/actions/:requestId', handleC2Reconcile),
