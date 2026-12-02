@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "acp-core": "*",
-    "agent-scope": "0.1.1-dev.20261102040413"
+    "agent-scope": "0.1.1-dev.20261202144758"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

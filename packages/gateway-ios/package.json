@@ -27,7 +27,7 @@
   "dependencies": {
     "hrc-core": "0.5.13-dev.20261123170738",
     "hrc-sdk": "0.5.13-dev.20261123170738",
-    "agent-scope": "0.1.1-dev.20261102040413"
+    "agent-scope": "0.1.1-dev.20261202144758"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

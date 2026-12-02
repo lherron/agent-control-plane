@@ -35,14 +35,14 @@
     "acp-interface-store": "*",
     "acp-jobs-store": "*",
     "acp-state-store": "*",
-    "agent-scope": "0.1.1-dev.20261102040413",
+    "agent-scope": "0.1.1-dev.20261202144758",
     "ajv": "8.20.0",
     "coordination-substrate": "*",
     "hrc-core": "0.5.13-dev.20261123170738",
     "hrc-sdk": "0.5.13-dev.20261123170738",
-    "spaces-aspc": "0.1.1-dev.20261102040413",
-    "spaces-aspc-protocol": "0.1.1-dev.20261102040413",
-    "spaces-runtime": "0.1.1-dev.20261102040413",
+    "spaces-aspc": "0.1.1-dev.20261202144758",
+    "spaces-aspc-protocol": "0.1.1-dev.20261202144758",
+    "spaces-runtime": "0.1.1-dev.20261202144758",
     "wrkq-lib": "*"
   },
   "devDependencies": {
