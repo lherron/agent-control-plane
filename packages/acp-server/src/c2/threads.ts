@@ -188,10 +188,18 @@ export function createThreads(deps: ThreadsDeps) {
   async function agents(projectId?: string) {
     if (!deps.agentInspectionAuthority) throw new Error('agent_catalog_unavailable')
     const catalog = agentCatalogResponseSchema.parse(
-      await deps.agentInspectionAuthority.catalogAgentInspection(projectId ? { projectId } : {})
+      await deps.agentInspectionAuthority.catalogAgentInspection({
+        ...(projectId ? { projectId } : {}),
+        includeThreadCapability: true,
+      })
     )
-    return catalog.agents
-      .filter((agent) => agent.sourceAvailability.profile && agent.errorCount === 0)
+    const roster = catalog.agents
+      .filter(
+        (agent) =>
+          agent.sourceAvailability.profile &&
+          agent.errorCount === 0 &&
+          agent.threadCapable !== false
+      )
       .map((agent) => {
         const admin = deps.adminStore.agents.get(agent.agentId)
         return {
@@ -205,6 +213,10 @@ export function createThreads(deps: ThreadsDeps) {
       .sort((a, b) =>
         a.agentId === 'mable' ? -1 : b.agentId === 'mable' ? 1 : a.agentId.localeCompare(b.agentId)
       )
+    return {
+      roster,
+      reportsCapability: catalog.agents.some((agent) => agent.threadCapable !== undefined),
+    }
   }
   async function bookmarks() {
     const hrc = host()
@@ -669,9 +681,13 @@ export function createThreads(deps: ThreadsDeps) {
   }
 
   async function composerOptions(project?: string) {
-    const [roster, local] = await Promise.all([agents(project), projects()])
+    const [{ roster, reportsCapability }, local] = await Promise.all([agents(project), projects()])
     const configured = local.find((p) => p.projectId === project)?.defaultAgentId
-    const defaultAgent = roster.some((a) => a.agentId === configured) ? configured : 'mable'
+    const defaultAgent = roster.some((a) => a.agentId === configured)
+      ? configured
+      : reportsCapability
+        ? (roster[0]?.agentId ?? null)
+        : 'mable'
     return { agents: roster, projects: local, defaultAgent }
   }
 
@@ -822,7 +838,10 @@ export function createThreads(deps: ThreadsDeps) {
       if (!project) throw new ThreadRequestError('project_required')
       if (!body.seat && !(await projects()).some((p) => p.projectId === project))
         throw new ThreadRequestError('project_not_local')
-      if (own && (!body.agent || !(await agents(project)).some((a) => a.agentId === body.agent)))
+      if (
+        own &&
+        (!body.agent || !(await agents(project)).roster.some((a) => a.agentId === body.agent))
+      )
         throw new ThreadRequestError('agent_required')
       const title =
         mobileTitle ??
