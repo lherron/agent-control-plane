@@ -588,6 +588,7 @@ function addMobileCommands(program: Command, deps: CommandDependencies): void {
       .command('pairing-code')
       .description('mint a single-use pairing code (5 minute TTL; voids any outstanding code)')
       .option('--scope <scope>', 'restrict the paired device to a registered API (api:<apiId>)')
+      .option('--tag <string>', 'bind an opaque tag of up to 128 characters to the paired device')
   ).action(runLeaf(deps, ['pairing-code'], runMobileCommand))
 
   const devices = mobile.command('devices').description('manage paired mobile devices')

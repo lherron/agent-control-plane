@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { writeLogLine } from 'acp-core'
+import { startMobileGateway } from './serve-mobile-gateway.js'
 import { startAcpServeBin } from './serve-runtime.js'
-import { renderHelp, resolveCliOptions } from './server-config.js'
+import { renderHelp, resolveCliOptions, resolveMobileGatewayOptions } from './server-config.js'
 
 // Existing executable-module exports are retained for external compatibility.
 // Package and internal consumers import each responsibility from its owner.
@@ -25,16 +26,24 @@ export {
 export { startAcpServeBin } from './serve-runtime.js'
 
 export async function main(args: readonly string[] = process.argv.slice(2)): Promise<number> {
-  let runtime: Awaited<ReturnType<typeof startAcpServeBin>> | undefined
+  let runtime: { shutdown(): Promise<void>; startupConfig: Record<string, unknown> } | undefined
 
   try {
-    const resolved = resolveCliOptions(args)
+    const profile = process.env['ACP_SERVER_PROFILE'] ?? 'full'
+    if (profile !== 'full' && profile !== 'mobile-gateway') {
+      throw new Error('ACP_SERVER_PROFILE must be full or mobile-gateway')
+    }
+    const resolved =
+      profile === 'mobile-gateway' ? resolveMobileGatewayOptions(args) : resolveCliOptions(args)
     if (resolved.help) {
       console.log(renderHelp())
       return 0
     }
 
-    runtime = await startAcpServeBin(resolved.options)
+    runtime =
+      'profile' in resolved
+        ? startMobileGateway(resolved.options)
+        : await startAcpServeBin(resolved.options)
     writeLogLine({
       level: 'info',
       component: 'acp-server',

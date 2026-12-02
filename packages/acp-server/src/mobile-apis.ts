@@ -29,17 +29,24 @@ export function mobileApiIdForScope(scope: string): string | undefined {
   return mobileApis.has(id) ? id : undefined
 }
 
+export function parseMobileApiPath(pathname: string): { apiId: string; path: string } | undefined {
+  if (!pathname.startsWith(MOBILE_API_ROOT)) return undefined
+  const route = pathname.slice(MOBILE_API_ROOT.length)
+  const separator = route.indexOf('/')
+  if (separator < 1 || separator === route.length - 1) return undefined
+  try {
+    return {
+      apiId: decodeURIComponent(route.slice(0, separator)),
+      path: route.slice(separator + 1),
+    }
+  } catch {
+    return undefined
+  }
+}
+
 export function matchesMobileApiScope(pathname: string, scope: string): boolean {
   const apiId = mobileApiIdForScope(scope)
-  if (apiId === undefined || !pathname.startsWith(MOBILE_API_ROOT)) return false
-  const path = pathname.slice(MOBILE_API_ROOT.length)
-  const separator = path.indexOf('/')
-  if (separator < 0 || separator === path.length - 1) return false
-  try {
-    return decodeURIComponent(path.slice(0, separator)) === apiId
-  } catch {
-    return false
-  }
+  return apiId !== undefined && parseMobileApiPath(pathname)?.apiId === apiId
 }
 
 /**

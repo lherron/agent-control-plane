@@ -1,9 +1,13 @@
 import { writeLogLine } from 'acp-core'
 
-import { UpstreamDeadlineError, upstreamStream } from '../loopback-upstream.js'
+import {
+  UpstreamDeadlineError,
+  relayError,
+  resolveUpstreamPath,
+  upstreamStream,
+} from '../loopback-upstream.js'
 import { discardRequestBody, getMobileApi } from '../mobile-apis.js'
-import type { RouteHandler } from '../routing/route-context.js'
-import { assetPath, relayError } from './mobile-plugins.js'
+import type { MobileAuthHandler } from '../routing/route-context.js'
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024
 const DEADLINE_MS = 30_000
@@ -45,12 +49,12 @@ async function readRelayBody(
   }
 }
 
-export const handleMobileApi: RouteHandler = async (context) => {
-  const { request, url, params, mobileDeviceId } = context
+export const handleMobileApi: MobileAuthHandler = async (context) => {
+  const { request, url, params, mobileDeviceId, mobileDeviceTag } = context
   const apiId = params['apiId'] ?? ''
   const api = getMobileApi(apiId)
   if (api === undefined) return relayError(404, 'unknown_api', 'No such mobile API')
-  const path = assetPath(api.prefix, params['path'] ?? '')
+  const path = resolveUpstreamPath(api.prefix, params['path'] ?? '')
   if (path === undefined)
     return relayError(400, 'invalid_path', 'Path must stay under the mobile API prefix')
   if (mobileDeviceId === undefined) throw new Error('Mobile API route bypassed the mobile gate')
@@ -61,6 +65,13 @@ export const handleMobileApi: RouteHandler = async (context) => {
   const method = request.method
   const read = method === 'GET' || method === 'HEAD'
   const headers: Record<string, string> = { 'X-Praesidium-Mobile-Device': mobileDeviceId }
+  if (mobileDeviceTag !== undefined) {
+    // Keep visible ASCII tags intact. Escape percent, whitespace and Unicode so
+    // HTTP framing preserves the value and upstream can decode it unambiguously.
+    headers['X-Praesidium-Mobile-Device-Tag'] = Array.from(mobileDeviceTag, (character) =>
+      /^[!-~]$/.test(character) && character !== '%' ? character : encodeURIComponent(character)
+    ).join('')
+  }
   for (const name of read ? [...REQUEST_HEADERS, ...RANGE_HEADERS] : REQUEST_HEADERS) {
     const value = request.headers.get(name)
     if (value !== null) headers[name] = value

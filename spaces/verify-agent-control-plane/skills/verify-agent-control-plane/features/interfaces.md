@@ -4,7 +4,8 @@
 
 Discord ingress/replies/lifecycle cards, mobile auth/history/timeline, interface bindings/delivery attachments, conversation threads. Also the scoped mobile API relay (`/v1/mobile/apis/:apiId/*path`, T-14650), mobile session restart modes (T-14530), the paged mobile session index (`GET /v2/mobile/sessions`, T-14817) and the single-delivery status read (`GET /v1/gateway/deliveries/:id`).
 
-- **Mobile API relay.** The registry in `packages/acp-server/src/mobile-apis.ts` maps `signal-dial` to `http://127.0.0.1:18551` under `/api/dial/`. `ACP_SIGNAL_DIAL_URL` overrides the origin for a scratch acp-server; production leaves it unset, and a non-loopback value fails at load. ACP forwards content-type, accept, if-none-match, idempotency-key (plus range and if-range on reads) and adds `X-Praesidium-Mobile-Device`. It buffers at most 4 MiB (413 `body_too_large`), allows 30 s to the response head (504 `timeout`, with `outcome: unknown` on writes) and answers 503 `upstream_unavailable` when the hop fails. Each hop logs one `mobile.api.call` line. `acp mobile pairing-code --scope api:<apiId>` mints a code whose paired device carries that scope. A scoped token used outside its API answers 403 `scope_denied` from a non-loopback peer.
+- **Mobile-only profile.** `ACP_SERVER_PROFILE=mobile-gateway` enables the pairing, auth, health and relay route set on delta. See [the gateway deployment guide](../../../../../docs/mobile-gateway-surface.md#mobile-only-server-on-delta).
+- **Mobile API relay.** The registry in `packages/acp-server/src/mobile-apis.ts` maps `signal-dial` to `http://127.0.0.1:18551` under `/api/dial/`. `ACP_SIGNAL_DIAL_URL` overrides the origin for a scratch acp-server; production leaves it unset, and a non-loopback value fails at load. ACP forwards content-type, accept, if-none-match, idempotency-key (plus range and if-range on reads) and adds the trusted `X-Praesidium-Mobile-Device` and optional `X-Praesidium-Mobile-Device-Tag` headers. It buffers at most 4 MiB (413 `body_too_large`), allows 30 s to the response head (504 `timeout`, with `outcome: unknown` on writes) and answers 503 `upstream_unavailable` when the hop fails. Each hop logs one `mobile.api.call` line. `acp mobile pairing-code --scope api:<apiId>` mints a code whose paired device carries that scope. Optional `--tag` binds a tag to the device on redemption. A scoped token used outside its API answers 403 `scope_denied` from a non-loopback peer.
 - **Restart modes.** `POST /v1/mobile/sessions/:hostSessionId/restart` takes an optional `mode`; without one it keeps the legacy response. `POST /v2/…/restart` requires `fresh`, `handoff` or `recap`. fresh and recap are keyed by `requestId`, and `reconcile: true` is a read-only lookup. handoff is unkeyed and never resent. Every mode except a reconcile lookup sends the caller's host and generation fence, and each calls the seat-restart module on the real seat.
 - **Delivery status.** `GET /v1/gateway/deliveries/:id` answers `queued`, `delivering`, `delivered` or `failed`, with `failure {code, message}` on a failure, and 404 `not_found` for an unknown id.
 - **Mobile session input.** The session summary advertises `queueInput` for a registered local Codex Desktop binding. Desktop text and screenshots use the existing input and upload routes with both host and generation fences. A queued receipt confirms admission. The exact input outcome supplies the canonical user frame identity after execution starts. A lost reply reconciles using the original HRC key. A same-ID retry is allowed only after an exact empty owner read at the recovery boundary. Terminal sessions continue through literal input.
@@ -32,7 +33,7 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `cli:acp mobile devices []`
 - Surface: `cli:acp mobile devices list [--actor --json --server --table]`
 - Surface: `cli:acp mobile devices revoke [--actor --device --json --server --table]`
-- Surface: `cli:acp mobile pairing-code [--actor --json --scope --server --table]`
+- Surface: `cli:acp mobile pairing-code [--actor --json --scope --server --table --tag]`
 - Surface: `cli:acp thread []`
 - Surface: `cli:acp thread list [--actor --json --lane-ref --project --scope-ref --server --table]`
 - Surface: `cli:acp thread show [--actor --json --server --table --thread]`
@@ -41,6 +42,10 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `package:acp-interface-store`
 - Surface: `package:gateway-discord`
 - Surface: `package:gateway-ios`
+- Surface: `recipe:mobile-gateway-install`
+- Surface: `recipe:mobile-gateway-logs`
+- Surface: `recipe:mobile-gateway-restart`
+- Surface: `recipe:mobile-gateway-status`
 - Surface: `route:GET /v1/admin/interface-identities @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/options @ packages/acp-server/src/routing/exact-routes.ts`

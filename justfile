@@ -316,3 +316,33 @@ cp-test prompt="List skills available. Use only what is in your context, no tool
         --target-dir /Users/lherron/praesidium/rex-home \
         --model claude/sonnet \
         "{{prompt}}"
+
+# Install the dedicated systemd user unit and ACP operator CLI on delta
+mobile-gateway-install:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" != Linux || "$PWD" != "$HOME/praesidium/agent-control-plane" ]]; then
+      echo "Run from the canonical ACP checkout on the Linux gateway host" >&2
+      exit 1
+    fi
+    bun="$HOME/.bun/bin/bun"
+    # This profile and CLI run from TypeScript on Bun. Skip dependency hooks
+    # for native Node modules that the gateway never opens.
+    "$bun" install --frozen-lockfile --ignore-scripts
+    ( cd packages/acp-cli && "$bun" link )
+    mkdir -p "$HOME/praesidium/var/logs/agent-control-plane" "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    install -m 0644 systemd/acp-mobile-gateway.service "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/"
+    systemctl --user daemon-reload
+    systemctl --user enable acp-mobile-gateway.service
+
+# Start or restart the Linux mobile gateway
+mobile-gateway-restart:
+    systemctl --user restart acp-mobile-gateway.service
+
+# Read the Linux mobile gateway systemd status
+mobile-gateway-status:
+    systemctl --user --no-pager status acp-mobile-gateway.service
+
+# Read recent structured logs from the Linux mobile gateway
+mobile-gateway-logs:
+    tail -n 50 "$HOME/praesidium/var/logs/agent-control-plane/acp-mobile-gateway.log" "$HOME/praesidium/var/logs/agent-control-plane/acp-mobile-gateway.err.log"

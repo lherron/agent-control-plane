@@ -8,6 +8,7 @@
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { posix } from 'node:path'
 
 import { isLoopbackPeer } from './routing/peer.js'
 
@@ -24,6 +25,38 @@ export function loopbackUpstreamRefusal(url: URL): string | undefined {
     return 'upstream must name a loopback HTTP host without credentials'
   }
   return undefined
+}
+
+/** Every refusal ACP adds has the wire's own error shape, so the phone maps one shape. */
+export function relayError(
+  status: number,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>
+): Response {
+  return Response.json(
+    { ok: false, error: { code, message, ...(details !== undefined ? { details } : {}) } },
+    { status, headers: { 'cache-control': 'no-store' } }
+  )
+}
+
+export function resolveUpstreamPath(prefix: string, ref: string): string | undefined {
+  let segments: string[]
+  try {
+    segments = ref.split('/').map((segment) => decodeURIComponent(segment))
+  } catch {
+    return undefined
+  }
+  // A decoded segment may hold `/`; split again so `..%2F` is seen as `..`.
+  const decoded = segments.join('/')
+  if (decoded === '' || /[\0\\]/.test(decoded)) return undefined
+  const base = prefix.endsWith('/') ? prefix : `${prefix}/`
+  const joined = posix.normalize(base + decoded)
+  if (!joined.startsWith(base)) return undefined
+  return joined
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
 }
 
 export type UpstreamRequest = {

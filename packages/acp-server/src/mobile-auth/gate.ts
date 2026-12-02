@@ -68,7 +68,7 @@ export function parseBearerToken(header: string | null | undefined): string | un
 
 type MobileAuthRefusal = 'unauthorized' | 'scope_denied'
 export type MobileAuthDecision =
-  | { kind: 'allow'; deviceId?: string | undefined }
+  | { kind: 'allow'; deviceId?: string | undefined; deviceTag?: string | undefined }
   | { kind: MobileAuthRefusal }
 
 export type MobileAuthorizeInput = {
@@ -88,7 +88,7 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
   const token = parseBearerToken(input.authorization)
   const device = token === undefined ? undefined : input.store.verifyToken(token)
   if (loopback) {
-    return { kind: 'allow', deviceId: device?.deviceId ?? 'loopback' }
+    return { kind: 'allow', deviceId: device?.deviceId ?? 'loopback', deviceTag: device?.tag }
   }
   if (device !== undefined) {
     if (device.scope !== undefined && !matchesMobileApiScope(input.pathname, device.scope)) {
@@ -100,7 +100,7 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
       })
       return { kind: 'scope_denied' }
     }
-    return { kind: 'allow', deviceId: device.deviceId }
+    return { kind: 'allow', deviceId: device.deviceId, deviceTag: device.tag }
   }
   if (routeClass !== 'strict' && !input.store.isEnforcing()) {
     return { kind: 'allow' }

@@ -132,6 +132,25 @@ describe('acp mobile', () => {
     })
   })
 
+  test('an optional mint tag binds to the redeemed device and appears in the roster', async () => {
+    await withCli(async ({ run, store }) => {
+      const tag = 'family:device-1'
+      const minted = (await run(['pairing-code', '--scope', 'api:signal-dial', '--tag', tag])) as {
+        code: string
+        expiresAt: string
+      }
+      expect(Object.keys(minted).sort()).toEqual(['code', 'expiresAt', 'ok'])
+      const paired = store.redeemPairingCode(minted.code)
+      expect(paired?.device.tag).toBe(tag)
+      expect(await run(['devices', 'list'])).toMatchObject({
+        devices: [{ deviceId: paired?.device.deviceId, tag, scope: 'api:signal-dial' }],
+      })
+      await expect(run(['pairing-code', '--tag', 'a'.repeat(129)])).rejects.toMatchObject({
+        status: 400,
+      })
+    })
+  })
+
   test('the admin routes are refused when the socket peer is not loopback', async () => {
     await withCli(async ({ run, setPeer }) => {
       // The locality gate answers not_local (404) rather than a missing route or a 500.

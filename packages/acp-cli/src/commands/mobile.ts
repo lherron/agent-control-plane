@@ -27,6 +27,7 @@ type MobileAuthDevice = {
   deviceId: string
   deviceName?: string | undefined
   scope?: string
+  tag?: string
   pairedAt: string
 }
 
@@ -48,7 +49,11 @@ function renderDevices(response: MobileAuthStateResponse): string {
   }
 
   const showScope = response.devices.some((device) => device.scope !== undefined)
-  lines.push('', `DEVICE ID     PAIRED AT                 NAME${showScope ? '  SCOPE' : ''}`)
+  const showTag = response.devices.some((device) => device.tag !== undefined)
+  lines.push(
+    '',
+    `DEVICE ID     PAIRED AT                 NAME${showScope ? '  SCOPE' : ''}${showTag ? '  TAG' : ''}`
+  )
   for (const device of response.devices) {
     lines.push(
       `${device.deviceId.padEnd(13)} ${device.pairedAt.padEnd(25)} ${device.deviceName ?? '-'}${showScope ? `  ${device.scope ?? '-'}` : ''}`
@@ -69,7 +74,7 @@ export async function runMobileCommand(
       '--server',
       '--actor',
       '--device',
-      ...(group === 'pairing-code' ? ['--scope'] : []),
+      ...(group === 'pairing-code' ? ['--scope', '--tag'] : []),
     ],
   })
   requireNoPositionals(parsed)
@@ -78,10 +83,11 @@ export async function runMobileCommand(
 
   if (group === 'pairing-code') {
     const scope = readStringFlag(parsed, '--scope')
+    const tag = readStringFlag(parsed, '--tag')
     const response = await requester.requestJson<MintPairingCodeResponse>({
       method: 'POST',
       path: '/v1/mobile/auth/pairing-code',
-      ...(scope !== undefined ? { body: { scope } } : {}),
+      ...(scope !== undefined || tag !== undefined ? { body: { scope, tag } } : {}),
     })
     return renderJsonOrTable(parsed, response, () =>
       [

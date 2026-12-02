@@ -6,11 +6,10 @@
  * ordinary mobile `bearer` class (mobile-auth/gate.ts, Lance's F1 ruling).
  */
 import { createHash } from 'node:crypto'
-import { posix } from 'node:path'
 
 import { writeLogLine } from 'acp-core'
 
-import { upstreamStream } from '../loopback-upstream.js'
+import { relayError, resolveUpstreamPath, upstreamStream } from '../loopback-upstream.js'
 import { opRefusal, parseAddress } from '../plugin-pages/allowlist.js'
 import { cardoRequest } from '../plugin-pages/cardo.js'
 import {
@@ -41,19 +40,6 @@ const ASSET_RESPONSE_HEADERS = [
   'etag',
   'last-modified',
 ]
-
-/** Every refusal ACP adds has the wire's own error shape, so the phone maps one shape. */
-export function relayError(
-  status: number,
-  code: string,
-  message: string,
-  details?: Record<string, unknown>
-): Response {
-  return Response.json(
-    { ok: false, error: { code, message, ...(details !== undefined ? { details } : {}) } },
-    { status, headers: NO_STORE }
-  )
-}
 
 function log(event: string, data: Record<string, unknown>): void {
   writeLogLine({ level: 'info', component: 'mobile-plugins', event, data })
@@ -219,25 +205,6 @@ export const handleMobilePluginCall: RouteHandler = async (context) => {
  * `<prefix><ref>`, normalised, or `undefined` when the ref is malformed or escapes the
  * prefix. `ref` is the raw (still percent-encoded) remainder of the request path.
  */
-export function assetPath(prefix: string, ref: string): string | undefined {
-  let segments: string[]
-  try {
-    segments = ref.split('/').map((segment) => decodeURIComponent(segment))
-  } catch {
-    return undefined
-  }
-  // A decoded segment may hold `/`; split again so `..%2F` is seen as `..`.
-  const decoded = segments.join('/')
-  if (decoded === '' || /[\0\\]/.test(decoded)) return undefined
-  const base = prefix.endsWith('/') ? prefix : `${prefix}/`
-  const joined = posix.normalize(base + decoded)
-  if (!joined.startsWith(base)) return undefined
-  return joined
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/')
-}
-
 export const handleMobilePluginAsset: RouteHandler = async (context) => {
   const page = await pageFor(context)
   if (page instanceof Response) return page
@@ -245,7 +212,7 @@ export const handleMobilePluginAsset: RouteHandler = async (context) => {
     return relayError(404, 'page_not_found', `${page.id} has no assets`)
   const marker = '/asset/'
   const ref = context.url.pathname.slice(context.url.pathname.indexOf(marker) + marker.length)
-  const path = assetPath(page.assets.prefix, ref)
+  const path = resolveUpstreamPath(page.assets.prefix, ref)
   if (path === undefined) {
     log('plugin.asset_refused', { page: page.id, ref })
     return relayError(400, 'invalid_asset_ref', 'asset ref must stay under the page prefix')

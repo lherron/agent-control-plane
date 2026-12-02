@@ -138,6 +138,28 @@ function assertLocalPathInput(name: string, value: string | undefined): void {
   }
 }
 
+type ListenerOptions = Pick<AcpServerCliOptions, 'host' | 'port'>
+
+function resolveListenerOptions(parsed: ParsedCliArgs, env: NodeJS.ProcessEnv): ListenerOptions {
+  const envPort = Number.parseInt(env['ACP_PORT'] ?? '', 10)
+  return {
+    host: normalizeBindHostValue(parsed.options.host ?? env['ACP_HOST'] ?? DEFAULT_HOST),
+    port: parsed.options.port ?? (Number.isFinite(envPort) ? envPort : DEFAULT_PORT),
+  }
+}
+
+export function resolveMobileGatewayOptions(
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env
+): { profile: 'mobile-gateway'; help: boolean; options: ListenerOptions } {
+  const parsed = parseCliArgs(args)
+  return {
+    profile: 'mobile-gateway',
+    help: parsed.help,
+    options: resolveListenerOptions(parsed, env),
+  }
+}
+
 export function resolveCliOptions(
   args: readonly string[],
   env: NodeJS.ProcessEnv = process.env
@@ -163,7 +185,6 @@ export function resolveCliOptions(
     throw new Error('wrkq database locator is required')
   }
 
-  const envPort = Number.parseInt(env['ACP_PORT'] ?? '', 10)
   const interfaceDbPath =
     parsed.options.interfaceDbPath ?? env['ACP_INTERFACE_DB_PATH'] ?? DEFAULT_INTERFACE_DB_PATH
   const adminDbPath = resolveOptionalSiblingDbPath(
@@ -184,7 +205,6 @@ export function resolveCliOptions(
 
   const agentAssetsDir =
     parsed.options.agentAssetsDir ?? env['ACP_AGENT_ASSETS_DIR'] ?? DEFAULT_AGENT_ASSETS_DIR
-  const host = normalizeBindHostValue(parsed.options.host ?? env['ACP_HOST'] ?? DEFAULT_HOST)
 
   return {
     help: parsed.help,
@@ -197,8 +217,7 @@ export function resolveCliOptions(
       ...(jobsDbPath !== undefined ? { jobsDbPath } : {}),
       ...(conversationDbPath !== undefined ? { conversationDbPath } : {}),
       agentAssetsDir,
-      host,
-      port: parsed.options.port ?? (Number.isFinite(envPort) ? envPort : DEFAULT_PORT),
+      ...resolveListenerOptions(parsed, env),
       actor: parsed.options.actor ?? env['ACP_ACTOR'] ?? env['WRKQ_ACTOR'] ?? DEFAULT_ACTOR,
     },
   }
@@ -249,7 +268,7 @@ function formatHostForUrl(host: string): string {
   return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
 }
 
-function formatBindUrls(options: AcpServerCliOptions): string[] {
+export function formatBindUrls(options: ListenerOptions): string[] {
   return resolveBindHosts(options.host).map(
     (host) => `http://${formatHostForUrl(host)}:${options.port}`
   )
@@ -280,6 +299,7 @@ export function renderHelp(): string {
     '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--coord-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--jobs-db-path <path>] [--conversation-db-path <path>] [--agent-assets-dir <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
     '',
     'Environment:',
+    '  ACP_SERVER_PROFILE Defaults to full; mobile-gateway serves pairing, mobile auth and API relay',
     '  ACP_WRKQ_DB       Canonical local path or rpc:// locator; defaults to WRKQ_DB',
     '  WRKQ_DB           Canonical local path or rpc:// locator',
     '  ACP_WRKQ_DB_PATH  Legacy path-only input; defaults to WRKQ_DB_PATH',

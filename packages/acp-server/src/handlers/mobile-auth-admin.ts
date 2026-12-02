@@ -13,13 +13,11 @@
 
 import { badRequest, json } from '../http.js'
 import { mobileApiIdForScope } from '../mobile-apis.js'
-import { MobileAuthEmptyRosterError } from '../mobile-auth/store.js'
+import { MobileAuthEmptyRosterError, isMobilePairingTag } from '../mobile-auth/store.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 
-import type { ResolvedAcpServerDeps } from '../deps.js'
-import type { MobileAuthStore } from '../mobile-auth/store.js'
 import { isRecord } from '../parsers/body.js'
-import type { RouteHandler } from '../routing/route-context.js'
+import type { MobileAuthHandler } from '../routing/route-context.js'
 
 function notLocal(): Response {
   return json(
@@ -30,10 +28,6 @@ function notLocal(): Response {
     },
     404
   )
-}
-
-function requireMobileAuthStore(deps: ResolvedAcpServerDeps): MobileAuthStore {
-  return deps.mobileAuthStore
 }
 
 async function readOptionalBody(request: Request): Promise<Record<string, unknown>> {
@@ -54,7 +48,7 @@ async function readOptionalBody(request: Request): Promise<Record<string, unknow
 }
 
 /** POST /v1/mobile/auth/pairing-code — mint the single outstanding pairing code. */
-export const handleMintMobilePairingCode: RouteHandler = async ({ deps, peer, request }) => {
+export const handleMintMobilePairingCode: MobileAuthHandler = async ({ deps, peer, request }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }
@@ -68,20 +62,24 @@ export const handleMintMobilePairingCode: RouteHandler = async ({ deps, peer, re
   ) {
     badRequest('scope must name a registered mobile API as api:<apiId>', { field: 'scope' })
   }
-  const minted = requireMobileAuthStore(deps).mintPairingCode(scope)
+  const tag = isRecord(body) ? body['tag'] : undefined
+  if (tag !== undefined && !isMobilePairingTag(tag)) {
+    badRequest('tag must be a string of up to 128 characters', { field: 'tag' })
+  }
+  const minted = deps.mobileAuthStore.mintPairingCode(scope, tag)
   return json({ ok: true, ...minted })
 }
 
 /** GET /v1/mobile/auth/devices — roster + enforcement posture. No hashes leave here. */
-export const handleListMobileAuthDevices: RouteHandler = async ({ deps, peer }) => {
+export const handleListMobileAuthDevices: MobileAuthHandler = async ({ deps, peer }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }
-  return json({ ok: true, ...requireMobileAuthStore(deps).readPublicState() })
+  return json({ ok: true, ...deps.mobileAuthStore.readPublicState() })
 }
 
 /** POST /v1/mobile/auth/devices/revoke — delete one device's stored hash. */
-export const handleRevokeMobileAuthDevice: RouteHandler = async ({ deps, peer, request }) => {
+export const handleRevokeMobileAuthDevice: MobileAuthHandler = async ({ deps, peer, request }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }
@@ -91,15 +89,15 @@ export const handleRevokeMobileAuthDevice: RouteHandler = async ({ deps, peer, r
     badRequest('deviceId is required', { field: 'deviceId' })
   }
 
-  const revoked = requireMobileAuthStore(deps).revokeDevice(deviceId.trim())
+  const revoked = deps.mobileAuthStore.revokeDevice(deviceId.trim())
   if (revoked === undefined) {
     return json({ ok: false, code: 'not_found', message: `no paired device ${deviceId}` }, 404)
   }
-  return json({ ok: true, revoked, ...requireMobileAuthStore(deps).readPublicState() })
+  return json({ ok: true, revoked, ...deps.mobileAuthStore.readPublicState() })
 }
 
 /** POST /v1/mobile/auth/enforce — arm or disarm the gate (spec §4). */
-export const handleSetMobileAuthEnforce: RouteHandler = async ({ deps, peer, request }) => {
+export const handleSetMobileAuthEnforce: MobileAuthHandler = async ({ deps, peer, request }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }
@@ -109,7 +107,7 @@ export const handleSetMobileAuthEnforce: RouteHandler = async ({ deps, peer, req
     badRequest('enforce must be a boolean', { field: 'enforce' })
   }
 
-  const store = requireMobileAuthStore(deps)
+  const store = deps.mobileAuthStore
   try {
     store.setEnforce(enforce, { force: body['force'] === true })
   } catch (error) {

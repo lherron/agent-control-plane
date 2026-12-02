@@ -1,12 +1,14 @@
 import { json } from '../http.js'
-import { mobileUnauthorizedResponse } from '../mobile-auth/gate.js'
 import { MOBILE_IMAGE_INPUT } from '../mobile-image-input-store.js'
-import { parseJsonBody, readOptionalTrimmedStringField, requireRecord } from '../parsers/body.js'
-import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { openMobileDashboardWebSocket } from './mobile-dashboard.js'
 import { requireHrcClient } from './mobile-hrc.js'
 import { openMobileMessagesWebSocket } from './mobile-messages.js'
+import {
+  DEFAULT_MOBILE_BASE_URL,
+  MOBILE_DISPLAY_NAME,
+  MOBILE_GATEWAY_ID,
+} from './mobile-pairing.js'
 import { closePluginSubscriptions, handlePluginWebSocketFrame } from './mobile-plugin-ws.js'
 import {
   REMOTE_CONTROL_UNAVAILABLE_MESSAGE,
@@ -22,9 +24,8 @@ import {
   sendMobileJsonEnvelope,
 } from './mobile-ws.js'
 
-const GATEWAY_ID = 'acp-local'
 const API_VERSION = 'v1'
-const DEFAULT_BASE_URL = 'http://127.0.0.1:18470'
+export { handleMobilePair } from './mobile-pairing.js'
 
 type MobileWebSocket = MobileWebSocketLike
 
@@ -75,7 +76,7 @@ export const handleMobileHealth: RouteHandler = async ({ deps }) => {
 
   return json({
     ok: hrcClient !== undefined && hrcOk,
-    gatewayId: GATEWAY_ID,
+    gatewayId: MOBILE_GATEWAY_ID,
     apiVersion: API_VERSION,
     hrc: {
       ok: hrcOk,
@@ -101,9 +102,9 @@ export const handleMobileSessionsPage: RouteHandler = async ({ deps, url }) =>
 export const handleMobilePairing: RouteHandler = async () =>
   json({
     version: 1,
-    gatewayId: GATEWAY_ID,
-    displayName: 'Local ACP',
-    baseURL: DEFAULT_BASE_URL,
+    gatewayId: MOBILE_GATEWAY_ID,
+    displayName: MOBILE_DISPLAY_NAME,
+    baseURL: DEFAULT_MOBILE_BASE_URL,
     capabilities: {
       sessions: true,
       timeline: true,
@@ -113,56 +114,6 @@ export const handleMobilePairing: RouteHandler = async () =>
       interrupt: true,
     },
   })
-
-/**
- * POST /v1/mobile/pair — the token issuance path (spec §1 pair row, §2).
- *
- * The pairing CODE is this route's credential; a bearer is never demanded here,
- * because a device that has not paired has no bearer by definition. Three cases:
- *
- *  - `{ pairingCode }` present: redeemed from ANY peer (loopback included). A
- *    valid code mints a 256-bit token, returned exactly once; only its SHA-256 is
- *    stored. Invalid/expired/replayed → the surface's one 401 shape.
- *  - no code, loopback peer: today's no-op ack, unchanged. It mints nothing.
- *  - no code, non-loopback peer: 401 once enforcement is armed. While `enforce`
- *    is false this still acks, because the dark ship is zero behavior change and
- *    the shipped iOS client pairs with no code today.
- */
-export const handleMobilePair: RouteHandler = async ({ request, deps, peer }) => {
-  const body = requireRecord(await parseJsonBody(request))
-  const baseURL = readOptionalTrimmedStringField(body, 'baseURL') ?? DEFAULT_BASE_URL
-  const pairingCode = readOptionalTrimmedStringField(body, 'pairingCode')
-  const deviceName = readOptionalTrimmedStringField(body, 'deviceName')
-  const store = deps.mobileAuthStore
-
-  const ack = {
-    ok: true,
-    gatewayId: GATEWAY_ID,
-    displayName: 'Local ACP',
-    baseURL,
-    pairedAt: new Date().toISOString(),
-  }
-
-  if (pairingCode !== undefined && pairingCode.length > 0) {
-    const redeemed = store.redeemPairingCode(pairingCode, deviceName)
-    if (redeemed === undefined) {
-      return mobileUnauthorizedResponse()
-    }
-    return json({
-      ...ack,
-      pairedAt: redeemed.device.pairedAt,
-      deviceId: redeemed.device.deviceId,
-      // Returned once and never again: the server keeps only the hash.
-      token: redeemed.token,
-    })
-  }
-
-  if (store.isEnforcing() && !isLoopbackPeer(peer)) {
-    return mobileUnauthorizedResponse()
-  }
-
-  return json(ack)
-}
 
 export async function openMobileWebSocket(ws: MobileWebSocket): Promise<void> {
   const { deps, url, kind, hostSessionId: pathHostSessionId } = ws.data
@@ -193,7 +144,7 @@ export async function openMobileWebSocket(ws: MobileWebSocket): Promise<void> {
   }
 
   if (kind === 'dashboard') {
-    await openMobileDashboardWebSocket(ws, hrcClient, parsedURL, GATEWAY_ID)
+    await openMobileDashboardWebSocket(ws, hrcClient, parsedURL, MOBILE_GATEWAY_ID)
     return
   }
 

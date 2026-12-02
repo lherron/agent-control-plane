@@ -47,6 +47,7 @@ export type MobileAuthDevice = {
   tokenHash: string
   deviceName?: string | undefined
   scope?: string
+  tag?: string
   pairedAt: string
 }
 
@@ -59,6 +60,7 @@ export type MobileAuthPublicDevice = {
   deviceId: string
   deviceName?: string | undefined
   scope?: string
+  tag?: string
   pairedAt: string
 }
 
@@ -88,7 +90,7 @@ export interface MobileAuthStore {
   isEnforcing(): boolean
   /** Check every stored hash and return the matched device. */
   verifyToken(token: string): MobileAuthDevice | undefined
-  mintPairingCode(scope?: string): MintedPairingCode
+  mintPairingCode(scope?: string, tag?: string): MintedPairingCode
   /** Consumes the outstanding code on first success only. */
   redeemPairingCode(code: string, deviceName?: string | undefined): RedeemedPairing | undefined
   revokeDevice(deviceId: string): MobileAuthPublicDevice | undefined
@@ -140,6 +142,10 @@ function normalizeCode(code: string): string {
   return code.trim().toUpperCase().replace(/[\s-]/g, '')
 }
 
+export function isMobilePairingTag(tag: unknown): tag is string {
+  return typeof tag === 'string' && Array.from(tag).length <= 128 && !/[\uD800-\uDFFF]/u.test(tag)
+}
+
 function isMobileAuthDevice(value: unknown): value is MobileAuthDevice {
   if (typeof value !== 'object' || value === null) {
     return false
@@ -150,7 +156,8 @@ function isMobileAuthDevice(value: unknown): value is MobileAuthDevice {
     typeof record['tokenHash'] === 'string' &&
     typeof record['pairedAt'] === 'string' &&
     (record['deviceName'] === undefined || typeof record['deviceName'] === 'string') &&
-    (record['scope'] === undefined || typeof record['scope'] === 'string')
+    (record['scope'] === undefined || typeof record['scope'] === 'string') &&
+    (record['tag'] === undefined || isMobilePairingTag(record['tag']))
   )
 }
 
@@ -172,26 +179,28 @@ export type MobileAuthStoreOptions = {
   /** Omit for a memory-only store (tests); the daemon always passes a path. */
   path?: string | undefined
   now?: Clock | undefined
+  defaultEnforce?: boolean | undefined
 }
 
 export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): MobileAuthStore {
   const path = options.path
   const now = options.now ?? (() => Date.now())
 
+  const initialState: MobileAuthState = { enforce: options.defaultEnforce ?? false, devices: [] }
   let state: MobileAuthState = load()
   let outstandingCode:
-    | { codeHash: string; expiresAtMs: number; scope: string | undefined }
+    | { codeHash: string; expiresAtMs: number; scope: string | undefined; tag: string | undefined }
     | undefined
 
   function load(): MobileAuthState {
     if (path === undefined) {
-      return { enforce: false, devices: [] }
+      return initialState
     }
     try {
       return parseState(readFileSync(path, 'utf8'))
     } catch {
-      // Absent or unreadable file is the cold-start posture: dark, no devices.
-      return { enforce: false, devices: [] }
+      // Absent or unreadable file is the cold-start posture for this profile.
+      return initialState
     }
   }
 
@@ -212,6 +221,7 @@ export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): Mob
       deviceId: device.deviceId,
       ...(device.deviceName !== undefined ? { deviceName: device.deviceName } : {}),
       ...(device.scope !== undefined ? { scope: device.scope } : {}),
+      ...(device.tag !== undefined ? { tag: device.tag } : {}),
       pairedAt: device.pairedAt,
     }
   }
@@ -241,11 +251,11 @@ export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): Mob
       return matched
     },
 
-    mintPairingCode(scope) {
+    mintPairingCode(scope, tag) {
       const code = randomFromAlphabet(PAIRING_CODE_LENGTH, PAIRING_CODE_ALPHABET)
       const expiresAtMs = now() + PAIRING_CODE_TTL_MS
       // At most one outstanding code: minting voids whatever was outstanding.
-      outstandingCode = { codeHash: sha256Hex(code), expiresAtMs, scope }
+      outstandingCode = { codeHash: sha256Hex(code), expiresAtMs, scope, tag }
       return { code, expiresAt: new Date(expiresAtMs).toISOString() }
     },
 
@@ -280,6 +290,7 @@ export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): Mob
         tokenHash: sha256Hex(token),
         ...(deviceName !== undefined && deviceName.length > 0 ? { deviceName } : {}),
         ...(outstanding.scope !== undefined ? { scope: outstanding.scope } : {}),
+        ...(outstanding.tag !== undefined ? { tag: outstanding.tag } : {}),
         pairedAt: new Date(now()).toISOString(),
       }
       state = { ...state, devices: [...state.devices, device] }

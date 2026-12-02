@@ -984,7 +984,8 @@
           "--json",
           "--scope",
           "--server",
-          "--table"
+          "--table",
+          "--tag"
         ],
         "path": "acp mobile pairing-code"
       },

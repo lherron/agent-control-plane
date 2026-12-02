@@ -1,0 +1,18 @@
+[Unit]
+Description=Praesidium ACP mobile gateway
+
+[Service]
+Type=simple
+WorkingDirectory=%h/praesidium/agent-control-plane
+Environment=ACP_SERVER_PROFILE=mobile-gateway
+Environment=ACP_HOST=127.0.0.1,100.112.230.29
+Environment=ACP_PORT=18470
+ExecStart=%h/.bun/bin/bun --no-env-file packages/acp-server/src/cli.ts
+StandardOutput=append:%h/praesidium/var/logs/agent-control-plane/acp-mobile-gateway.log
+StandardError=append:%h/praesidium/var/logs/agent-control-plane/acp-mobile-gateway.err.log
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+[Install]
+WantedBy=default.target

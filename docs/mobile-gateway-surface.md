@@ -275,3 +275,46 @@ iOS app today is `/v1/mobile/*` on `acp-server` (surface 1 above).
   `:18470` (surface 1).
 - Poking at raw HRC session index and diagnostics data with a lighter
   standalone surface → `gateway-ios` on `:18480` (surface 2).
+
+## Mobile-only server on delta
+
+Set `ACP_SERVER_PROFILE=mobile-gateway` on an ACP instance serving pairing and API relay.
+`full` is the default profile. The gateway opens only its mobile auth store and serves
+health, pairing discovery, pairing redemption, loopback auth administration and the
+registered mobile API relay. Everything outside this route set returns 404.
+
+On delta, use the canonical checkout at `~/praesidium/agent-control-plane` with Bun
+at `~/.bun/bin/bun` and `just` on PATH. Pull the delivered revision and run:
+
+```sh
+just mobile-gateway-install
+just mobile-gateway-restart
+just mobile-gateway-status
+just mobile-gateway-logs
+```
+
+The systemd user unit listens on `127.0.0.1:18470` for local operators and on
+`100.112.230.29:18470` for phones. Discovery advertises the tailnet endpoint.
+The roster lives at `~/praesidium/var/state/acp-server/mobile-gateway-auth.json`
+and logs are under `~/praesidium/var/logs/agent-control-plane/`.
+`ACP_MOBILE_AUTH_PATH` can select a different auth store for a separate instance.
+The only registered relay is `signal-dial`. Its origin defaults to
+`http://127.0.0.1:18551`, with ACP forwarding underneath `/api/dial/`.
+
+Mint a single-use code on delta:
+
+```sh
+acp mobile pairing-code --scope api:signal-dial --json --server http://127.0.0.1:18470
+```
+
+The loopback HTTP equivalent is `POST /v1/mobile/auth/pairing-code` with a JSON
+object containing `scope: "api:signal-dial"`. Both return the same JSON fields
+`ok` (true), `code` (the eight-character pairing code), and `expiresAt`
+(an ISO 8601 timestamp). Use `--tag <string>` or the optional JSON field `tag`
+to bind an opaque string of up to 128 Unicode characters to the resulting device.
+The loopback device roster shows the original value. For a tagged device, the
+relay sets `X-Praesidium-Mobile-Device-Tag` alongside the existing
+`X-Praesidium-Mobile-Device` header. The relay escapes percent signs, whitespace
+and non-ASCII characters with UTF-8 percent encoding. Upstream readers can use
+`decodeURIComponent` to recover the tag. Client-supplied values for either header
+are discarded.
