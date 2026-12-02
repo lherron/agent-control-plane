@@ -453,6 +453,14 @@ export class MobileTimelineProjectionRepo {
     })()
   }
 
+  hasAtom(projectionEpoch: string, atomId: string): boolean {
+    return (
+      this.context.sqlite
+        .prepare('SELECT 1 FROM mobile_timeline_atoms WHERE projection_epoch = ? AND atom_id = ?')
+        .get(projectionEpoch, atomId) != null
+    )
+  }
+
   hasHrcAtomAfter(projectionEpoch: string, timestamp: string): boolean {
     return (
       this.context.sqlite

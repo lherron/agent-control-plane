@@ -217,6 +217,48 @@ describe('mobile timeline projector', () => {
     }
   })
 
+  test('keeps live delivery within a shared clock second and resets for a definitely older envelope', async () => {
+    const fx = fixture()
+    try {
+      fx.events.push(event(1, 'already committed', '2026-08-30T01:00:02.100Z'))
+      const initial = await fx.projector.open(IDENTITY)
+      const options = { expectedProjectionEpoch: initial.projectionEpoch }
+      const overlap = message(1, 'same-second live envelope', '2026-08-30T01:00:02Z')
+      fx.messages.push(overlap)
+      const admitted = await fx.projector.admitLiveCollaboration(IDENTITY, overlap, options)
+      expect(admitted.map((atom) => atom.projectionEpoch)).toEqual([initial.projectionEpoch])
+
+      const late = message(2, 'definitely earlier envelope', '2026-08-30T01:00:01Z')
+      fx.messages.push(late)
+      await expect(
+        fx.projector.admitLiveCollaboration(IDENTITY, late, options)
+      ).rejects.toBeInstanceOf(MobileTimelineCursorInvalidError)
+      const rebuilt = await fx.projector.open(IDENTITY)
+      expect(rebuilt.projectionEpoch).not.toBe(initial.projectionEpoch)
+      expect(rebuilt.atoms.map((atom) => [atom.sourceKind, atom.sourceSeq])).toEqual([
+        ['wrkq', 1],
+        ['wrkq', 2],
+        ['hrc', 1],
+      ])
+      expect(
+        await fx.projector.admitLiveCollaboration(IDENTITY, late, {
+          expectedProjectionEpoch: rebuilt.projectionEpoch,
+        })
+      ).toEqual([])
+      expect((await fx.projector.open(IDENTITY)).projectionEpoch).toBe(rebuilt.projectionEpoch)
+      await expect(
+        fx.projector.admitLiveHrc(
+          IDENTITY,
+          event(2, 'stale', '2026-08-30T01:00:03Z'),
+          undefined,
+          initial.projectionEpoch
+        )
+      ).rejects.toBeInstanceOf(MobileTimelineCursorInvalidError)
+    } finally {
+      fx.state.close()
+    }
+  })
+
   test('admits one closed recent cohort with distinct A1/tool/A2 atom ordinals', async () => {
     const fx = fixture()
     try {

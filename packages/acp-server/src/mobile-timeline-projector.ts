@@ -186,6 +186,17 @@ function encodedBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8')
 }
 
+/**
+ * wrkq exports UTC timestamps at whole-second precision. That timestamp does
+ * not establish which event came first within the same second. Preserve the
+ * committed order there and rebuild only when the envelope is definitely older.
+ */
+function latestCollaborationTimestamp(timestamp: string): string {
+  if (!/:[0-9]{2}Z$/.test(timestamp)) return timestamp
+  const time = Date.parse(timestamp)
+  return Number.isFinite(time) ? new Date(time + 999).toISOString() : timestamp
+}
+
 function compareClosedInputs(
   lhs: { source: 'hrc' | 'wrkq'; seq: number; ts: string },
   rhs: { source: 'hrc' | 'wrkq'; seq: number; ts: string }
@@ -701,7 +712,10 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     const earliestCollaboration = atoms.find((atom) => atom.sourceKind === 'wrkq')
     if (
       earliestCollaboration !== undefined &&
-      deps.store.hasHrcAtomAfter(active.projectionEpoch, earliestCollaboration.sourceTs)
+      deps.store.hasHrcAtomAfter(
+        active.projectionEpoch,
+        latestCollaborationTimestamp(earliestCollaboration.sourceTs)
+      )
     ) {
       return replaceFromRecent(identity, config, sources, 'late_collaboration')
     }
@@ -1003,8 +1017,11 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     const atom = atoms[0]
     if (
       atom !== undefined &&
-      deps.store.hasHrcAtomAfter(projection.projectionEpoch, atom.sourceTs) &&
-      deps.store.listByAtomIds(projection.projectionEpoch, [atom.atomId]).length === 0
+      deps.store.hasHrcAtomAfter(
+        projection.projectionEpoch,
+        latestCollaborationTimestamp(atom.sourceTs)
+      ) &&
+      !deps.store.hasAtom(projection.projectionEpoch, atom.atomId)
     ) {
       const config = options()
       await replaceFromRecent(
