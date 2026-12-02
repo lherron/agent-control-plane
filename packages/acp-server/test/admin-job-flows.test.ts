@@ -402,11 +402,6 @@ describe('admin job flow execution', () => {
               ...flowLaunchOverrides,
               defaultActor: { kind: 'system', id: 'test' },
               authorize: () => 'allow',
-              presetRegistry: {
-                getPreset: () => {
-                  throw new Error('not needed')
-                },
-              },
             } as never,
             job,
             jobRun,

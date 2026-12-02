@@ -1,42 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-
-import { runTaskEvidenceAddCommand } from '../../src/commands/task-evidence-add.js'
 import { runTaskRunCommand } from '../../src/commands/task-run.js'
 
 describe('CLI --as actor alias', () => {
-  test('--as larry and --as agent:larry normalize to actor header larry for evidence add', async () => {
-    const headers: Array<string | null> = []
-    for (const actor of ['larry', 'agent:larry']) {
-      await runTaskEvidenceAddCommand(
-        [
-          '--server',
-          'http://acp.test',
-          '--as',
-          actor,
-          '--task',
-          'T-1',
-          '--kind',
-          'completion_note',
-          '--ref',
-          'artifact://done',
-          '--idempotency-key',
-          `cli:evidence:${actor}`,
-        ],
-        {
-          fetchImpl: async (_input, init) => {
-            headers.push(new Headers(init?.headers).get('x-acp-actor-agent-id'))
-            return new Response(JSON.stringify({ evidence: [] }), {
-              status: 201,
-              headers: { 'content-type': 'application/json' },
-            })
-          },
-        }
-      )
-    }
-
-    expect(headers).toEqual(['larry', 'larry'])
-  })
-
   test('task run --as agent:larry sends actor header larry and body actor {kind:agent,id:larry}', async () => {
     const seen: Array<{ header: string | null; body: unknown }> = []
     await runTaskRunCommand(

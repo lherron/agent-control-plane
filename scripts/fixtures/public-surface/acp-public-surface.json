@@ -7,10 +7,8 @@
       "GET /v1/admin/agents",
       "GET /v1/admin/agents/:agentId",
       "GET /v1/admin/agents/:agentId/detail",
-      "GET /v1/admin/agents/:agentId/heartbeat",
       "GET /v1/admin/agents/:agentId/system-prompt",
       "GET /v1/admin/deployment-coherence",
-      "GET /v1/admin/interface-identities",
       "GET /v1/admin/jobs",
       "GET /v1/admin/jobs/:jobId",
       "GET /v1/admin/jobs/:jobId/detail",
@@ -20,12 +18,8 @@
       "GET /v1/admin/projects/:projectId/detail",
       "GET /v1/admin/projects/:projectId/memberships",
       "GET /v1/admin/system-events",
-      "GET /v1/assets/agents/:agentId/pfp.png",
       "GET /v1/c2/threads/:id",
       "GET /v1/c2/threads/options",
-      "GET /v1/conversation/threads",
-      "GET /v1/conversation/threads/:threadId",
-      "GET /v1/conversation/threads/:threadId/turns",
       "GET /v1/gateway/:gatewayId/deliveries/stream",
       "GET /v1/gateway/deliveries",
       "GET /v1/gateway/deliveries/:deliveryRequestId",
@@ -64,8 +58,6 @@
       "GET /v1/mobile/sessions/:hostSessionId/inputs",
       "GET /v1/mobile/sessions/:hostSessionId/inputs/:clientInputId",
       "GET /v1/mobile/sessions/:hostSessionId/uploads/:uploadId",
-      "GET /v1/ops/session-dashboard/events",
-      "GET /v1/ops/session-dashboard/snapshot",
       "GET /v1/plugins/events",
       "GET /v1/plugins/events/tail",
       "GET /v1/runs/:runId",
@@ -73,11 +65,8 @@
       "GET /v1/session-refs/events",
       "GET /v1/sessions",
       "GET /v1/sessions/:sessionId",
-      "GET /v1/sessions/:sessionId/attach-command",
-      "GET /v1/sessions/:sessionId/capture",
       "GET /v1/sessions/:sessionId/events",
       "GET /v1/sessions/:sessionId/runs",
-      "GET /v1/tasks/:taskId",
       "GET /v1/wrkf/ping",
       "GET /v1/wrkq/projects/:project/timeline",
       "GET /v1/wrkq/tasks",
@@ -93,9 +82,7 @@
       "PATCH /v1/mobile/apis/:apiId/*path",
       "POST /admin/agents/:agentId/inspect",
       "POST /v1/admin/agents",
-      "POST /v1/admin/agents/:agentId/heartbeat/wake",
       "POST /v1/admin/contributions/reconcile",
-      "POST /v1/admin/interface-identities",
       "POST /v1/admin/jobs",
       "POST /v1/admin/jobs/:jobId/run",
       "POST /v1/admin/jobs/validate",
@@ -120,7 +107,6 @@
       "POST /v1/interface/ledger-inputs/:envelopeId/cancel",
       "POST /v1/interface/messages",
       "POST /v1/interrupt",
-      "POST /v1/messages",
       "POST /v1/mobile/apis/:apiId/*path",
       "POST /v1/mobile/auth/devices/revoke",
       "POST /v1/mobile/auth/enforce",
@@ -146,25 +132,16 @@
       "POST /v1/runs/:runId/outbound-messages",
       "POST /v1/runtime/resolve",
       "POST /v1/sessions/:sessionId/interrupt",
-      "POST /v1/sessions/launch",
       "POST /v1/sessions/refresh",
       "POST /v1/sessions/reset",
       "POST /v1/sessions/resolve",
-      "POST /v1/tasks/:taskId/evidence",
-      "POST /v1/tasks/:taskId/obligations/:obligationId/cancel",
-      "POST /v1/tasks/:taskId/obligations/:obligationId/satisfy",
-      "POST /v1/tasks/:taskId/obligations/:obligationId/waive",
-      "POST /v1/tasks/:taskId/transitions",
       "POST /v1/webhooks/events",
       "POST /v1/webhooks/wrkq",
-      "POST /v1/workflow-interact-runs",
       "POST /v1/workflow-participant-runs",
       "POST /v1/workflow-participant-runs/:runId/complete",
       "POST /v1/workflow-participant-runs/:runId/fail",
       "POST /v1/wrkf/actions/launch",
-      "POST /v1/wrkf/effects/deliver",
       "POST /v2/mobile/sessions/:hostSessionId/restart",
-      "PUT /v1/admin/agents/:agentId/heartbeat",
       "PUT /v1/mobile/apis/:apiId/*path"
     ]
   },
@@ -221,64 +198,6 @@
         "path": "acp task"
       },
       {
-        "description": "show one task",
-        "options": [
-          "--actor",
-          "--json",
-          "--role",
-          "--server",
-          "--task"
-        ],
-        "path": "acp task show"
-      },
-      {
-        "description": "show a workflow task execution timeline",
-        "options": [
-          "--actor",
-          "--hrc-all-kinds",
-          "--hrc-anchor",
-          "--hrc-detail",
-          "--hrc-event-window",
-          "--hrc-kinds",
-          "--hrc-socket",
-          "--json",
-          "--markdown",
-          "--no-color",
-          "--no-hrc",
-          "--only",
-          "--plain",
-          "--rejections-only",
-          "--server",
-          "--since",
-          "--skip",
-          "--task",
-          "--until",
-          "--verbose",
-          "--width"
-        ],
-        "path": "acp task timeline"
-      },
-      {
-        "description": "apply one workflow transition",
-        "options": [
-          "--actor",
-          "--as",
-          "--context-hash",
-          "--evidence",
-          "--evidence-ref",
-          "--expected-version",
-          "--idempotency-key",
-          "--json",
-          "--role",
-          "--run",
-          "--server",
-          "--task",
-          "--transition",
-          "--waiver-ref"
-        ],
-        "path": "acp task transition"
-      },
-      {
         "description": "start or resume a workflow participant run",
         "options": [
           "--actor",
@@ -316,64 +235,6 @@
           "--summary"
         ],
         "path": "acp task run-complete"
-      },
-      {
-        "description": "manage task evidence",
-        "options": [],
-        "path": "acp task evidence"
-      },
-      {
-        "description": "attach evidence to a task",
-        "options": [
-          "--actor",
-          "--as",
-          "--from-run",
-          "--idempotency-key",
-          "--json",
-          "--kind",
-          "--participant-run-id",
-          "--ref",
-          "--role",
-          "--run-id",
-          "--server",
-          "--summary",
-          "--supervisor-run",
-          "--supervisor-run-id",
-          "--task"
-        ],
-        "path": "acp task evidence add"
-      },
-      {
-        "description": "manage task obligations",
-        "options": [],
-        "path": "acp task obligation"
-      },
-      {
-        "description": "waive a task obligation",
-        "options": [
-          "--actor",
-          "--evidence-ref",
-          "--idempotency-key",
-          "--json",
-          "--obligation",
-          "--reason",
-          "--server",
-          "--task"
-        ],
-        "path": "acp task obligation waive"
-      },
-      {
-        "description": "cancel a task obligation",
-        "options": [
-          "--actor",
-          "--idempotency-key",
-          "--json",
-          "--obligation",
-          "--reason",
-          "--server",
-          "--task"
-        ],
-        "path": "acp task obligation cancel"
       },
       {
         "description": "launch governed task actions",
@@ -639,29 +500,6 @@
         "path": "acp membership list"
       },
       {
-        "description": "manage interface identities",
-        "options": [],
-        "path": "acp interface"
-      },
-      {
-        "description": "manage interface identities",
-        "options": [],
-        "path": "acp interface identity"
-      },
-      {
-        "description": "register one interface identity",
-        "options": [
-          "--actor",
-          "--display-name",
-          "--external-id",
-          "--gateway",
-          "--json",
-          "--linked-agent",
-          "--server"
-        ],
-        "path": "acp interface identity register"
-      },
-      {
         "description": "append or list system events",
         "options": [],
         "path": "acp system-event"
@@ -800,34 +638,6 @@
         "path": "acp session interrupt"
       },
       {
-        "description": "capture sessions",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp session capture"
-      },
-      {
-        "description": "get a session attach command",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp session attach-command"
-      },
-      {
         "description": "inspect or cancel runs",
         "options": [],
         "path": "acp run"
@@ -958,7 +768,7 @@
         "path": "acp tail"
       },
       {
-        "description": "render a session replay or capture",
+        "description": "render a session replay",
         "options": [
           "--actor",
           "--json",
@@ -1267,38 +1077,6 @@
         "path": "acp job-run wait"
       },
       {
-        "description": "set heartbeats or trigger wakes",
-        "options": [],
-        "path": "acp heartbeat"
-      },
-      {
-        "description": "set one heartbeat",
-        "options": [
-          "--actor",
-          "--agent",
-          "--json",
-          "--lane",
-          "--note",
-          "--scope",
-          "--server",
-          "--source"
-        ],
-        "path": "acp heartbeat set"
-      },
-      {
-        "description": "trigger one wake request",
-        "options": [
-          "--actor",
-          "--agent",
-          "--json",
-          "--lane",
-          "--reason",
-          "--scope",
-          "--server"
-        ],
-        "path": "acp heartbeat wake"
-      },
-      {
         "description": "retry or list failed deliveries",
         "options": [],
         "path": "acp delivery"
@@ -1329,48 +1107,6 @@
           "--table"
         ],
         "path": "acp delivery list-failed"
-      },
-      {
-        "description": "inspect conversation threads",
-        "options": [],
-        "path": "acp thread"
-      },
-      {
-        "description": "list threads",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--table"
-        ],
-        "path": "acp thread list"
-      },
-      {
-        "description": "show one thread",
-        "options": [
-          "--actor",
-          "--json",
-          "--server",
-          "--table",
-          "--thread"
-        ],
-        "path": "acp thread show"
-      },
-      {
-        "description": "list thread turns",
-        "options": [
-          "--actor",
-          "--json",
-          "--limit",
-          "--server",
-          "--since",
-          "--table",
-          "--thread"
-        ],
-        "path": "acp thread turns"
       },
       {
         "description": "manage the ACP HTTP server and Discord gateway process",
@@ -1413,13 +1149,10 @@
       "apiReferences": [
         "GET /v1/admin/system-events",
         "GET /v1/gateway/:gatewayId/deliveries/stream",
-        "GET /v1/tasks/:taskId",
         "GET /v1/wrkq/projects/:project/timeline",
         "GET /v1/wrkq/tasks",
         "GET /v1/wrkq/tasks/:taskId",
         "POST /v1/mobile/sessions",
-        "POST /v1/tasks/:taskId/evidence",
-        "POST /v1/tasks/:taskId/transitions",
         "POST /v1/webhooks/events",
         "POST /v1/webhooks/wrkq",
         "POST /v1/workflow-participant-runs"
@@ -1460,12 +1193,6 @@
         "acp delivery",
         "acp delivery list-failed",
         "acp delivery retry",
-        "acp heartbeat",
-        "acp heartbeat set",
-        "acp heartbeat wake",
-        "acp interface",
-        "acp interface identity",
-        "acp interface identity register",
         "acp job",
         "acp job create",
         "acp job list",
@@ -1510,8 +1237,6 @@
         "acp send",
         "acp server status",
         "acp session",
-        "acp session attach-command",
-        "acp session capture",
         "acp session interrupt",
         "acp session list",
         "acp session reset",
@@ -1523,30 +1248,12 @@
         "acp system-event push",
         "acp tail",
         "acp task",
-        "acp task evidence",
-        "acp task evidence add",
-        "acp task obligation",
-        "acp task obligation cancel",
-        "acp task obligation waive",
         "acp task run",
-        "acp task run-complete",
-        "acp task show",
-        "acp task timeline",
-        "acp task transition",
-        "acp thread",
-        "acp thread list",
-        "acp thread show",
-        "acp thread turns"
+        "acp task run-complete"
       ]
     },
     "packages/acp-server/README.md": {
       "apiReferences": [
-        "GET /v1/tasks/:taskId",
-        "POST /v1/sessions/launch",
-        "POST /v1/tasks/:taskId/evidence",
-        "POST /v1/tasks/:taskId/obligations/:obligationId/cancel",
-        "POST /v1/tasks/:taskId/obligations/:obligationId/waive",
-        "POST /v1/tasks/:taskId/transitions",
         "POST /v1/workflow-participant-runs",
         "POST /v1/workflow-participant-runs/:runId/complete",
         "POST /v1/workflow-participant-runs/:runId/fail"
@@ -1589,7 +1296,6 @@
         "AdminStoreMigration",
         "AgentsStore",
         "HeartbeatsStore",
-        "InterfaceIdentitiesStore",
         "MembershipsStore",
         "OpenSqliteAdminStoreOptions",
         "ProjectsStore",
@@ -1636,10 +1342,7 @@
       "rootTypes": [
         "AcpClient",
         "AcpErrorBody",
-        "FetchLike",
-        "GetTaskResponse",
-        "TaskContext",
-        "TaskTransitionResponse"
+        "FetchLike"
       ],
       "rootValues": [
         "AcpClientHttpError",
@@ -1737,7 +1440,6 @@
         "InterfaceBinding",
         "InterfaceBindingLookup",
         "InterfaceBindingStatus",
-        "InterfaceIdentity",
         "InterfaceMessageAttachment",
         "InterfaceMessagePayload",
         "InterfaceMessageSource",
@@ -2174,8 +1876,6 @@
         "InputAttemptStore",
         "InputQueueStore",
         "LaunchRoleScopedRun",
-        "LaunchRoleScopedTaskRunInput",
-        "PresetRegistry",
         "RunStore",
         "RuntimeResolver",
         "SessionAdmissionSequenceStore",
@@ -2195,7 +1895,6 @@
         "createWrkfClientLifecycle",
         "exactRouteKey",
         "formatStartupConfig",
-        "handleLaunchSession",
         "InMemoryInputAdmissionStore",
         "InMemoryInputApplicationStore",
         "InMemoryInputAttemptStore",
@@ -2203,7 +1902,6 @@
         "InMemoryRunStore",
         "InMemorySessionAdmissionSequenceStore",
         "launchAction",
-        "launchRoleScopedTaskRun",
         "parseCliArgs",
         "readC2Scope",
         "renderAcpServerHelp",
@@ -2463,7 +2161,6 @@
         "CollaborationMessagePage",
         "CollaborationSayInput",
         "CollaborationSayReceipt",
-        "WrkqStoreAdapter",
         "WrkqTaskCreateOrFindInput",
         "WrkqTaskCreateOrFindResult"
       ],
@@ -2471,7 +2168,6 @@
         "collaborationMessageSeq",
         "createCollaborationLedger",
         "createOrFindWrkqTask",
-        "createWrkqStoreAdapter",
         "formatCollaborationMessage"
       ]
     }

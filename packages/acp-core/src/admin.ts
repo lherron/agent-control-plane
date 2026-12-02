@@ -47,15 +47,6 @@ export type AdminMembership = {
   createdBy: Actor
 }
 
-export type InterfaceIdentity = {
-  gatewayId: string
-  externalId: string
-  displayName?: string | undefined
-  linkedAgentId?: string | undefined
-  createdAt: string
-  updatedAt: string
-}
-
 export type SystemEvent = {
   eventId: string
   projectId: string

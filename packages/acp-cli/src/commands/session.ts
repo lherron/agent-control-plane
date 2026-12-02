@@ -10,7 +10,6 @@ import {
 import {
   type CommandDependencies,
   type CommandOutput,
-  asText,
   createRawRequesterFromParsed,
   renderJsonOrTable,
 } from './shared.js'
@@ -48,16 +47,6 @@ type SessionInterruptResponse = {
   runtimeId: string
 }
 
-type SessionCaptureResponse = {
-  text: string
-}
-
-type AttachCommandResponse = {
-  transport: string
-  argv: string[]
-  bindingFence?: Record<string, unknown> | undefined
-}
-
 function renderSessionsTable(response: SessionListResponse): string {
   return renderTable(
     [
@@ -81,10 +70,6 @@ function renderRunsTable(response: SessionRunsResponse): string {
     ],
     response.runs
   )
-}
-
-function shellEscape(argument: string): string {
-  return /^[A-Za-z0-9_./:@%-]+$/.test(argument) ? argument : `'${argument.replace(/'/g, `'\\''`)}'`
 }
 
 export async function runSessionCommand(
@@ -166,31 +151,6 @@ export async function runSessionCommand(
       path: `/v1/sessions/${encodeURIComponent(sessionId)}/interrupt`,
     })
     return renderJsonOrTable(parsed, response, () => renderKeyValueTable(response))
-  }
-
-  if (subcommand === 'capture') {
-    const sessionId = await resolveConcreteSessionId(parsed, deps)
-    const response = await requester.requestJson<SessionCaptureResponse>({
-      method: 'GET',
-      path: `/v1/sessions/${encodeURIComponent(sessionId)}/capture`,
-    })
-    if (hasFlag(parsed, '--table') && !hasFlag(parsed, '--json')) {
-      return asText(response.text)
-    }
-    return renderJsonOrTable(parsed, response, () => response.text)
-  }
-
-  if (subcommand === 'attach-command') {
-    const sessionId = await resolveConcreteSessionId(parsed, deps)
-    const response = await requester.requestJson<AttachCommandResponse>({
-      method: 'GET',
-      path: `/v1/sessions/${encodeURIComponent(sessionId)}/attach-command`,
-    })
-
-    return renderJsonOrTable(parsed, response, () => {
-      const command = response.argv.map((part) => shellEscape(part)).join(' ')
-      return [command, '', renderKeyValueTable(response.bindingFence ?? {})].join('\n').trim()
-    })
   }
 
   throw new CliUsageError(`unknown session subcommand: ${subcommand}`)

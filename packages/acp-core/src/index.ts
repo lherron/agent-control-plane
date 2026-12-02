@@ -17,7 +17,6 @@ export type {
   AdminProject,
   AgentHeartbeat,
   AgentHeartbeatStatus,
-  InterfaceIdentity,
   MembershipRole,
   SystemEvent,
 } from './admin.js'

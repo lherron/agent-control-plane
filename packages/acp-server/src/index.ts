@@ -16,7 +16,6 @@ export type {
   AuthorizeFn,
   DeliveryTargetResolver,
   LaunchRoleScopedRun,
-  PresetRegistry,
   RuntimeResolver,
   SessionResolver,
 } from './deps.js'
@@ -41,12 +40,7 @@ export {
   type StoredRun,
   type UpdateRunInput,
 } from './domain/run-store.js'
-export {
-  handleLaunchSession,
-  launchRoleScopedTaskRun,
-  resolveLaunchIntent,
-  type LaunchRoleScopedTaskRunInput,
-} from './launch-role-scoped.js'
+export { resolveLaunchIntent } from './launch-role-scoped.js'
 export { exactRouteKey } from './routing/exact-routes.js'
 export { createWrkfClientLifecycle, type WrkfLifecycle } from './wrkf/client-lifecycle.js'
 export type {

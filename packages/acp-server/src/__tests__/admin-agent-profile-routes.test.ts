@@ -1,13 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { rmSync } from 'node:fs'
 
 import { createInMemoryAdminStore } from 'acp-admin-store'
 import type { Actor, AdminAgent, AdminAgentProfile } from 'acp-core'
 
 import { withWiredServer } from '../../test/fixtures/wired-server.js'
-import type { AcpServerDeps } from '../index.js'
 
 const ACTOR = {
   kind: 'agent',
@@ -46,10 +43,6 @@ type ProfileAgentsStore = Omit<
 > & {
   create(input: CreateAgentWithProfileInput): AdminAgent
   patch(input: PatchAgentWithProfileInput): AdminAgent | undefined
-}
-
-type AcpServerDepsWithAgentAssets = AcpServerDeps & {
-  agentAssetsDir?: string | undefined
 }
 
 let tempDirs: string[] = []
@@ -221,73 +214,6 @@ describe('admin agent profile routes', () => {
         })
       },
       { adminStore: seedAdminStore() }
-    )
-  })
-})
-
-describe('agent pfp asset route', () => {
-  test('GET /v1/assets/agents/:agentId/pfp.png serves PNG bytes from configured asset dir', async () => {
-    const agentAssetsDir = mkdtempSync(join(tmpdir(), 'acp-agent-assets-'))
-    tempDirs.push(agentAssetsDir)
-    const pfpDir = join(agentAssetsDir, 'smokey')
-    mkdirSync(pfpDir, { recursive: true })
-    const pngBytes = Buffer.from([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-    ])
-    writeFileSync(join(pfpDir, 'pfp.png'), pngBytes)
-
-    await withWiredServer(
-      async (fixture) => {
-        const response = await fixture.request({
-          method: 'GET',
-          path: '/v1/assets/agents/smokey/pfp.png',
-        })
-
-        expect(response.status).toBe(200)
-        expect(response.headers.get('content-type')).toBe('image/png')
-        expect(Buffer.from(await response.arrayBuffer())).toEqual(pngBytes)
-      },
-      { agentAssetsDir } satisfies Partial<AcpServerDepsWithAgentAssets>
-    )
-  })
-
-  test('GET /v1/assets/agents/:agentId/pfp.png returns 404 when the file is missing', async () => {
-    const agentAssetsDir = mkdtempSync(join(tmpdir(), 'acp-agent-assets-'))
-    tempDirs.push(agentAssetsDir)
-
-    await withWiredServer(
-      async (fixture) => {
-        const response = await fixture.request({
-          method: 'GET',
-          path: '/v1/assets/agents/no-avatar/pfp.png',
-        })
-
-        expect(response.status).toBe(404)
-        expect(await readJson(response)).toMatchObject({
-          error: { code: 'not_found', details: { agentId: 'no-avatar' } },
-        })
-      },
-      { agentAssetsDir } satisfies Partial<AcpServerDepsWithAgentAssets>
-    )
-  })
-
-  test('GET /v1/assets/agents/:agentId/pfp.png rejects path traversal agent ids', async () => {
-    const agentAssetsDir = mkdtempSync(join(tmpdir(), 'acp-agent-assets-'))
-    tempDirs.push(agentAssetsDir)
-
-    await withWiredServer(
-      async (fixture) => {
-        const response = await fixture.request({
-          method: 'GET',
-          path: `/v1/assets/agents/${encodeURIComponent('../smokey')}/pfp.png`,
-        })
-
-        expect(response.status).toBe(400)
-        expect(await readJson(response)).toMatchObject({
-          error: { code: 'malformed_request', details: { field: 'agentId' } },
-        })
-      },
-      { agentAssetsDir } satisfies Partial<AcpServerDepsWithAgentAssets>
     )
   })
 })

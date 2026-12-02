@@ -1,9 +1,5 @@
 import { dirname, join } from 'node:path'
-import {
-  DEFAULT_AGENT_ASSETS_DIR,
-  DEFAULT_INTERFACE_DB_PATH,
-  DEFAULT_STATE_DB_PATH,
-} from './deps.js'
+import { DEFAULT_INTERFACE_DB_PATH, DEFAULT_STATE_DB_PATH } from './deps.js'
 import { acpStateDir } from './state-dir.js'
 const DEFAULT_COORD_DB_PATH = '/Users/lherron/praesidium/var/db/acp-coordination.db'
 const DEFAULT_PORT = 18470
@@ -39,7 +35,6 @@ export interface AcpServerCliOptions {
   adminDbPath?: string | undefined
   jobsDbPath?: string | undefined
   conversationDbPath?: string | undefined
-  agentAssetsDir: string
   host: string
   port: number
   actor: string
@@ -104,9 +99,6 @@ export function parseCliArgs(args: readonly string[]): ParsedCliArgs {
         break
       case '--state-db-path':
         options.stateDbPath = requireValue(arg)
-        break
-      case '--agent-assets-dir':
-        options.agentAssetsDir = requireValue(arg)
         break
       case '--port': {
         const port = Number.parseInt(requireValue(arg), 10)
@@ -203,9 +195,6 @@ export function resolveCliOptions(
     'acp-conversation.db'
   )
 
-  const agentAssetsDir =
-    parsed.options.agentAssetsDir ?? env['ACP_AGENT_ASSETS_DIR'] ?? DEFAULT_AGENT_ASSETS_DIR
-
   return {
     help: parsed.help,
     options: {
@@ -216,7 +205,6 @@ export function resolveCliOptions(
       ...(adminDbPath !== undefined ? { adminDbPath } : {}),
       ...(jobsDbPath !== undefined ? { jobsDbPath } : {}),
       ...(conversationDbPath !== undefined ? { conversationDbPath } : {}),
-      agentAssetsDir,
       ...resolveListenerOptions(parsed, env),
       actor: parsed.options.actor ?? env['ACP_ACTOR'] ?? env['WRKQ_ACTOR'] ?? DEFAULT_ACTOR,
     },
@@ -287,7 +275,6 @@ export function formatStartupConfig(options: AcpServerCliOptions): Record<string
     ...(options.conversationDbPath !== undefined
       ? { conversationDb: options.conversationDbPath }
       : {}),
-    agentAssets: options.agentAssetsDir,
   }
 }
 
@@ -296,7 +283,7 @@ export function renderHelp(): string {
     'acp-server — Bun.serve wrapper around packages/acp-server',
     '',
     'Usage:',
-    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--coord-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--jobs-db-path <path>] [--conversation-db-path <path>] [--agent-assets-dir <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
+    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--coord-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--jobs-db-path <path>] [--conversation-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
     '',
     'Environment:',
     '  ACP_SERVER_PROFILE Defaults to full; mobile-gateway serves pairing, mobile auth and API relay',
@@ -311,7 +298,6 @@ export function renderHelp(): string {
     '  ACP_JOBS_DB_PATH Opens optional jobs store when set; blank uses sibling acp-jobs.db',
     '  ACP_SCHEDULER_ENABLED Set to 1 or true to enable the in-process jobs scheduler',
     '  ACP_CONVERSATION_DB_PATH Opens optional conversation store when set; blank uses sibling acp-conversation.db',
-    `  ACP_AGENT_ASSETS_DIR Defaults to ${DEFAULT_AGENT_ASSETS_DIR}`,
     `  ACP_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS Defaults to ${DEFAULT_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS}`,
     `  ACP_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS}`,
     `  ACP_INPUT_QUEUE_LEASE_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_LEASE_TIMEOUT_MS}`,

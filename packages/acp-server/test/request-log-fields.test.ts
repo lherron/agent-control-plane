@@ -102,19 +102,19 @@ async function withListener(run: (baseUrl: string) => Promise<void>): Promise<vo
 describe('request line listener/route/client', () => {
   test('an exact route logs its path as the route template', async () => {
     await withListener(async (host) => {
-      await fetch(`http://${host}/v1/conversation/threads`, {
+      await fetch(`http://${host}/v1/interface/bindings`, {
         headers: {
           'user-agent': 'acp-cli/0.1.0 (darwin)',
           'x-praesidium-caller': 'cody@agent-control-plane:T-12515',
         },
       })
     })
-    const [line] = requestLines('/v1/conversation/threads')
+    const [line] = requestLines('/v1/interface/bindings')
     expect(line?.event).toBe('http.request')
     expect(line?.data).toMatchObject({
       method: 'GET',
-      path: '/v1/conversation/threads',
-      route: '/v1/conversation/threads',
+      path: '/v1/interface/bindings',
+      route: '/v1/interface/bindings',
       listener: 'main',
       client: 'acp-cli/0.1.0',
       caller: 'cody@agent-control-plane:T-12515',

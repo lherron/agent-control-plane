@@ -21,9 +21,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `cli:acp agent show [--actor --agent --json --server]`
 - Surface: `cli:acp agent-pulpit []`
 - Surface: `cli:acp agent-pulpit send [--actor --agent --binding --gateway-type --idempotency-key --json --lane-ref --project --sender-scope-ref --server --text]`
-- Surface: `cli:acp heartbeat []`
-- Surface: `cli:acp heartbeat set [--actor --agent --json --lane --note --scope --server --source]`
-- Surface: `cli:acp heartbeat wake [--actor --agent --json --lane --reason --scope --server]`
 - Surface: `cli:acp membership []`
 - Surface: `cli:acp membership add [--actor --agent --json --project --role --server]`
 - Surface: `cli:acp membership list [--actor --json --project --server]`
@@ -42,8 +39,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `cli:acp runtime resolve [--actor --json --lane-ref --project --scope-ref --server --table]`
 - Surface: `cli:acp send [--actor --contribution-fallback --contribution-semantics --idempotency-key --intent --json --lane-ref --meta --no-dispatch --project --scope-ref --server --table --text --wait --wait-interval-ms --wait-timeout-ms]`
 - Surface: `cli:acp session []`
-- Surface: `cli:acp session attach-command [--actor --json --lane-ref --project --scope-ref --server --session --table]`
-- Surface: `cli:acp session capture [--actor --json --lane-ref --project --scope-ref --server --session --table]`
 - Surface: `cli:acp session interrupt [--actor --json --lane-ref --project --scope-ref --server --session --table]`
 - Surface: `cli:acp session list [--actor --json --lane-ref --project --scope-ref --server --session --table]`
 - Surface: `cli:acp session reset [--actor --json --lane-ref --project --scope-ref --server --session --table]`
@@ -59,7 +54,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:GET /v1/admin/agents @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/admin/agents/:agentId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/admin/agents/:agentId/detail @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/admin/agents/:agentId/heartbeat @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/admin/agents/:agentId/system-prompt @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/admin/deployment-coherence @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/admin/memberships @ packages/acp-server/src/routing/exact-routes.ts`
@@ -68,14 +62,11 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:GET /v1/admin/projects/:projectId/detail @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/admin/projects/:projectId/memberships @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/admin/system-events @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/assets/agents/:agentId/pfp.png @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/input-attempts/:inputAttemptId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/runs/:runId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/session-refs/events @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/sessions @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/sessions/:sessionId @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/sessions/:sessionId/attach-command @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/sessions/:sessionId/capture @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/sessions/:sessionId/events @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/sessions/:sessionId/runs @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/wrkq/projects/:project/timeline @ packages/acp-server/src/routing/param-routes.ts`
@@ -83,7 +74,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:PATCH /v1/admin/agents/:agentId/profile @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /admin/agents/:agentId/inspect @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/admin/agents @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/admin/agents/:agentId/heartbeat/wake @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/admin/contributions/reconcile @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/admin/managed-resources/apply @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/admin/managed-resources/reconcile @ packages/acp-server/src/routing/exact-routes.ts`
@@ -95,16 +85,13 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:POST /v1/agent-pulpit/messages @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/coordination/messages @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/inputs @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/messages @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/runs/:runId/cancel @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/runtime/resolve @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/sessions/:sessionId/interrupt @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/sessions/launch @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/sessions/reset @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/sessions/resolve @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/webhooks/events @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/webhooks/wrkq @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:PUT /v1/admin/agents/:agentId/heartbeat @ packages/acp-server/src/routing/param-routes.ts`
 
 ## How to get to it
 

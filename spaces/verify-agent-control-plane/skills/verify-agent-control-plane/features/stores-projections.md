@@ -17,8 +17,6 @@ Source anchors (repo-relative): packages/acp-state-store/src; packages/acp-ops-p
 - Surface: `package:coordination-substrate`
 - Surface: `package:hrc-viewer`
 - Surface: `package:wrkq-lib`
-- Surface: `route:GET /v1/ops/session-dashboard/events @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/ops/session-dashboard/snapshot @ packages/acp-server/src/routing/exact-routes.ts`
 
 ## How to get to it
 

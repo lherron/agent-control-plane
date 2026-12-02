@@ -10,7 +10,4 @@ export type {
   AcpClient,
   AcpErrorBody,
   FetchLike,
-  GetTaskResponse,
-  TaskContext,
-  TaskTransitionResponse,
 } from './http-client.js'

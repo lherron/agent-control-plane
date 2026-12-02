@@ -1,15 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 
-import { createInMemoryConversationStore } from 'acp-conversation'
+import { type ConversationStore, createInMemoryConversationStore } from 'acp-conversation'
 
 import type { AcpServerDeps } from '../src/index.js'
 
-import { type WiredServerFixture, withWiredServer } from './fixtures/wired-server.js'
-
-type ConversationTurn = {
-  role: string
-  actor?: { kind: string; id: string } | undefined
-}
+import { withWiredServer } from './fixtures/wired-server.js'
 
 const ACTOR_ROWS = [
   {
@@ -57,24 +52,12 @@ function createLaunchOverrides(): Partial<AcpServerDeps> {
   }
 }
 
-async function readAssistantTurn(fixture: WiredServerFixture): Promise<ConversationTurn> {
-  const threadsResponse = await fixture.request({
-    method: 'GET',
-    path: '/v1/conversation/threads',
-  })
-  expect(threadsResponse.status).toBe(200)
-  const { threads } = await fixture.json<{ threads: Array<{ threadId: string }> }>(threadsResponse)
+function readAssistantTurn(store: ConversationStore) {
+  const threads = store.listThreads()
   expect(threads).toHaveLength(1)
-
-  const turnsResponse = await fixture.request({
-    method: 'GET',
-    path: `/v1/conversation/threads/${threads[0]?.threadId}/turns`,
-  })
-  expect(turnsResponse.status).toBe(200)
-  const { turns } = await fixture.json<{ turns: ConversationTurn[] }>(turnsResponse)
-  const assistant = turns.filter((turn) => turn.role === 'assistant')
-  expect(assistant).toHaveLength(1)
-  return assistant[0] as ConversationTurn
+  const turns = store.listTurns(threads[0]!.threadId).filter((turn) => turn.role === 'assistant')
+  expect(turns).toHaveLength(1)
+  return turns[0]
 }
 
 describe('actor-stamp: conversation turns', () => {
@@ -114,7 +97,7 @@ describe('actor-stamp: conversation turns', () => {
             })
 
             expect(response.status, row.name).toBe(201)
-            expect((await readAssistantTurn(fixture)).actor, row.name).toEqual(row.expected)
+            expect(readAssistantTurn(conversationStore)?.actor, row.name).toEqual(row.expected)
           },
           {
             conversationStore,

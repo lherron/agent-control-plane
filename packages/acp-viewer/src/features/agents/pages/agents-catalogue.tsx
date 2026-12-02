@@ -3,7 +3,6 @@ import type { AgentSummary } from '@/types/api'
 import { useQuery } from '@tanstack/react-query'
 import { Cpu } from 'lucide-react'
 import { useMemo } from 'react'
-import { heartbeatStatus } from '../agent-utils'
 import { AgentEntry, AgentEntryStub } from '../components/agent-entry'
 import { fetchAgentDetail, fetchAgents } from '../data'
 import { hasPersonality } from '../personality'
@@ -13,7 +12,6 @@ interface AgentRow extends AgentSummary {
   membershipsCount: number | undefined
   defaultProjectCount: number | undefined
   assignedJobsCount: number | undefined
-  heartbeat: string
 }
 
 async function fetchAgentsWithRollups(): Promise<AgentRow[]> {
@@ -29,7 +27,6 @@ async function fetchAgentsWithRollups(): Promise<AgentRow[]> {
       membershipsCount: detail?.memberships.length,
       defaultProjectCount: detail?.memberships.filter((m) => m.isDefaultAgent).length,
       assignedJobsCount: detail?.jobs.length,
-      heartbeat: heartbeatStatus(detail?.heartbeat),
     }
   })
 }

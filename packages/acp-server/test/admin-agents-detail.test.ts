@@ -5,7 +5,7 @@ import { createInMemoryJobsStore } from 'acp-jobs-store'
 import { withWiredServer } from './fixtures/wired-server.js'
 
 describe('admin agent detail endpoint', () => {
-  test('GET /v1/admin/agents/:agentId/detail returns memberships jobs heartbeat and targets', async () => {
+  test('GET /v1/admin/agents/:agentId/detail returns memberships jobs and targets', async () => {
     const jobsStore = createInMemoryJobsStore()
 
     try {
@@ -48,16 +48,6 @@ describe('admin agent detail endpoint', () => {
               actor: { kind: 'agent', id: 'operator' },
             },
           })
-          await fixture.request({
-            method: 'PUT',
-            path: '/v1/admin/agents/larry/heartbeat',
-            body: {
-              source: 'test',
-              scopeRef: 'agent:larry:project:agent-spaces:task:T-01412',
-              laneRef: 'main',
-            },
-          })
-
           jobsStore.createJob({
             projectId: 'agent-spaces',
             agentId: 'larry',
@@ -80,7 +70,6 @@ describe('admin agent detail endpoint', () => {
               isDefaultAgent: boolean
             }>
             jobs: Array<{ summary: { kind: string; projectId: string } }>
-            heartbeat: { source: string; targetScopeRef: string }
             scopeTargets: Array<{ scopeRef: string; laneRef: string; source: string }>
             provenance: Array<{ source: string; available: boolean }>
           }>(response)
@@ -98,12 +87,6 @@ describe('admin agent detail endpoint', () => {
               summary: expect.objectContaining({ kind: 'input', projectId: 'agent-spaces' }),
             }),
           ])
-          expect(payload.heartbeat).toEqual(
-            expect.objectContaining({
-              source: 'test',
-              targetScopeRef: 'agent:larry:project:agent-spaces:task:T-01412',
-            })
-          )
           expect(payload.scopeTargets).toContainEqual(
             expect.objectContaining({
               scopeRef: 'agent:larry:project:agent-spaces',
@@ -119,7 +102,7 @@ describe('admin agent detail endpoint', () => {
             })
           )
           expect(payload.provenance).toContainEqual(
-            expect.objectContaining({ source: 'admin_store.agent_heartbeats', available: true })
+            expect.objectContaining({ source: 'admin_store.agents', available: true })
           )
         },
         { jobsStore }

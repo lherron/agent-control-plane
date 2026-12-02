@@ -1,6 +1,5 @@
 import type {
   AgentDetailResponse,
-  AgentHeartbeat,
   AgentMembership,
   DetailJobSummary,
   ScopeTarget,
@@ -8,4 +7,4 @@ import type {
 
 export type AgentDetailState = AgentDetailResponse
 export type AgentJobSummary = DetailJobSummary
-export type { AgentHeartbeat, AgentMembership, ScopeTarget }
+export type { AgentMembership, ScopeTarget }

@@ -13,7 +13,6 @@ export {
 export type { AgentsStore } from './agents-store.js'
 export type { ProjectsStore } from './projects-store.js'
 export type { MembershipsStore } from './memberships-store.js'
-export type { InterfaceIdentitiesStore } from './interface-identities-store.js'
 export type { SystemEventsStore } from './system-events-store.js'
 export {
   STALE_HEARTBEAT_THRESHOLD_MS,

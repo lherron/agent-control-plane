@@ -17,27 +17,22 @@ The default server URL is `http://127.0.0.1:18470`; override it with
 Use `acp --help` and subcommand help for full flag details. Current top-level
 families include:
 
-- `acp task show|timeline|transition|run|run-complete`
-- `acp task evidence add`
-- `acp task obligation waive|cancel`
+- `acp task run|run-complete`
 - `acp admin interface binding list|set|disable|lint`
 - `acp admin contributions reconcile`
 - `acp agent create|list|show|patch`
 - `acp project create|list|show|default-agent`
 - `acp membership add|list`
-- `acp interface identity register|list`
 - `acp system-event push|list`
 - `acp runtime resolve`
-- `acp session resolve|list|show|runs|reset|interrupt|capture|attach-command`
+- `acp session resolve|list|show|runs|reset|interrupt`
 - `acp run show|cancel`
 - `acp run attachment add|list|clear`
 - `acp send`, `acp tail`, `acp render`
 - `acp message send|broadcast`
 - `acp job validate|create|list|show|patch|run`
 - `acp job-run list|show|wait`
-- `acp heartbeat set|wake`
 - `acp delivery retry|list-failed`
-- `acp thread list|show|turns`
 - `acp server ...`
 
 The obsolete ACP-authoritative workflow commands were removed:
@@ -67,26 +62,7 @@ resolution.
 
 ## Workflow Task Commands
 
-The task lifecycle commands are wrappers over the running ACP server's
-wrkf-backed task routes.
-
-Show a task:
-
-```bash
-acp task show --task <taskId> --json
-```
-
-Apply a transition:
-
-```bash
-acp task transition \
-  --task <taskId> \
-  --transition <transitionId> \
-  --role <role> \
-  --idempotency-key <key> \
-  --as agent:<agentId> \
-  --json
-```
+Use `prae task` and `prae describe task.workflow` for task records and workflow operations. ACP retains its participant run commands.
 
 Start a participant run:
 
@@ -109,42 +85,6 @@ acp task run-complete \
   --outcome success \
   --summary "done" \
   --as agent:<agentId> \
-  --json
-```
-
-Attach evidence:
-
-```bash
-acp task evidence add \
-  --task <taskId> \
-  --kind <kind> \
-  --ref <ref> \
-  --role <role> \
-  --as agent:<agentId> \
-  --idempotency-key <key> \
-  --json
-```
-
-The CLI still accepts some compatibility flags from the old ACP-kernel era.
-The server's current wrkf-backed evidence route only forwards wrkf evidence
-fields (`task`, `kind`, `ref`, `actor`, optional `summary`, optional `facts`,
-optional `role`).
-
-Waive or cancel obligations:
-
-```bash
-acp task obligation waive \
-  --task <taskId> \
-  --obligation <obligationId> \
-  --reason "covered by policy" \
-  --idempotency-key <key> \
-  --json
-
-acp task obligation cancel \
-  --task <taskId> \
-  --obligation <obligationId> \
-  --reason "superseded" \
-  --idempotency-key <key> \
   --json
 ```
 
@@ -184,16 +124,8 @@ on supported inspection commands for compact tabular output.
 # Format: command path | long options declared on that command; - means none
 acp | --actor --json --server
 acp task | -
-acp task show | --actor --json --role --server --task
-acp task timeline | --actor --hrc-all-kinds --hrc-anchor --hrc-detail --hrc-event-window --hrc-kinds --hrc-socket --json --markdown --no-color --no-hrc --only --plain --rejections-only --server --since --skip --task --until --verbose --width
-acp task transition | --actor --as --context-hash --evidence --evidence-ref --expected-version --idempotency-key --json --role --run --server --task --transition --waiver-ref
 acp task run | --actor --agent --as --generation --harness --host-session-id --hrc-run-id --idempotency-key --json --lane-ref --launch-id --launch-runtime --resume --role --runtime-id --scope-ref --server --task
 acp task run-complete | --actor --as --evidence-ref --idempotency-key --json --outcome --run --server --summary
-acp task evidence | -
-acp task evidence add | --actor --as --from-run --idempotency-key --json --kind --participant-run-id --ref --role --run-id --server --summary --supervisor-run --supervisor-run-id --task
-acp task obligation | -
-acp task obligation waive | --actor --evidence-ref --idempotency-key --json --obligation --reason --server --task
-acp task obligation cancel | --actor --idempotency-key --json --obligation --reason --server --task
 acp action | -
 acp action triage | --actor --force --json --server
 acp admin | -
@@ -222,9 +154,6 @@ acp project default-agent | --actor --agent --json --project --server
 acp membership | -
 acp membership add | --actor --agent --json --project --role --server
 acp membership list | --actor --json --project --server
-acp interface | -
-acp interface identity | -
-acp interface identity register | --actor --display-name --external-id --gateway --json --linked-agent --server
 acp system-event | -
 acp system-event push | --actor --json --kind --occurred-at --payload --project --server
 acp system-event list | --actor --json --kind --occurred-after --occurred-before --project --server
@@ -237,8 +166,6 @@ acp session show | --actor --json --lane-ref --project --scope-ref --server --se
 acp session runs | --actor --json --lane-ref --project --scope-ref --server --session --table
 acp session reset | --actor --json --lane-ref --project --scope-ref --server --session --table
 acp session interrupt | --actor --json --lane-ref --project --scope-ref --server --session --table
-acp session capture | --actor --json --lane-ref --project --scope-ref --server --session --table
-acp session attach-command | --actor --json --lane-ref --project --scope-ref --server --session --table
 acp run | -
 acp run show | --actor --json --project --run --server --table
 acp run cancel | --actor --json --project --run --server --table
@@ -278,16 +205,9 @@ acp job-run | -
 acp job-run list | --actor --job --json --project --server --table
 acp job-run show | --actor --job-run --json --project --results --server --steps --table
 acp job-run wait | --actor --job-run --json --poll-interval --project --server --table --timeout
-acp heartbeat | -
-acp heartbeat set | --actor --agent --json --lane --note --scope --server --source
-acp heartbeat wake | --actor --agent --json --lane --reason --scope --server
 acp delivery | -
 acp delivery retry | --actor --delivery --json --project --requeued-by --server --table
 acp delivery list-failed | --actor --gateway --json --limit --project --server --since --table
-acp thread | -
-acp thread list | --actor --json --lane-ref --project --scope-ref --server --table
-acp thread show | --actor --json --server --table --thread
-acp thread turns | --actor --json --limit --server --since --table --thread
 acp server | -
 ```
 

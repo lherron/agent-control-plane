@@ -1,13 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
 import { runDeliveryCommand } from '../../src/commands/delivery.js'
-import { runHeartbeatCommand } from '../../src/commands/heartbeat.js'
 import { runJobRunCommand } from '../../src/commands/job-run.js'
 import { runJobCommand } from '../../src/commands/job.js'
 import { runMessageCommand } from '../../src/commands/message.js'
 import { runRenderCommand } from '../../src/commands/render.js'
 import { runTailCommand } from '../../src/commands/tail.js'
-import { runThreadCommand } from '../../src/commands/thread.js'
 import { createFetchQueue } from '../cli-test-helpers.js'
 
 describe('coordination and observability CLI commands', () => {
@@ -85,7 +83,7 @@ describe('coordination and observability CLI commands', () => {
     })
   })
 
-  test('job, job-run, delivery, and thread commands hit the expected routes', async () => {
+  test('job, job-run, and delivery commands hit the expected routes', async () => {
     const queue = createFetchQueue([
       {
         body: { job: { jobId: 'job_daily', projectId: 'agent-spaces' } },
@@ -123,18 +121,6 @@ describe('coordination and observability CLI commands', () => {
         body: { delivery: { deliveryRequestId: 'dr_123' } },
         assert(request) {
           expect(new URL(request.url).pathname).toBe('/v1/gateway/deliveries/dr_123/requeue')
-        },
-      },
-      {
-        body: { threads: [{ threadId: 'thread_123', gatewayId: 'discord' }] },
-        assert(request) {
-          expect(new URL(request.url).pathname).toBe('/v1/conversation/threads')
-        },
-      },
-      {
-        body: { turns: [{ turnId: 'turn_123', role: 'assistant', renderState: 'delivered' }] },
-        assert(request) {
-          expect(new URL(request.url).pathname).toBe('/v1/conversation/threads/thread_123/turns')
         },
       },
     ])
@@ -180,17 +166,9 @@ describe('coordination and observability CLI commands', () => {
       { fetchImpl: queue.fetchImpl }
     )
     expect(retryOutput).toMatchObject({ body: { delivery: { deliveryRequestId: 'dr_123' } } })
-
-    const threadListOutput = await runThreadCommand(['list'], { fetchImpl: queue.fetchImpl })
-    expect(threadListOutput).toMatchObject({ body: { threads: [{ threadId: 'thread_123' }] } })
-
-    const turnsOutput = await runThreadCommand(['turns', '--thread', 'thread_123'], {
-      fetchImpl: queue.fetchImpl,
-    })
-    expect(turnsOutput).toMatchObject({ body: { turns: [{ turnId: 'turn_123' }] } })
   })
 
-  test('tail, render, and heartbeat commands produce usable outputs', async () => {
+  test('tail and render commands produce usable outputs', async () => {
     const queue = createFetchQueue([
       {
         text: `${JSON.stringify({ hrcSeq: 41, eventKind: 'turn.message', hostSessionId: 'hsid-1' })}\n`,
@@ -202,34 +180,6 @@ describe('coordination and observability CLI commands', () => {
         text: `${JSON.stringify({ hrcSeq: 1, eventKind: 'turn.message', text: 'rendered content' })}\n`,
         assert(request) {
           expect(new URL(request.url).pathname).toBe('/v1/sessions/hsid-1/events')
-        },
-      },
-      {
-        body: {
-          heartbeat: {
-            agentId: 'larry',
-            status: 'alive',
-            source: 'cli-test',
-          },
-        },
-        assert(request) {
-          expect(new URL(request.url).pathname).toBe('/v1/admin/agents/larry/heartbeat')
-          expect(request.method).toBe('PUT')
-          expect(request.body).toEqual({ source: 'cli-test' })
-        },
-      },
-      {
-        status: 202,
-        body: {
-          accepted: true,
-          agentId: 'larry',
-          projectId: 'agent-spaces',
-          wakeId: 'wake_123',
-        },
-        assert(request) {
-          expect(new URL(request.url).pathname).toBe('/v1/admin/agents/larry/heartbeat/wake')
-          expect(request.method).toBe('POST')
-          expect(request.body).toEqual({})
         },
       },
     ])
@@ -247,22 +197,6 @@ describe('coordination and observability CLI commands', () => {
         source: 'replay',
         frame: { kind: 'replay', text: 'rendered content', eventCount: 1, lastSeq: 1 },
       },
-    })
-
-    const heartbeatSetOutput = await runHeartbeatCommand(
-      ['set', '--agent', 'larry', '--source', 'cli-test', '--json'],
-      { fetchImpl: queue.fetchImpl }
-    )
-    expect(heartbeatSetOutput).toMatchObject({
-      body: { heartbeat: { agentId: 'larry', source: 'cli-test' } },
-    })
-
-    const heartbeatWakeOutput = await runHeartbeatCommand(
-      ['wake', '--agent', 'larry', '--reason', 'operator', '--json'],
-      { fetchImpl: queue.fetchImpl }
-    )
-    expect(heartbeatWakeOutput).toMatchObject({
-      body: { accepted: true, agentId: 'larry', wakeId: 'wake_123' },
     })
   })
 })

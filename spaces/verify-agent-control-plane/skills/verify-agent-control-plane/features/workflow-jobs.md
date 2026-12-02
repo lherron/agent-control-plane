@@ -20,16 +20,8 @@ Source anchors (repo-relative): packages/acp-core/src/index.ts; packages/acp-ser
 - Surface: `cli:acp job-run show [--actor --job-run --json --project --results --server --steps --table]`
 - Surface: `cli:acp job-run wait [--actor --job-run --json --poll-interval --project --server --table --timeout]`
 - Surface: `cli:acp task []`
-- Surface: `cli:acp task evidence []`
-- Surface: `cli:acp task evidence add [--actor --as --from-run --idempotency-key --json --kind --participant-run-id --ref --role --run-id --server --summary --supervisor-run --supervisor-run-id --task]`
-- Surface: `cli:acp task obligation []`
-- Surface: `cli:acp task obligation cancel [--actor --idempotency-key --json --obligation --reason --server --task]`
-- Surface: `cli:acp task obligation waive [--actor --evidence-ref --idempotency-key --json --obligation --reason --server --task]`
 - Surface: `cli:acp task run [--actor --agent --as --generation --harness --host-session-id --hrc-run-id --idempotency-key --json --lane-ref --launch-id --launch-runtime --resume --role --runtime-id --scope-ref --server --task]`
 - Surface: `cli:acp task run-complete [--actor --as --evidence-ref --idempotency-key --json --outcome --run --server --summary]`
-- Surface: `cli:acp task show [--actor --json --role --server --task]`
-- Surface: `cli:acp task timeline [--actor --hrc-all-kinds --hrc-anchor --hrc-detail --hrc-event-window --hrc-kinds --hrc-socket --json --markdown --no-color --no-hrc --only --plain --rejections-only --server --since --skip --task --until --verbose --width]`
-- Surface: `cli:acp task transition [--actor --as --context-hash --evidence --evidence-ref --expected-version --idempotency-key --json --role --run --server --task --transition --waiver-ref]`
 - Surface: `package:acp-core`
 - Surface: `package:acp-e2e`
 - Surface: `route:GET /v1/admin/jobs @ packages/acp-server/src/routing/exact-routes.ts`
@@ -37,7 +29,6 @@ Source anchors (repo-relative): packages/acp-core/src/index.ts; packages/acp-ser
 - Surface: `route:GET /v1/admin/jobs/:jobId/detail @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/job-runs/:jobRunId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/jobs/:jobId/runs @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/tasks/:taskId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/wrkf/ping @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/wrkq/tasks @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/wrkq/tasks/:taskId @ packages/acp-server/src/routing/param-routes.ts`
@@ -45,17 +36,10 @@ Source anchors (repo-relative): packages/acp-core/src/index.ts; packages/acp-ser
 - Surface: `route:POST /v1/admin/jobs @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/admin/jobs/:jobId/run @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/admin/jobs/validate @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/tasks/:taskId/evidence @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/tasks/:taskId/obligations/:obligationId/cancel @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/tasks/:taskId/obligations/:obligationId/satisfy @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/tasks/:taskId/obligations/:obligationId/waive @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/tasks/:taskId/transitions @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/workflow-interact-runs @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/workflow-participant-runs @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/workflow-participant-runs/:runId/complete @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/workflow-participant-runs/:runId/fail @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/wrkf/actions/launch @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/wrkf/effects/deliver @ packages/acp-server/src/routing/exact-routes.ts`
 
 ## How to get to it
 

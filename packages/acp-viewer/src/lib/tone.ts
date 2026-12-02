@@ -4,13 +4,6 @@
 
 type Tone = 'success' | 'destructive' | 'warn' | 'muted'
 
-export function heartbeatTone(status: string): Tone {
-  if (status === 'alive') return 'success'
-  if (status === 'stale') return 'warn'
-  if (status === 'dead' || status === 'down') return 'destructive'
-  return 'muted'
-}
-
 export function runStatusTone(status: string): Tone {
   if (status === 'succeeded') return 'success'
   if (status === 'failed') return 'destructive'

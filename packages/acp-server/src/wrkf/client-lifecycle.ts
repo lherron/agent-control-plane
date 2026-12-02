@@ -1,5 +1,4 @@
 import { type CreateClientOptions, type WorkClient, createClient } from '@wrkq/client'
-import { type WrkqStoreAdapter, createWrkqStoreAdapter } from 'wrkq-lib'
 
 import { WrkqCommitWaker } from '../wrkq-commit-waker.js'
 import type { CommitWaker } from '../wrkq-commit-waker.js'
@@ -35,15 +34,9 @@ export interface WrkfLifecycleOptions {
 
 export interface WrkfLifecycle {
   wrkf: AcpWrkfWorkflowPort | undefined
-  /**
-   * The four acp-core store ports (task/evidence/role/transition), derived from
-   * the SAME shared `WorkClient` as `wrkf` above (T-04784, daedalus single-client
-   * constraint). `undefined` when wrkf is disabled.
-   */
-  store: WrkqStoreAdapter | undefined
   /** One process-wide wake loop on a dedicated transport. */
   commitWaker: CommitWaker | undefined
-  /** Shared @wrkq/client instance backing wrkf + wrkq store ports. */
+  /** Shared @wrkq/client instance backing wrkf and wrkq. */
   client: WorkClient | undefined
   /** The `agent:<id>` principal `client` was launched as; undefined when disabled. */
   principalRef: string | undefined
@@ -67,7 +60,6 @@ export async function createWrkfClientLifecycle(
   if (opts.wrkfDisabled) {
     return {
       wrkf: undefined,
-      store: undefined,
       client: undefined,
       commitWaker: undefined,
       principalRef: undefined,
@@ -124,9 +116,6 @@ export async function createWrkfClientLifecycle(
   let closed = false
   return {
     wrkf: createWrkfPortAdapter(client),
-    // Both the wrkf workflow port and the wrkq store adapter are derived from
-    // this one client — the Phase-1 lifecycle owns the single shared WorkClient.
-    store: createWrkqStoreAdapter(client),
     client,
     commitWaker,
     principalRef: primaryPrincipalRef,

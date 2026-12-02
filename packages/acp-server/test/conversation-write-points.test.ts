@@ -1,27 +1,8 @@
-import { createInMemoryConversationStore } from 'acp-conversation'
+import { type ConversationStore, createInMemoryConversationStore } from 'acp-conversation'
 
 import type { AcpServerDeps } from '../src/index.js'
 
-import { type WiredServerFixture, withWiredServer } from './fixtures/wired-server.js'
-
-type ConversationThread = {
-  threadId: string
-  gatewayId: string
-  conversationRef: string
-  threadRef?: string | undefined
-  sessionRef?: { scopeRef: string; laneRef: string } | undefined
-  audience: string
-}
-
-type ConversationTurn = {
-  threadId: string
-  role: string
-  body: string
-  renderState: string
-  links?: Record<string, string | undefined> | undefined
-  actor?: { kind: string; id: string } | undefined
-  sentAt: string
-}
+import { withWiredServer } from './fixtures/wired-server.js'
 
 function createLaunchOverrides(): Partial<AcpServerDeps> {
   return {
@@ -45,25 +26,11 @@ function createLaunchOverrides(): Partial<AcpServerDeps> {
   }
 }
 
-async function readOnlyThread(
-  fixture: WiredServerFixture
-): Promise<{ thread: ConversationThread; turns: ConversationTurn[] }> {
-  const threadsResponse = await fixture.request({
-    method: 'GET',
-    path: '/v1/conversation/threads',
-  })
-  expect(threadsResponse.status).toBe(200)
-  const { threads } = await fixture.json<{ threads: ConversationThread[] }>(threadsResponse)
+function readOnlyThread(store: ConversationStore) {
+  const threads = store.listThreads()
   expect(threads).toHaveLength(1)
-  const thread = threads[0] as ConversationThread
-
-  const turnsResponse = await fixture.request({
-    method: 'GET',
-    path: `/v1/conversation/threads/${thread.threadId}/turns`,
-  })
-  expect(turnsResponse.status).toBe(200)
-  const { turns } = await fixture.json<{ turns: ConversationTurn[] }>(turnsResponse)
-  return { thread, turns }
+  const thread = threads[0]!
+  return { thread, turns: store.listTurns(thread.threadId) }
 }
 
 describe('conversation write-points', () => {
@@ -103,7 +70,7 @@ describe('conversation write-points', () => {
           const payload = await fixture.json<{ inputAttemptId: string }>(response)
 
           expect(response.status).toBe(201)
-          const { thread, turns } = await readOnlyThread(fixture)
+          const { thread, turns } = readOnlyThread(conversationStore)
           expect(thread).toMatchObject({
             gatewayId: 'discord_prod',
             conversationRef: 'channel:123',
@@ -167,7 +134,7 @@ describe('conversation write-points', () => {
           const payload = await fixture.json<{ runId: string }>(response)
 
           expect(response.status).toBe(201)
-          const { thread, turns } = await readOnlyThread(fixture)
+          const { thread, turns } = readOnlyThread(conversationStore)
           const assistant = turns.filter((turn) => turn.role === 'assistant')
           expect(assistant).toEqual([
             expect.objectContaining({

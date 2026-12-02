@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createInMemoryWrkqStoreAdapter } from '../../acp-core/test/fixtures/wrkq-store-adapter.js'
 import { createAcpServer } from '../../acp-server/src/index.js'
 import { openCoordinationStore } from '../../coordination-substrate/src/index.js'
 
@@ -109,7 +108,6 @@ function createWiredServer(): WiredServer {
   const coordDir = mkdtempSync(join(tmpdir(), 'acp-cli-'))
   const coordDbPath = join(coordDir, 'coordination.db')
   const coordStore = openCoordinationStore(coordDbPath)
-  const wrkqStore = createInMemoryWrkqStoreAdapter()
 
   // The interface store is DECLARED, not inherited. `createAcpServer` with no
   // `interfaceStore` used to fall back to the operator's production
@@ -119,7 +117,7 @@ function createWiredServer(): WiredServer {
   // naming a temp DB here is the contract rather than tidiness.
   const previousInterfaceDbPath = process.env['ACP_INTERFACE_DB_PATH']
   process.env['ACP_INTERFACE_DB_PATH'] = join(coordDir, 'interface.db')
-  const server = createAcpServer({ wrkqStore, coordStore })
+  const server = createAcpServer({ coordStore })
 
   cleanup = () => {
     if (previousInterfaceDbPath === undefined) {
@@ -317,18 +315,6 @@ describe('acp-cli integration', () => {
       ['agent', 'list'],
       ['agent', 'show', '--agent', 'cody'],
       ['membership', 'list', '--project', 'agent-spaces'],
-      ['heartbeat', 'set', '--agent', 'cody', '--source', 'test'],
-      [
-        'interface',
-        'identity',
-        'register',
-        '--gateway',
-        'acp-discord-smoke',
-        '--external-id',
-        'user:1',
-        '--linked-agent',
-        'cody',
-      ],
       [
         'system-event',
         'push',
@@ -353,12 +339,5 @@ describe('acp-cli integration', () => {
       expect(result.exitCode).toBe(0)
       expect(requests.at(-1)?.headers.get('x-acp-actor-agent-id')).toBe('verify-scratch')
     }
-
-    // wake with no target is a server-side 400, which proves --actor parsed.
-    const wake = await runCli(['heartbeat', 'wake', '--agent', 'cody', ...actorArgs], {
-      fetchImpl,
-    })
-    expect(wake.stderr).not.toContain('unknown flag')
-    expect(requests.at(-1)?.headers.get('x-acp-actor-agent-id')).toBe('verify-scratch')
   })
 })

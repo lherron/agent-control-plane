@@ -1,86 +1,15 @@
-import { type AttachmentRef, computeTaskContext } from 'acp-core'
+import type { AttachmentRef } from 'acp-core'
 import { type SessionRef, parseScopeRef } from 'agent-scope'
 import type { HrcHarnessIntent, HrcRuntimeIntent, HrcTaskContext } from 'hrc-core'
 import { fetchPlacementResolution } from './placement-resolution.js'
 
 import type { ResolvedAcpServerDeps } from './deps.js'
-import { parseSessionRefField, requireTask } from './handlers/shared.js'
-import { badRequest, json, notFound, unprocessable } from './http.js'
+import { notFound } from './http.js'
 import {
   readOptionalPlainRecord as readOptionalRecord,
   readOptionalNonEmptyString as readOptionalString,
 } from './internal/read-helpers.js'
-import {
-  isRecord,
-  parseJsonBody,
-  requireRecord,
-  requireTrimmedStringField,
-} from './parsers/body.js'
-
-import type { RouteHandler } from './routing/route-context.js'
-import type { AcpWrkfWorkflowPort } from './wrkf/port.js'
-
-type WorkflowInstanceFacts = {
-  preset: string
-  presetVersion: number
-  phase: string | null
-}
-
-/**
- * Read the workflow preset/version/phase from the wrkf instance for a task.
- *
- * `wrkf.task.inspect` returns the flat instance record (the lifecycle adapter
- * unwraps `wrkq.workflow.inspect`'s `{ instance }` envelope): `templateId` →
- * preset, `templateVersion` (a STRING in the real binary) → presetVersion,
- * `phase`. Returns undefined when no workflow instance is attached (inspect
- * throws "workflow instance not found") or the record lacks a usable preset —
- * the caller treats that as "task not pinned to a workflow preset".
- */
-async function readWorkflowInstanceFacts(
-  wrkf: AcpWrkfWorkflowPort,
-  taskId: string
-): Promise<WorkflowInstanceFacts | undefined> {
-  let inspected: unknown
-  try {
-    inspected = await wrkf.task.inspect({ task: taskId })
-  } catch {
-    return undefined
-  }
-
-  if (!isRecord(inspected)) {
-    return undefined
-  }
-
-  const preset = readOptionalString(inspected, 'templateId')
-  if (preset === undefined) {
-    return undefined
-  }
-
-  const presetVersion = coerceVersion(inspected['templateVersion'])
-  if (presetVersion === undefined) {
-    return undefined
-  }
-
-  const phaseValue = inspected['phase']
-  const phase = typeof phaseValue === 'string' && phaseValue.length > 0 ? phaseValue : null
-
-  return { preset, presetVersion, phase }
-}
-
-function coerceVersion(raw: unknown): number | undefined {
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    return raw
-  }
-
-  if (typeof raw === 'string' && raw.trim() !== '') {
-    const parsed = Number(raw)
-    if (Number.isFinite(parsed)) {
-      return parsed
-    }
-  }
-
-  return undefined
-}
+import { isRecord } from './parsers/body.js'
 
 // Narrow dependency surface for launch placement/intent resolution.
 // Call sites without full ResolvedAcpServerDeps (queue + wake dispatchers)
@@ -89,127 +18,6 @@ export type LaunchIntentDeps = Pick<
   ResolvedAcpServerDeps,
   'runtimeResolver' | 'agentRootResolver' | 'adminStore' | 'placementFetch'
 >
-
-export type LaunchRoleScopedTaskRunInput = {
-  sessionRef: SessionRef
-  taskId: string
-  role: string
-}
-
-export async function launchRoleScopedTaskRun(
-  deps: ResolvedAcpServerDeps,
-  input: LaunchRoleScopedTaskRunInput
-): Promise<{ runId: string; sessionId: string; intent: HrcRuntimeIntent }> {
-  if (deps.launchRoleScopedRun === undefined) {
-    throw new Error('acp-server launchRoleScopedRun: no launcher wired')
-  }
-
-  if (deps.wrkqStore === undefined) {
-    throw new Error('acp-server launchRoleScopedRun: no wrkq store wired (wrkf disabled)')
-  }
-
-  if (deps.wrkf === undefined) {
-    throw new Error('acp-server launchRoleScopedRun: no wrkf workflow port wired (wrkf disabled)')
-  }
-
-  const task = requireTask(await deps.wrkqStore.taskStore.getTask(input.taskId), input.taskId)
-
-  // Forward role model (epic T-04763 P2e): the workflow preset/version/phase live
-  // on the wrkf INSTANCE, not the task record. The @wrkq/client store adapter's
-  // getTask no longer returns task.workflowPreset/presetVersion/phase, so source
-  // them from the instance via wrkf.task.inspect (→ wrkq.workflow.inspect,
-  // unwrapped to the flat instance record). No instance attached → the task is
-  // not pinned to a workflow preset (the guard stays meaningful).
-  const instance = await readWorkflowInstanceFacts(deps.wrkf, input.taskId)
-  if (instance === undefined) {
-    unprocessable(
-      'workflow_preset_required',
-      `task ${input.taskId} is not pinned to a workflow preset`,
-      { taskId: input.taskId }
-    )
-  }
-
-  const roleMap =
-    (await deps.wrkqStore.roleAssignmentStore.getRoleMap(input.taskId)) ?? task.roleMap
-  const assignedAgentId = roleMap[input.role]?.trim()
-  if (!assignedAgentId) {
-    unprocessable(
-      'role_assignment_missing',
-      `task ${input.taskId} has no assignee for role ${input.role}`,
-      { taskId: input.taskId, role: input.role }
-    )
-  }
-
-  const parsedScope = parseScopeRef(input.sessionRef.scopeRef)
-  if (parsedScope.projectId !== undefined && parsedScope.projectId !== task.projectId) {
-    badRequest('sessionRef projectId must match task.projectId', {
-      field: 'sessionRef.scopeRef',
-      expectedProjectId: task.projectId,
-      actualProjectId: parsedScope.projectId,
-    })
-  }
-
-  if (parsedScope.taskId !== undefined && parsedScope.taskId !== input.taskId) {
-    badRequest('sessionRef taskId must match taskId', {
-      field: 'sessionRef.scopeRef',
-      expectedTaskId: input.taskId,
-      actualTaskId: parsedScope.taskId,
-    })
-  }
-
-  if (parsedScope.roleName !== undefined && parsedScope.roleName !== input.role) {
-    badRequest('sessionRef role must match role', {
-      field: 'sessionRef.scopeRef',
-      expectedRole: input.role,
-      actualRole: parsedScope.roleName,
-    })
-  }
-
-  if (parsedScope.agentId !== assignedAgentId) {
-    unprocessable(
-      'role_assignment_mismatch',
-      `sessionRef agent ${parsedScope.agentId} does not match assignee ${assignedAgentId} for role ${input.role}`,
-      {
-        field: 'sessionRef.scopeRef',
-        role: input.role,
-        expectedAgentId: assignedAgentId,
-        actualAgentId: parsedScope.agentId,
-      }
-    )
-  }
-
-  const preset = deps.presetRegistry.getPreset(instance.preset, instance.presetVersion)
-  const computedContext = computeTaskContext({
-    preset,
-    task: {
-      ...task,
-      roleMap,
-      workflowPreset: instance.preset,
-      presetVersion: instance.presetVersion,
-      phase: instance.phase,
-    },
-    role: input.role,
-  })
-  const taskContext: HrcTaskContext = {
-    taskId: input.taskId,
-    phase: computedContext.phase,
-    role: input.role,
-    requiredEvidenceKinds: [...computedContext.requiredEvidenceKinds],
-    hintsText: computedContext.hintsText,
-  }
-
-  const intent = await resolveLaunchIntent(deps, input.sessionRef, { taskContext })
-
-  const launched = await deps.launchRoleScopedRun({
-    sessionRef: input.sessionRef,
-    intent,
-  })
-
-  return {
-    ...launched,
-    intent,
-  }
-}
 
 export async function resolveLaunchIntent(
   deps: LaunchIntentDeps,
@@ -239,21 +47,6 @@ export async function resolveLaunchIntent(
     ...(options.taskContext !== undefined ? { taskContext: options.taskContext } : {}),
     ...(options.env !== undefined ? { launch: { env: options.env } } : {}),
   } as HrcRuntimeIntent
-}
-
-export const handleLaunchSession: RouteHandler = async ({ request, deps }) => {
-  const body = requireRecord(await parseJsonBody(request))
-  const sessionRef = parseSessionRefField(body, 'sessionRef')
-  const result = await launchRoleScopedTaskRun(deps, {
-    sessionRef,
-    taskId: requireTrimmedStringField(body, 'taskId'),
-    role: requireTrimmedStringField(body, 'role'),
-  })
-
-  return json({
-    runId: result.runId,
-    sessionId: result.sessionId,
-  })
 }
 
 async function resolveLaunchPlacement(

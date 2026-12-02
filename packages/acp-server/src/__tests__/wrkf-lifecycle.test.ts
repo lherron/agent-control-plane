@@ -90,19 +90,13 @@ describe('createWrkfClientLifecycle — fail-closed startup', () => {
     await lifecycle.close()
   })
 
-  test('derives both workflow and store adapters from the one initialized client', async () => {
+  test('derives the workflow port from the one initialized client', async () => {
     const calls: string[] = []
     const fakeClient = {
       wrkf: {
         workflow: {
           list: () => {
             calls.push('workflow adapter')
-            return Promise.resolve([])
-          },
-        },
-        role: {
-          list: () => {
-            calls.push('store adapter')
             return Promise.resolve([])
           },
         },
@@ -125,8 +119,7 @@ describe('createWrkfClientLifecycle — fail-closed startup', () => {
     expect(seen[0]?.dbLocator).toBe('rpc://mini:7171')
     expect(lifecycle.client).toBe(fakeClient)
     await lifecycle.wrkf?.workflow.list({})
-    await lifecycle.store?.roleAssignmentStore.getRoleMap('T-06784')
-    expect(calls).toEqual(['workflow adapter', 'store adapter'])
+    expect(calls).toEqual(['workflow adapter'])
 
     await lifecycle.close()
   })

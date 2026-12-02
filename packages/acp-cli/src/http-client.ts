@@ -3,71 +3,15 @@ import type {
   AdminAgentProfile,
   AdminMembership,
   AdminProject,
-  AgentHeartbeat,
   DeliveryRequest,
-  EffectIntent,
-  EvidenceInput,
   InterfaceBinding,
-  InterfaceIdentity,
   SystemEvent,
-  WorkflowEvent,
-  WorkflowTask,
 } from 'acp-core'
 import { acpCliFetch } from './user-agent.js'
 
 export const DEFAULT_ACP_SERVER_URL = 'http://127.0.0.1:18470'
 
 export type FetchLike = (input: Request | string | URL, init?: RequestInit) => Promise<Response>
-
-export type TaskContext = {
-  phase: string
-  requiredEvidenceKinds: string[]
-  hintsText: string
-}
-
-export type WrkfRun = {
-  id: string
-  role: string
-  actor: string
-  status: string
-  externalRunRef?: string | undefined
-  deliveryRef?: string | undefined
-  startedAt: string
-  completedAt?: string | undefined
-  terminalResult?: string | undefined
-}
-
-export type GetTaskResponse = {
-  source: string
-  task: WorkflowTask
-  instance: { revision: number; [key: string]: unknown }
-  next: unknown
-  timeline: WorkflowEvent[]
-  evidence: unknown[]
-  obligations: unknown[]
-  effects: EffectIntent[]
-  runs: WrkfRun[]
-}
-
-export type AddEvidenceResponse = {
-  evidence: Array<{ evidenceId: string; taskId: string; kind: string; ref: string }>
-}
-
-export type ObligationLifecycleResponse = {
-  task: WorkflowTask
-  obligation: {
-    obligationId: string
-    taskId: string
-    status: string
-    [key: string]: unknown
-  }
-}
-
-export type TaskTransitionResponse = {
-  task: WorkflowTask
-  event: WorkflowEvent
-  effects: EffectIntent[]
-}
 
 export type ListInterfaceBindingsResponse = {
   bindings: readonly InterfaceBinding[]
@@ -106,27 +50,12 @@ export type ListMembershipsResponse = {
   memberships: readonly AdminMembership[]
 }
 
-export type RegisterInterfaceIdentityResponse = {
-  interfaceIdentity: InterfaceIdentity
-}
-
 export type AppendSystemEventResponse = {
   event: SystemEvent
 }
 
 export type ListSystemEventsResponse = {
   events: readonly SystemEvent[]
-}
-
-export type PutHeartbeatResponse = {
-  heartbeat: AgentHeartbeat
-}
-
-export type PostHeartbeatWakeResponse = {
-  accepted: boolean
-  agentId: string
-  projectId: string
-  wakeId?: string | undefined
 }
 
 export type AgentProfilePatchPayload = {
@@ -153,48 +82,6 @@ export type AcpErrorBody = {
 }
 
 export interface AcpClient {
-  getTask(input: {
-    taskId: string
-    role?: string | undefined
-  }): Promise<GetTaskResponse>
-  addEvidence(input: {
-    actorAgentId: string
-    taskId: string
-    role?: string | undefined
-    runId?: string | undefined
-    supervisorRunId?: string | undefined
-    participantRunId?: string | undefined
-    evidence: Array<{ kind: string; ref: string; summary?: string | undefined }>
-    idempotencyKey: string
-  }): Promise<AddEvidenceResponse>
-  transitionTask(input: {
-    actorAgentId: string
-    taskId: string
-    transitionId: string
-    role: string
-    expectedTaskVersion: number
-    contextHash?: string | undefined
-    inlineEvidence?: EvidenceInput[] | undefined
-    evidenceRefs?: string[] | undefined
-    waiverRefs?: string[] | undefined
-    idempotencyKey: string
-    runId?: string | undefined
-  }): Promise<TaskTransitionResponse>
-  waiveObligation(input: {
-    actorAgentId: string
-    taskId: string
-    obligationId: string
-    reason: string
-    evidenceRefs?: string[] | undefined
-    idempotencyKey: string
-  }): Promise<ObligationLifecycleResponse>
-  cancelObligation(input: {
-    actorAgentId: string
-    taskId: string
-    obligationId: string
-    reason?: string | undefined
-    idempotencyKey: string
-  }): Promise<ObligationLifecycleResponse>
   listInterfaceBindings(input: {
     gatewayId?: string | undefined
     gatewayType?: string | undefined
@@ -263,12 +150,6 @@ export interface AcpClient {
     role: 'coordinator' | 'implementer' | 'tester' | 'observer'
   }): Promise<CreateMembershipResponse>
   listMemberships(input: { projectId: string }): Promise<ListMembershipsResponse>
-  registerInterfaceIdentity(input: {
-    gatewayId: string
-    externalId: string
-    displayName?: string | undefined
-    linkedAgentId?: string | undefined
-  }): Promise<RegisterInterfaceIdentityResponse>
   appendSystemEvent(input: {
     projectId: string
     kind: string
@@ -281,18 +162,6 @@ export interface AcpClient {
     occurredAfter?: string | undefined
     occurredBefore?: string | undefined
   }): Promise<ListSystemEventsResponse>
-  putHeartbeat(input: {
-    agentId: string
-    source?: string | undefined
-    note?: string | undefined
-    scopeRef?: string | undefined
-    laneRef?: string | undefined
-  }): Promise<PutHeartbeatResponse>
-  postHeartbeatWake(input: {
-    agentId: string
-    scopeRef?: string | undefined
-    laneRef?: string | undefined
-  }): Promise<PostHeartbeatWakeResponse>
   patchAgentProfile(input: {
     actorAgentId: string
     agentId: string
@@ -452,89 +321,6 @@ export function createHttpClient(
   }
 
   return {
-    getTask(input) {
-      const query = input.role !== undefined ? `?role=${encodeURIComponent(input.role)}` : ''
-      return request<GetTaskResponse>({
-        method: 'GET',
-        path: `/v1/tasks/${encodeURIComponent(input.taskId)}${query}`,
-      })
-    },
-
-    addEvidence(input) {
-      const evidence = input.evidence[0]
-      return request<AddEvidenceResponse>({
-        method: 'POST',
-        path: `/v1/tasks/${encodeURIComponent(input.taskId)}/evidence`,
-        actorAgentId: input.actorAgentId,
-        body: {
-          actor: { kind: 'agent', id: input.actorAgentId },
-          ...(input.role !== undefined ? { role: input.role } : {}),
-          ...(input.runId !== undefined ? { runId: input.runId } : {}),
-          ...(input.supervisorRunId !== undefined
-            ? { supervisorRunId: input.supervisorRunId }
-            : {}),
-          ...(input.participantRunId !== undefined
-            ? { participantRunId: input.participantRunId }
-            : {}),
-          ...(evidence !== undefined
-            ? {
-                kind: evidence.kind,
-                ref: evidence.ref,
-                ...(evidence.summary !== undefined ? { summary: evidence.summary } : {}),
-              }
-            : {}),
-          idempotencyKey: input.idempotencyKey,
-        },
-      })
-    },
-
-    transitionTask(input) {
-      return request<TaskTransitionResponse>({
-        method: 'POST',
-        path: `/v1/tasks/${encodeURIComponent(input.taskId)}/transitions`,
-        actorAgentId: input.actorAgentId,
-        body: {
-          transitionId: input.transitionId,
-          role: input.role,
-          expectedTaskVersion: input.expectedTaskVersion,
-          actor: { agentId: input.actorAgentId },
-          idempotencyKey: input.idempotencyKey,
-          ...(input.contextHash !== undefined ? { contextHash: input.contextHash } : {}),
-          ...(input.inlineEvidence !== undefined ? { inlineEvidence: input.inlineEvidence } : {}),
-          ...(input.evidenceRefs !== undefined ? { evidenceRefs: input.evidenceRefs } : {}),
-          ...(input.waiverRefs !== undefined ? { waiverRefs: input.waiverRefs } : {}),
-          ...(input.runId !== undefined ? { runId: input.runId } : {}),
-        },
-      })
-    },
-
-    waiveObligation(input) {
-      return request<ObligationLifecycleResponse>({
-        method: 'POST',
-        path: `/v1/tasks/${encodeURIComponent(input.taskId)}/obligations/${encodeURIComponent(input.obligationId)}/waive`,
-        actorAgentId: input.actorAgentId,
-        body: {
-          actor: { kind: 'agent', id: input.actorAgentId },
-          reason: input.reason,
-          ...(input.evidenceRefs !== undefined ? { evidenceRefs: input.evidenceRefs } : {}),
-          idempotencyKey: input.idempotencyKey,
-        },
-      })
-    },
-
-    cancelObligation(input) {
-      return request<ObligationLifecycleResponse>({
-        method: 'POST',
-        path: `/v1/tasks/${encodeURIComponent(input.taskId)}/obligations/${encodeURIComponent(input.obligationId)}/cancel`,
-        actorAgentId: input.actorAgentId,
-        body: {
-          actor: { kind: 'agent', id: input.actorAgentId },
-          ...(input.reason !== undefined ? { reason: input.reason } : {}),
-          idempotencyKey: input.idempotencyKey,
-        },
-      })
-    },
-
     listInterfaceBindings(input) {
       const query = new URLSearchParams()
       if (input.gatewayId !== undefined) {
@@ -705,19 +491,6 @@ export function createHttpClient(
       })
     },
 
-    registerInterfaceIdentity(input) {
-      return request<RegisterInterfaceIdentityResponse>({
-        method: 'POST',
-        path: '/v1/admin/interface-identities',
-        body: {
-          gatewayId: input.gatewayId,
-          externalId: input.externalId,
-          ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
-          ...(input.linkedAgentId !== undefined ? { linkedAgentId: input.linkedAgentId } : {}),
-        },
-      })
-    },
-
     appendSystemEvent(input) {
       return request<AppendSystemEventResponse>({
         method: 'POST',
@@ -750,30 +523,6 @@ export function createHttpClient(
       return request<ListSystemEventsResponse>({
         method: 'GET',
         path: `/v1/admin/system-events${suffix}`,
-      })
-    },
-
-    putHeartbeat(input) {
-      return request<PutHeartbeatResponse>({
-        method: 'PUT',
-        path: `/v1/admin/agents/${encodeURIComponent(input.agentId)}/heartbeat`,
-        body: {
-          ...(input.source !== undefined ? { source: input.source } : {}),
-          ...(input.note !== undefined ? { note: input.note } : {}),
-          ...(input.scopeRef !== undefined ? { scopeRef: input.scopeRef } : {}),
-          ...(input.laneRef !== undefined ? { laneRef: input.laneRef } : {}),
-        },
-      })
-    },
-
-    postHeartbeatWake(input) {
-      return request<PostHeartbeatWakeResponse>({
-        method: 'POST',
-        path: `/v1/admin/agents/${encodeURIComponent(input.agentId)}/heartbeat/wake`,
-        body: {
-          ...(input.scopeRef !== undefined ? { scopeRef: input.scopeRef } : {}),
-          ...(input.laneRef !== undefined ? { laneRef: input.laneRef } : {}),
-        },
       })
     },
 

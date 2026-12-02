@@ -1,5 +1,3 @@
-import { Pill, StatusDot } from '@/components/primitives'
-import { heartbeatTone } from '@/lib/tone'
 import type { AgentSummaryProfile } from '@/types/api'
 import { ArrowUpRight } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
@@ -12,7 +10,6 @@ interface AgentEntryData {
   agentId: string
   displayName: string
   status: string
-  heartbeat: string
   membershipsCount: number | undefined
   defaultProjectCount: number | undefined
   assignedJobsCount: number | undefined
@@ -37,7 +34,6 @@ export function AgentEntry({
   total: number
 }) {
   const personality = agentPersonality(row.agentId, row.profile, row.displayName)
-  const tone = heartbeatTone(row.heartbeat)
   const num = String(index + 1).padStart(2, '0')
   const tot = String(total).padStart(2, '0')
 
@@ -73,10 +69,6 @@ export function AgentEntry({
           <span className="mono text-[11px] tabular text-quiet">/ {tot}</span>
         </div>
         <div className="flex items-center gap-4">
-          <Pill tone={tone}>
-            <StatusDot tone={tone} pulse={row.heartbeat === 'alive'} />
-            {row.heartbeat}
-          </Pill>
           <ArrowUpRight className="h-4 w-4 text-quiet/40 group-hover:text-accent transition-colors" />
         </div>
       </div>
@@ -194,7 +186,6 @@ function SpecBlock({
  * Visually subordinates them to the profiled set without hiding them.
  */
 export function AgentEntryStub({ row }: { row: AgentEntryData }) {
-  const tone = heartbeatTone(row.heartbeat)
   const initial = row.displayName.trim().charAt(0).toUpperCase() || '?'
   return (
     <Link
@@ -221,7 +212,6 @@ export function AgentEntryStub({ row }: { row: AgentEntryData }) {
         {row.agentId}
       </span>
       <span className="hidden sm:inline mono text-[11px] tabular text-muted">{row.status}</span>
-      <Pill tone={tone}>{row.heartbeat}</Pill>
     </Link>
   )
 }

@@ -30,7 +30,6 @@ describe('acp-server cli helpers', () => {
       coordDbPath: '/Users/lherron/praesidium/var/db/acp-coordination.db',
       interfaceDbPath: '/Users/lherron/praesidium/var/db/acp-interface.db',
       stateDbPath: '/Users/lherron/praesidium/var/db/acp-state.db',
-      agentAssetsDir: '/Users/lherron/praesidium/var/state/acp-server/assets/agents',
       host: '127.0.0.1',
       port: 18470,
       actor: 'wrkq-default',
@@ -71,7 +70,6 @@ describe('acp-server cli helpers', () => {
       coordDbPath: '/tmp/coord.db',
       interfaceDbPath: '/tmp/interface.db',
       stateDbPath: '/tmp/state.db',
-      agentAssetsDir: '/Users/lherron/praesidium/var/state/acp-server/assets/agents',
       host: '127.0.0.1,100.73.60.81',
       port: 19000,
       actor: 'cli-actor',
@@ -266,7 +264,6 @@ describe('acp-server cli helpers', () => {
         interfaceDbPath: '/tmp/interface.db',
         stateDbPath: '/tmp/state.db',
         jobsDbPath: '/tmp/jobs.db',
-        agentAssetsDir: '/tmp/assets/agents',
         host: '127.0.0.1,100.73.60.81',
         port: 18470,
         actor: 'acp-server',
@@ -278,7 +275,6 @@ describe('acp-server cli helpers', () => {
       interfaceDb: '/tmp/interface.db',
       stateDb: '/tmp/state.db',
       jobsDb: '/tmp/jobs.db',
-      agentAssets: '/tmp/assets/agents',
     })
     expect(renderHelp()).toContain('acp-server')
     expect(renderHelp()).toContain('--wrkq-db <locator>')

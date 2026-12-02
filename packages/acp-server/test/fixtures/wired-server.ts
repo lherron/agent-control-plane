@@ -6,11 +6,7 @@ import { type AcpStateStore, openAcpStateStore } from 'acp-state-store'
 
 import { type CoordinationStore, openCoordinationStore } from 'coordination-substrate'
 
-import {
-  type InMemoryWrkqStoreAdapter,
-  WRKQ_TEST_SEED,
-  createInMemoryWrkqStoreAdapter,
-} from '../../../acp-core/test/fixtures/wrkq-store-adapter.js'
+import { WRKQ_TEST_SEED } from '../../../acp-core/test/fixtures/wrkq-test-seed.js'
 import {
   type AcpServer,
   type AcpServerDeps,
@@ -36,7 +32,6 @@ export type WiredServerFixture = {
   handler(request: Request): Promise<Response>
   request(options: RequestOptions): Promise<Response>
   json<T>(response: Response): Promise<T>
-  wrkqStore: InMemoryWrkqStoreAdapter
   coordStore: CoordinationStore
   interfaceStore: InterfaceStore
   stateStore: AcpStateStore
@@ -47,7 +42,7 @@ export type WiredServerFixture = {
 
 export async function withWiredServer<T>(
   run: (fixture: WiredServerFixture) => Promise<T> | T,
-  overrides: Partial<Omit<AcpServerDeps, 'wrkqStore' | 'coordStore'>> = {}
+  overrides: Partial<Omit<AcpServerDeps, 'coordStore'>> = {}
 ): Promise<T> {
   const coordDirectory = mkdtempSync(join(tmpdir(), 'acp-server-'))
   const coordDbPath = join(coordDirectory, 'coordination.db')
@@ -56,11 +51,9 @@ export async function withWiredServer<T>(
   const coordStore = openCoordinationStore(coordDbPath)
   const interfaceStore = openInterfaceStore({ dbPath: interfaceDbPath })
   const stateStore = openAcpStateStore({ dbPath: stateDbPath })
-  const wrkqStore = createInMemoryWrkqStoreAdapter()
   const runStore = new InMemoryRunStore()
   const inputAttemptStore = new InMemoryInputAttemptStore()
   const deps: AcpServerDeps = {
-    wrkqStore,
     coordStore,
     interfaceStore,
     stateStore,
@@ -92,7 +85,6 @@ export async function withWiredServer<T>(
     async json<T>(response: Response): Promise<T> {
       return (await response.json()) as T
     },
-    wrkqStore,
     coordStore,
     interfaceStore,
     stateStore,

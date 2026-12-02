@@ -6,12 +6,10 @@ import {
   handleThreadOpen,
   handleThreadRead,
 } from '../c2/thread-routes.js'
-import { handleGetAgentPfp, handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js'
+import { handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js'
 import { handleGetAdminAgentSystemPrompt } from '../handlers/admin-agent-system-prompt.js'
 import { handleGetAdminAgentDetail } from '../handlers/admin-agents-detail.js'
-import { handleGetAdminAgentHeartbeat } from '../handlers/admin-agents-heartbeat-get.js'
 import { handleGetAdminAgent, handlePatchAdminAgent } from '../handlers/admin-agents.js'
-import { handlePostHeartbeatWake, handlePutHeartbeat } from '../handlers/admin-heartbeat.js'
 import { handleGetAdminJobDetail } from '../handlers/admin-jobs-detail.js'
 import {
   handleGetAdminJob,
@@ -22,8 +20,6 @@ import { handleListProjectMemberships } from '../handlers/admin-memberships.js'
 import { handleGetAdminProjectDetail } from '../handlers/admin-projects-detail.js'
 import { handleGetAdminProject, handleSetProjectDefaultAgent } from '../handlers/admin-projects.js'
 import { handleInspectAgentSelection } from '../handlers/agent-inspection.js'
-import { handleGetConversationThread } from '../handlers/conversation-threads.js'
-import { handleListConversationTurns } from '../handlers/conversation-turns.js'
 import { handleRequeueDelivery } from '../handlers/delivery-requeue.js'
 import { handleAckGatewayDelivery } from '../handlers/gateway-deliveries-ack.js'
 import { handleFailGatewayDelivery } from '../handlers/gateway-deliveries-fail.js'
@@ -59,8 +55,6 @@ import {
   handlePostRunOutboundAttachment,
   handlePostRunOutboundMessage,
 } from '../handlers/runs-outbound-attachments.js'
-import { handleAttachCommand } from '../handlers/sessions-attach-command.js'
-import { handleCaptureSession } from '../handlers/sessions-capture.js'
 import { handleSessionEvents } from '../handlers/sessions-events.js'
 import { handleGetSession } from '../handlers/sessions-get.js'
 import { handleInterruptSession } from '../handlers/sessions-interrupt.js'
@@ -69,14 +63,6 @@ import {
   handleCompleteWorkflowParticipantRun,
   handleFailWorkflowParticipantRun,
 } from '../handlers/workflow-participant-runs.js'
-import {
-  handleApplyWorkflowTransition,
-  handleAttachWorkflowEvidence,
-  handleCancelWorkflowObligation,
-  handleGetWorkflowTask,
-  handleSatisfyWorkflowObligation,
-  handleWaiveWorkflowObligation,
-} from '../handlers/workflow-tasks.js'
 import { handleGetWrkqProjectTimeline } from '../handlers/wrkq-project-timeline.js'
 import { handleGetWrkqTask } from '../handlers/wrkq-tasks.js'
 import { withActorAndAuthz } from '../middleware/actor-and-authz.js'
@@ -196,7 +182,6 @@ export function buildParamRoutes(): ParamRoute[] {
       '/v1/admin/agents/:agentId/system-prompt',
       handleGetAdminAgentSystemPrompt
     ),
-    createParamRoute('GET', '/v1/admin/agents/:agentId/heartbeat', handleGetAdminAgentHeartbeat),
     createParamRoute(
       'PATCH',
       '/v1/admin/agents/:agentId',
@@ -207,13 +192,6 @@ export function buildParamRoutes(): ParamRoute[] {
       '/v1/admin/agents/:agentId/profile',
       withSpec('PATCH', '/v1/admin/agents/:agentId/profile', handlePatchAdminAgentProfile)
     ),
-    createParamRoute('GET', '/v1/assets/agents/:agentId/pfp.png', handleGetAgentPfp),
-    createParamRoute(
-      'PUT',
-      '/v1/admin/agents/:agentId/heartbeat',
-      withSpec('PUT', '/v1/admin/agents/:agentId/heartbeat', handlePutHeartbeat)
-    ),
-    createParamRoute('POST', '/v1/admin/agents/:agentId/heartbeat/wake', handlePostHeartbeatWake),
     createParamRoute('GET', '/v1/admin/projects/:projectId', handleGetAdminProject),
     createParamRoute('GET', '/v1/admin/projects/:projectId/detail', handleGetAdminProjectDetail),
     createParamRoute(
@@ -241,41 +219,13 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/jobs/:jobId/runs', handleListJobRuns),
     createParamRoute('GET', '/v1/job-runs/:jobRunId', handleGetJobRun),
     createParamRoute('GET', '/v1/input-attempts/:inputAttemptId', handleGetInputAttempt),
-    createParamRoute('GET', '/v1/conversation/threads/:threadId', handleGetConversationThread),
-    createParamRoute(
-      'GET',
-      '/v1/conversation/threads/:threadId/turns',
-      handleListConversationTurns
-    ),
     createParamRoute(
       'POST',
       '/v1/gateway/deliveries/:deliveryRequestId/requeue',
       withSpec('POST', '/v1/gateway/deliveries/:deliveryRequestId/requeue', handleRequeueDelivery)
     ),
-    createParamRoute('GET', '/v1/tasks/:taskId', handleGetWorkflowTask),
     createParamRoute('GET', '/v1/wrkq/tasks/:taskId', handleGetWrkqTask),
     createParamRoute('GET', '/v1/wrkq/projects/:project/timeline', handleGetWrkqProjectTimeline),
-    createParamRoute('POST', '/v1/tasks/:taskId/evidence', handleAttachWorkflowEvidence),
-    createParamRoute('POST', '/v1/tasks/:taskId/transitions', handleApplyWorkflowTransition),
-    createParamRoute(
-      'POST',
-      '/v1/tasks/:taskId/obligations/:obligationId/satisfy',
-      withSpec(
-        'POST',
-        '/v1/tasks/:taskId/obligations/:obligationId/satisfy',
-        handleSatisfyWorkflowObligation
-      )
-    ),
-    createParamRoute(
-      'POST',
-      '/v1/tasks/:taskId/obligations/:obligationId/waive',
-      handleWaiveWorkflowObligation
-    ),
-    createParamRoute(
-      'POST',
-      '/v1/tasks/:taskId/obligations/:obligationId/cancel',
-      handleCancelWorkflowObligation
-    ),
     createParamRoute('GET', '/v1/runs/:runId', handleGetRun),
     createParamRoute('GET', '/v1/media/attachments/:spoolId/:filename', handleGetMediaAttachment),
     createParamRoute(
@@ -302,8 +252,6 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/sessions/:sessionId', handleGetSession),
     createParamRoute('GET', '/v1/sessions/:sessionId/runs', handleListSessionRuns),
     createParamRoute('POST', '/v1/sessions/:sessionId/interrupt', handleInterruptSession),
-    createParamRoute('GET', '/v1/sessions/:sessionId/capture', handleCaptureSession),
-    createParamRoute('GET', '/v1/sessions/:sessionId/attach-command', handleAttachCommand),
     createParamRoute('GET', '/v1/sessions/:sessionId/events', handleSessionEvents),
     createParamRoute(
       'POST',

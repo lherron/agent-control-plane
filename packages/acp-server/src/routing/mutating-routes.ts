@@ -31,10 +31,6 @@ export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
     operation: 'admin.agents.profile.patch',
     resource: ({ params }) => ({ kind: 'agent', id: params['agentId'] }),
   },
-  'PUT /v1/admin/agents/:agentId/heartbeat': {
-    operation: 'admin.agents.heartbeat.put',
-    resource: ({ params }) => ({ kind: 'agent', id: params['agentId'] }),
-  },
   'POST /v1/admin/projects': {
     operation: 'admin.projects.create',
     resource: ({ body }) => ({ kind: 'project', id: readBodyString(body, 'projectId') }),
@@ -46,13 +42,6 @@ export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
   'POST /v1/admin/memberships': {
     operation: 'admin.memberships.create',
     resource: ({ body }) => ({ kind: 'membership', id: readBodyString(body, 'projectId') }),
-  },
-  'POST /v1/admin/interface-identities': {
-    operation: 'admin.interface-identities.create',
-    resource: ({ body }) => ({
-      kind: 'interface-identity',
-      id: readBodyString(body, 'identityId'),
-    }),
   },
   'POST /v1/admin/system-events': {
     operation: 'admin.system-events.append',
@@ -135,14 +124,6 @@ export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
   'POST /v1/runs/:runId/outbound-messages': {
     operation: 'runs.outbound-messages.create',
     resource: ({ params }) => ({ kind: 'run', id: params['runId'] }),
-  },
-  'POST /v1/tasks/:taskId/obligations/:obligationId/satisfy': {
-    operation: 'wrkf.obligations.satisfy',
-    resource: ({ params }) => ({ kind: 'wrkf-obligation', id: params['obligationId'] }),
-  },
-  'POST /v1/wrkf/effects/deliver': {
-    operation: 'wrkf.effects.deliver',
-    resource: ({ body }) => ({ kind: 'wrkf-task', id: readBodyString(body, 'task') }),
   },
   'POST /v1/wrkf/actions/launch': {
     operation: 'wrkf.actions.launch',

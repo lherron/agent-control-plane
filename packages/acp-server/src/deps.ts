@@ -11,19 +11,10 @@ import {
 import type { StoreCommitBus } from './store-commit-bus.js'
 import type { CommitWaker } from './wrkq-commit-waker.js'
 
-import { join } from 'node:path'
-
 import type { WorkClient } from '@wrkq/client'
 import { type AdminStore, createInMemoryAdminStore } from 'acp-admin-store'
 import type { ConversationStore } from 'acp-conversation'
-import {
-  type Actor,
-  type DeliveryTarget,
-  type InputAttempt,
-  type Preset,
-  type Run,
-  getPreset,
-} from 'acp-core'
+import type { Actor, DeliveryTarget, InputAttempt, Run } from 'acp-core'
 import { type InterfaceStore, openInterfaceStore } from 'acp-interface-store'
 import type { JobsStore } from 'acp-jobs-store'
 import type { NativeStepExecutorDeps } from 'acp-jobs-store'
@@ -39,7 +30,7 @@ import type {
 import type { HrcClient } from 'hrc-sdk'
 import type { AspcService } from 'spaces-aspc'
 import type { UnifiedSessionEvent } from 'spaces-runtime'
-import type { CollaborationLedger, WrkqStoreAdapter } from 'wrkq-lib'
+import type { CollaborationLedger } from 'wrkq-lib'
 import type { FetchPlacementResolution, FetchRunPreview } from './placement-resolution.js'
 
 import type { AcpC2Config } from './c2/config.js'
@@ -60,12 +51,10 @@ import type { JobExecPolicy } from './jobs/exec-policy.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
 import type { SeatHandoffCall, SeatRestartCall } from './seat-restart-client.js'
-import { acpStateDir } from './state-dir.js'
 import type { AcpWrkfWorkflowPort } from './wrkf/port.js'
 
 export const DEFAULT_INTERFACE_DB_PATH = '/Users/lherron/praesidium/var/db/acp-interface.db'
 export const DEFAULT_STATE_DB_PATH = '/Users/lherron/praesidium/var/db/acp-state.db'
-export const DEFAULT_AGENT_ASSETS_DIR = join(acpStateDir(), 'assets', 'agents')
 
 /**
  * Resolve the interface-store path for a caller that supplied no `interfaceStore`.
@@ -95,10 +84,6 @@ function resolveDefaultInterfaceDbPath(env: NodeJS.ProcessEnv = process.env): st
     )
   }
   return DEFAULT_INTERFACE_DB_PATH
-}
-
-export interface PresetRegistry {
-  getPreset(presetId: string, version: number): Preset
 }
 
 export interface AcpRuntimePlacement {
@@ -268,11 +253,6 @@ export interface AcpServerDeps {
   seatRestartCall?: SeatRestartCall | undefined
   seatHandoffCall?: SeatHandoffCall | undefined
   commitBus?: StoreCommitBus | undefined
-  // The four acp-core store ports, served by the @wrkq/client-backed adapter
-  // (wrkq-lib createWrkqStoreAdapter). Optional: when wrkf is disabled
-  // (ACP_WRKF_DISABLED) there is no client and thus no wrkq store — the server
-  // runs degraded (no task/role-backed launch). ACP never opens wrkq.db itself.
-  wrkqStore?: WrkqStoreAdapter | undefined
   coordStore: CoordinationStore
   defaultActor?: Actor | undefined
   adminStore?: AdminStore | undefined
@@ -280,7 +260,6 @@ export interface AcpServerDeps {
   conversationStore?: ConversationStore | undefined
   interfaceStore?: InterfaceStore | undefined
   stateStore?: AcpStateStore | undefined
-  presetRegistry?: PresetRegistry | undefined
   sessionResolver?: SessionResolver | undefined
   runtimeResolver?: RuntimeResolver | undefined
   agentRootResolver?: AgentRootResolver | undefined
@@ -337,7 +316,6 @@ export interface AcpServerDeps {
   jobExecPolicy?: JobExecPolicy | undefined
   nativeStepExecutor?: Omit<NativeStepExecutorDeps, 'store'> | undefined
   inputQueuePolicy?: InputQueuePolicy | undefined
-  agentAssetsDir?: string | undefined
   commitWaker?: CommitWaker | undefined
   workClient?: WorkClient | undefined
   /**
@@ -370,7 +348,6 @@ export interface AcpServerDeps {
 export interface ResolvedAcpServerDeps extends AcpServerDeps {
   adminStore: AdminStore
   interfaceStore: InterfaceStore
-  presetRegistry: PresetRegistry
   stateStore?: AcpStateStore | undefined
   inputAttemptStore: InputAttemptStore
   inputAdmissionStore: InputAdmissionStore
@@ -421,7 +398,6 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
         dbPath: resolveDefaultInterfaceDbPath(),
       }),
     ...(stateStore !== undefined ? { stateStore } : {}),
-    presetRegistry: deps.presetRegistry ?? { getPreset },
     inputAttemptStore:
       deps.inputAttemptStore ?? stateStore?.inputAttempts ?? new InMemoryInputAttemptStore(),
     inputAdmissionStore:

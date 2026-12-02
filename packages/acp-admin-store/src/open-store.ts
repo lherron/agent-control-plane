@@ -3,10 +3,6 @@ import { dirname } from 'node:path'
 import { observeSqliteCommits } from 'acp-core'
 import { type AgentsStore, createAgentsStore } from './agents-store.js'
 import { type HeartbeatsStore, createHeartbeatsStore } from './heartbeats-store.js'
-import {
-  type InterfaceIdentitiesStore,
-  createInterfaceIdentitiesStore,
-} from './interface-identities-store.js'
 import { type MembershipsStore, createMembershipsStore } from './memberships-store.js'
 import { listAppliedAdminStoreMigrations, runAdminStoreMigrations } from './migrations.js'
 import { type ProjectsStore, createProjectsStore } from './projects-store.js'
@@ -26,7 +22,6 @@ export interface AdminStore {
   readonly agents: AgentsStore
   readonly projects: ProjectsStore
   readonly memberships: MembershipsStore
-  readonly interfaceIdentities: InterfaceIdentitiesStore
   readonly systemEvents: SystemEventsStore
   readonly heartbeats: HeartbeatsStore
   runInTransaction<T>(fn: (store: AdminStore) => T): T
@@ -61,7 +56,6 @@ export function openSqliteAdminStore(options: OpenSqliteAdminStoreOptions): Admi
   const agents = createAgentsStore(sqlite)
   const projects = createProjectsStore(sqlite)
   const memberships = createMembershipsStore(sqlite)
-  const interfaceIdentities = createInterfaceIdentitiesStore(sqlite)
   const systemEvents = createSystemEventsStore(sqlite)
   const heartbeats = createHeartbeatsStore(sqlite)
 
@@ -73,7 +67,6 @@ export function openSqliteAdminStore(options: OpenSqliteAdminStoreOptions): Admi
     agents,
     projects,
     memberships,
-    interfaceIdentities,
     systemEvents,
     heartbeats,
     runInTransaction<T>(fn: (activeStore: AdminStore) => T): T {

@@ -41,61 +41,7 @@ curl -sS http://127.0.0.1:18470/v1/wrkf/ping
 
 ## Workflow endpoints
 
-> **W6a (Phase 6):** The obsolete ACP-authoritative workflow routes were removed
-> — task creation, workflow publish, supervisor runs/actions, context
-> compilation, and patch-proposal read routes. Task authority is now wrkf; the
-> remaining `/v1/tasks/:taskId` routes below are thin wrkf facades.
-
-### Task lifecycle
-
-- `GET /v1/tasks/:taskId` — wrkf facade. Returns
-  `{ source: "wrkf", task, instance, next, timeline, evidence, obligations, effects, runs }`.
-- `POST /v1/tasks/:taskId/transitions` — delegates to wrkf `transition.apply`.
-  Legacy `expectedTaskVersion` is mapped to wrkf `expectRevision`; legacy
-  inline evidence fields are not workflow authority.
-
-### Evidence
-
-- `POST /v1/tasks/:taskId/evidence` — delegates to wrkf `evidence.add`.
-  ACP accepts the legacy CLI body shape, but the server sends only wrkf fields:
-  `task`, `kind`, `ref`, `actor`, optional `summary`, optional `facts`, and
-  optional `role`.
-
-  Request body:
-  ```json
-  {
-    "kind": "commit_ref",
-    "ref": "git:abc123",
-    "summary": "optional summary",
-    "role": "implementer",
-    "actor": { "kind": "agent", "id": "larry" }
-  }
-  ```
-  Response: `201` with `{ "evidence": ... }`.
-
-### Obligations
-
-- `POST /v1/tasks/:taskId/obligations/:obligationId/waive` — waive a blocking
-  obligation through wrkf `obligation.waive`.
-
-  Request body:
-  ```json
-  {
-    "reason": "Low-risk change covered by policy"
-  }
-  ```
-  Response: wrkf result.
-
-- `POST /v1/tasks/:taskId/obligations/:obligationId/cancel` — cancel
-  (supersede) an obligation through wrkf `obligation.cancel`.
-
-  Request body:
-  ```json
-  {
-    "reason": "Superseded by direct cleanup pipeline run."
-  }
-  ```
-  Response: wrkf result.
+Use `prae task` and `prae describe task.workflow` for task records and workflow operations.
 
 ### Participant runs
 
@@ -146,9 +92,3 @@ compilation route families were removed in W6a (Phase 6 of the Canonical
 Workflow Refactor) as the task lifecycle moved to wrkf authority. Legacy preset
 promotion, transition listing, and `toPhase` task mutation routes were removed
 earlier as breaking changes.
-
-## Experimental endpoints
-
-- `POST /v1/sessions/launch` launches a role-scoped run by loading task context,
-  threading it into `runtimeIntent.taskContext`, and invoking the configured
-  `launchRoleScopedRun` dependency.

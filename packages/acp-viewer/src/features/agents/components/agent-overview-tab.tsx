@@ -1,5 +1,5 @@
 import { FieldRow, SectionHeader } from '@/components/primitives'
-import { formatActor, formatDateTime, heartbeatStatus } from '../agent-utils'
+import { formatActor, formatDateTime } from '../agent-utils'
 import type { AgentDetailState } from '../types'
 
 interface Props {
@@ -21,7 +21,6 @@ export function AgentOverviewTab({ detail }: Props) {
             <span className="mono">{agent.homeDir ?? '—'}</span>
           </FieldRow>
           <FieldRow label="Status">{agent.status}</FieldRow>
-          <FieldRow label="Heartbeat">{heartbeatStatus(detail.heartbeat)}</FieldRow>
         </dl>
       </section>
 

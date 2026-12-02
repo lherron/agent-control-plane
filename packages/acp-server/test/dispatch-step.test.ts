@@ -128,11 +128,6 @@ describe('dispatchStepThroughInputs', () => {
             authorize: () => 'allow',
             adminStore: undefined as never,
             interfaceStore: fixture.interfaceStore,
-            presetRegistry: {
-              getPreset: () => {
-                throw new Error('not needed')
-              },
-            },
           },
           {
             jobId: 'job_flow1',
@@ -196,11 +191,6 @@ describe('dispatchStepThroughInputs', () => {
           authorize: () => 'allow' as const,
           adminStore: undefined as never,
           interfaceStore: fixture.interfaceStore,
-          presetRegistry: {
-            getPreset: () => {
-              throw new Error('not needed')
-            },
-          },
         }
 
         const stepInput = {
@@ -253,11 +243,6 @@ describe('legacy dispatchJobRunThroughInputs (regression)', () => {
             authorize: () => 'allow',
             adminStore: undefined as never,
             interfaceStore: fixture.interfaceStore,
-            presetRegistry: {
-              getPreset: () => {
-                throw new Error('not needed')
-              },
-            },
           },
           {
             jobId: 'job_legacy',
@@ -335,11 +320,6 @@ describe('legacy dispatchJobRunThroughInputs (regression)', () => {
             authorize: () => 'allow',
             adminStore: undefined as never,
             interfaceStore: fixture.interfaceStore,
-            presetRegistry: {
-              getPreset: () => {
-                throw new Error('not needed')
-              },
-            },
           },
           {
             jobId: 'job_direct_interface',
@@ -416,11 +396,6 @@ describe('legacy dispatchJobRunThroughInputs (regression)', () => {
             authorize: () => 'allow',
             adminStore: undefined as never,
             interfaceStore: fixture.interfaceStore,
-            presetRegistry: {
-              getPreset: () => {
-                throw new Error('not needed')
-              },
-            },
           },
           {
             jobId: 'job_direct_thread',
@@ -480,11 +455,6 @@ describe('legacy dispatchJobRunThroughInputs (regression)', () => {
             authorize: () => 'allow',
             adminStore: undefined as never,
             interfaceStore: fixture.interfaceStore,
-            presetRegistry: {
-              getPreset: () => {
-                throw new Error('not needed')
-              },
-            },
           },
           {
             jobId: 'job_direct_no_match',

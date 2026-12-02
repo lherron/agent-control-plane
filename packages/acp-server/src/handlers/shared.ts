@@ -1,23 +1,13 @@
-import type { Task } from 'acp-core'
 import { type SessionRef, formatScopeHandle, normalizeSessionRef, parseScopeRef } from 'agent-scope'
 import type { SessionIdentity } from 'hrc-core'
 
-import { badRequest, notFound } from '../http.js'
+import { badRequest } from '../http.js'
 import {
   readOptionalRecordField,
   readOptionalTrimmedStringField,
   requireRecord,
   requireTrimmedStringField,
 } from '../parsers/body.js'
-
-export function requireTaskId(params: Record<string, string>): string {
-  const taskId = params['taskId']
-  if (taskId === undefined || taskId.length === 0) {
-    badRequest('taskId route param is required', { field: 'taskId' })
-  }
-
-  return taskId
-}
 
 export function requireRunId(params: Record<string, string>): string {
   const runId = params['runId']
@@ -26,14 +16,6 @@ export function requireRunId(params: Record<string, string>): string {
   }
 
   return runId
-}
-
-export function requireTask(task: Task | undefined, taskId: string): Task {
-  if (task === undefined) {
-    notFound(`task not found: ${taskId}`, { taskId })
-  }
-
-  return task
 }
 
 export function parseSessionRefField(input: Record<string, unknown>, field: string): SessionRef {

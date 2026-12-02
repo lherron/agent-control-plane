@@ -11,7 +11,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createInMemoryWrkqStoreAdapter } from '../../acp-core/test/fixtures/wrkq-store-adapter.js'
 import { createAcpServer } from '../../acp-server/src/index.js'
 import { createMobileAuthStore } from '../../acp-server/src/mobile-auth/store.js'
 import { openCoordinationStore } from '../../coordination-substrate/src/index.js'
@@ -35,7 +34,6 @@ async function withCli<T>(
   const coordStore = openCoordinationStore(join(dir, 'coordination.db'))
   const store = createMobileAuthStore({ path: join(dir, 'mobile-auth.json') })
   const server = createAcpServer({
-    wrkqStore: createInMemoryWrkqStoreAdapter(),
     coordStore,
     mobileAuthStore: store,
   })

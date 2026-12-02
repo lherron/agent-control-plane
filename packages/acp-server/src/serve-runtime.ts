@@ -159,16 +159,12 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     // Principal-only caller attribution (T-05381): ACP-server is a single wrkq
     // principal `agent:<actor>` for all its CAS writes / workflow mutations.
     principalRef: toPrincipalRef(options.actor),
-    // The one shared client owns local/remote transport for both wrkq store ports
-    // and wrkf calls. ACP neither interprets the locator nor selects another DB.
+    // The shared client owns local/remote transport for wrkq and wrkf calls.
+    // ACP neither interprets the locator nor selects another DB.
     dbLocator: options.wrkqDbLocator,
     clientInfo: { name: 'acp-server', version: ACP_SERVER_VERSION },
     wrkfDisabled: isEnabledEnvFlag(process.env['ACP_WRKF_DISABLED']),
   })
-  // The wrkq store ports are the @wrkq/client-backed adapter the lifecycle
-  // derives from its single shared WorkClient (undefined when wrkf is disabled).
-  // ACP no longer opens wrkq.db directly.
-  const wrkqStore = wrkfLifecycle.store
   const collaborationLedger =
     wrkfLifecycle.client !== undefined
       ? createCollaborationLedger(wrkfLifecycle.client, toPrincipalRef(options.actor))
@@ -188,7 +184,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       aspcService.inspectAgentSelection(request),
   }
   const serverDeps = {
-    ...(wrkqStore !== undefined ? { wrkqStore } : {}),
     coordStore,
     commitBus,
     ...(adminStore !== undefined ? { adminStore } : {}),
@@ -209,7 +204,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
           },
         }
       : {}),
-    agentAssetsDir: options.agentAssetsDir,
     attachmentBaseUrl: resolveAttachmentBaseUrl(options),
     commitWaker: wrkfLifecycle.commitWaker,
     ...(wrkfLifecycle.client !== undefined ? { workClient: wrkfLifecycle.client } : {}),

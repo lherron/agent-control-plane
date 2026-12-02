@@ -184,7 +184,6 @@
         "acp-core": "*",
         "acp-interface-store": "*",
         "acp-jobs-store": "*",
-        "acp-ops-projection": "*",
         "acp-state-store": "*",
         "agent-scope": "0.1.1-dev.20261102040413",
         "ajv": "8.20.0",

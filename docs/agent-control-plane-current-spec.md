@@ -21,12 +21,9 @@ ACP owns:
 - Local admin/interface/conversation/jobs/coordination/state stores needed for
   ACP operation and projections.
 
-ACP does not own canonical wrkf workflow truth for current task lifecycle HTTP
-routes. The remaining `/v1/tasks/:taskId` workflow routes are wrkf-backed
-facades. The old `acp-core` in-memory workflow kernel still exists for package
-tests, conformance coverage, presets, learning traces, and historical surfaces;
-do not treat its presence as proof that ACP server task routes are currently
-ACP-authoritative.
+Canonical task and workflow operations go through `prae` and wrkq. The
+in-memory workflow kernel in `acp-core` supports conformance tests and
+learning traces.
 
 The embedded Discord gateway uses ACP's public HTTP and SSE surfaces even
 though it runs in the same process. Production mobile HTTP and WebSocket
@@ -107,8 +104,6 @@ Server CLI/environment options include:
   `/Users/lherron/praesidium/var/db/acp-state.db`.
 - `ACP_ADMIN_DB_PATH`, `ACP_JOBS_DB_PATH`, `ACP_CONVERSATION_DB_PATH`: optional
   sibling DB overrides.
-- `ACP_AGENT_ASSETS_DIR`: profile assets directory, default
-  `/Users/lherron/praesidium/var/state/acp-server/assets/agents`.
 - `ACP_HOST`, `ACP_PORT`, `ACP_ACTOR`: server bind and default actor.
 - `ACP_SIGNAL_DIAL_URL`: loopback upstream origin for the mobile Signal Dial
   relay. It defaults to `http://127.0.0.1:18551` and can point a scratch
@@ -140,8 +135,7 @@ Current route behavior:
   native filters are `project` (root path, recursive by default), `path`,
   repeatable or comma-separated `state`, `limit` (default `100`, maximum `200`),
   `sort`, `direction`, `recursive`, and `cursor`. The default ordering is
-  `updated_at desc`. This route is distinct from the wrkf-backed workflow routes
-  below and exposes no mutation surface.
+  `updated_at desc`. This route exposes a read-only projection.
 - `GET /v1/wrkq/tasks/:taskId` is the read-only wrkq task-inspector feed. It
   requires a canonical `T-<digits>` id, calls the typed `wrkq.task.show`,
   `wrkq.comment.list`, and `wrkq.relation.list` client facades, and returns
@@ -172,20 +166,6 @@ Current route behavior:
   HTTP requests. Consumers capture its token before reading their own bounded
   view; the durable cursor remains authoritative. Request cancellation releases
   only the local waiter. The listener idle timeout is `255` seconds.
-- `GET /v1/tasks/:taskId` calls wrkf `task.inspect`, `task.timeline`, `next`,
-  `evidence.list`, `obligation.list`, `effect.list`, and `run.list`, then
-  returns `{ source: "wrkf", task, instance, next, timeline, evidence,
-  obligations, effects, runs }`.
-- `POST /v1/tasks/:taskId/transitions` delegates to wrkf `transition.apply`.
-  ACP maps legacy `expectedTaskVersion` to wrkf `expectRevision`, passes
-  `contextHash`, `checkIds`, `runChecks`, `dryRun`, and `idempotencyKey`, then
-  triggers a wrkf effect-delivery tick for non-dry-run mutations.
-- `POST /v1/tasks/:taskId/evidence` delegates to wrkf `evidence.add`. ACP keeps
-  compatibility with older CLI bodies but only sends wrkf fields: `task`,
-  `kind`, `ref`, `actor`, optional `summary`, optional `facts`, and optional
-  `role`.
-- Obligation waive/cancel routes delegate to wrkf `obligation.waive` and
-  `obligation.cancel`.
 - `POST /v1/workflow-participant-runs` starts a wrkf run, launches HRC through
   ACP's role-scoped launcher, stores ACP execution metadata in the run store,
   and binds external HRC metadata back to wrkf.
@@ -360,19 +340,12 @@ not earlier than trigger time.
 Use `acp --help` and subcommand help as the source of truth for flags. The
 current installed task commands are:
 
-- `acp task show`
-- `acp task timeline`
-- `acp task transition`
 - `acp task run`
 - `acp task run-complete`
-- `acp task evidence add`
-- `acp task obligation waive`
-- `acp task obligation cancel`
 
 Other current command families include admin/interface binding management,
 agents, projects, memberships, runtime/session/run inspection, `send`, `tail`,
-`render`, coordination messages, jobs, heartbeats, delivery retries, threads,
-and server lifecycle.
+`render`, coordination messages, jobs, delivery retries, and server lifecycle.
 
 ## Persistence And Concurrency
 
@@ -405,7 +378,7 @@ covers the in-memory kernel.
 ## Known Limits
 
 - `acp-core` still exports the old in-memory workflow kernel while server task
-  lifecycle routes use wrkf. This is a transitional architecture.
+  participant run routes use wrkf.
 - Some CLI compatibility flags remain accepted even when the wrkf-backed server
   route ignores the corresponding old ACP-kernel field.
 - Discord gateway changes require real Discord smoke validation; fake clients

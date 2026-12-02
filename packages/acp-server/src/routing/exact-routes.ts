@@ -8,10 +8,6 @@ import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
 import { handleCreateAdminAgent, handleListAdminAgents } from '../handlers/admin-agents.js'
 import { handleReconcileAdminContributions } from '../handlers/admin-contributions-reconcile.js'
 import {
-  handleListInterfaceIdentities,
-  handleRegisterInterfaceIdentity,
-} from '../handlers/admin-interface-identities.js'
-import {
   handleCreateAdminJob,
   handleListAdminJobs,
   handleValidateAdminJob,
@@ -21,7 +17,6 @@ import { handleCreateAdminProject, handleListAdminProjects } from '../handlers/a
 import { handleAppendSystemEvent, handleListSystemEvents } from '../handlers/admin-system-events.js'
 import { handleCatalogAgentInspection } from '../handlers/agent-inspection.js'
 import { handleCreateAgentPulpitMessage } from '../handlers/agent-pulpit-messages.js'
-import { handleListConversationThreads } from '../handlers/conversation-threads.js'
 import { handleCreateCoordinationMessage } from '../handlers/coordination-messages.js'
 import { handleListFailedDeliveries } from '../handlers/delivery-list-failed.js'
 import { handleGetDeploymentCoherence } from '../handlers/deployment-coherence.js'
@@ -35,7 +30,6 @@ import {
   handleGetManagedResourcesStatus,
   handleReconcileManagedResources,
 } from '../handlers/managed-resources.js'
-import { handleCreateMessage } from '../handlers/messages.js'
 import {
   handleListMobileAuthDevices,
   handleMintMobilePairingCode,
@@ -61,8 +55,6 @@ import {
   handleMobilePairing,
   handleMobileSessionsPage,
 } from '../handlers/mobile.js'
-import { handleOpsDashboardEvents } from '../handlers/ops-dashboard-events.js'
-import { handleOpsDashboardSnapshot } from '../handlers/ops-dashboard-snapshot.js'
 import {
   handlePluginEventsTail,
   handlePluginEventsUpgradeRequired,
@@ -75,13 +67,10 @@ import { handleResetSession } from '../handlers/sessions-reset.js'
 import { handleResolveSession } from '../handlers/sessions-resolve.js'
 import { handleAcpEventWebhook } from '../handlers/webhooks-events.js'
 import { handleWrkqWebhook } from '../handlers/webhooks-wrkq.js'
-import { handleCreateWorkflowInteractRun } from '../handlers/workflow-interact-runs.js'
 import { handleCreateWorkflowParticipantRun } from '../handlers/workflow-participant-runs.js'
 import { handleLaunchWrkfAction } from '../handlers/wrkf-action-launch.js'
-import { handleWrkfDeliverEffects } from '../handlers/wrkf-deliver-effects.js'
 import { handleWrkfPing } from '../handlers/wrkf-ping.js'
 import { handleListWrkqTasks } from '../handlers/wrkq-tasks.js'
-import { handleLaunchSession } from '../launch-role-scoped.js'
 import { withActorAndAuthz } from '../middleware/actor-and-authz.js'
 
 import type { ResolvedAcpServerDeps } from '../deps.js'
@@ -120,14 +109,12 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
       handleCreateInterfaceMessage
     ),
     [exactRouteKey('POST', '/v1/agent-pulpit/messages')]: handleCreateAgentPulpitMessage,
-    [exactRouteKey('POST', '/v1/workflow-interact-runs')]: handleCreateWorkflowInteractRun,
     [exactRouteKey('POST', '/v1/workflow-participant-runs')]: handleCreateWorkflowParticipantRun,
     [exactRouteKey('POST', '/v1/inputs')]: maybeWrapMutatingRoute(
       'POST',
       '/v1/inputs',
       handleCreateInput
     ),
-    [exactRouteKey('POST', '/v1/messages')]: handleCreateMessage,
     [exactRouteKey('POST', '/v1/admin/agents')]: maybeWrapMutatingRoute(
       'POST',
       '/v1/admin/agents',
@@ -146,12 +133,6 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
       handleCreateMembership
     ),
     [exactRouteKey('GET', '/v1/admin/memberships')]: handleListMemberships,
-    [exactRouteKey('POST', '/v1/admin/interface-identities')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/interface-identities',
-      handleRegisterInterfaceIdentity
-    ),
-    [exactRouteKey('GET', '/v1/admin/interface-identities')]: handleListInterfaceIdentities,
     [exactRouteKey('POST', '/v1/admin/system-events')]: maybeWrapMutatingRoute(
       'POST',
       '/v1/admin/system-events',
@@ -190,20 +171,16 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     ),
     [exactRouteKey('GET', '/v1/admin/jobs')]: handleListAdminJobs,
     [exactRouteKey('GET', '/v1/admin/deployment-coherence')]: handleGetDeploymentCoherence,
-    [exactRouteKey('GET', '/v1/conversation/threads')]: handleListConversationThreads,
     [exactRouteKey('POST', '/v1/coordination/messages')]: maybeWrapMutatingRoute(
       'POST',
       '/v1/coordination/messages',
       handleCreateCoordinationMessage
     ),
     [exactRouteKey('GET', '/v1/gateway/deliveries')]: handleListFailedDeliveries,
-    [exactRouteKey('GET', '/v1/ops/session-dashboard/snapshot')]: handleOpsDashboardSnapshot,
-    [exactRouteKey('GET', '/v1/ops/session-dashboard/events')]: handleOpsDashboardEvents,
     [exactRouteKey('GET', '/v1/plugins/events/tail')]: handlePluginEventsTail,
     [exactRouteKey('POST', '/v1/plugins/events/resolve-cursor')]: handleResolvePluginEventCursor,
     [exactRouteKey('GET', '/v1/plugins/events')]: handlePluginEventsUpgradeRequired,
     [exactRouteKey('POST', '/v1/runtime/resolve')]: handleResolveRuntime,
-    [exactRouteKey('POST', '/v1/sessions/launch')]: handleLaunchSession,
     [exactRouteKey('POST', '/v1/sessions/resolve')]: handleResolveSession,
     [exactRouteKey('GET', '/v1/session-refs/events')]: handleSessionRefEvents,
     [exactRouteKey('GET', '/v1/sessions')]: handleListSessions,
@@ -240,11 +217,6 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('POST', '/v1/mobile/auth/enforce')]: handleSetMobileAuthEnforce,
     [exactRouteKey('GET', '/v1/wrkf/ping')]: handleWrkfPing,
     [exactRouteKey('GET', '/v1/wrkq/tasks')]: handleListWrkqTasks,
-    [exactRouteKey('POST', '/v1/wrkf/effects/deliver')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/wrkf/effects/deliver',
-      handleWrkfDeliverEffects
-    ),
     [exactRouteKey('POST', '/v1/wrkf/actions/launch')]: maybeWrapMutatingRoute(
       'POST',
       '/v1/wrkf/actions/launch',

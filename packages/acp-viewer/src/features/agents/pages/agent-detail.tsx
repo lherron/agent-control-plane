@@ -1,13 +1,10 @@
-import { BackLink, ErrorBanner, PageLoading, Pill, StatusDot } from '@/components/primitives'
+import { BackLink, ErrorBanner, PageLoading } from '@/components/primitives'
 import { cn } from '@/lib/cn'
-import { heartbeatTone } from '@/lib/tone'
 import { useQuery } from '@tanstack/react-query'
 import type { CSSProperties } from 'react'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { heartbeatStatus } from '../agent-utils'
 import { AgentAvatar } from '../components/agent-avatar'
-import { AgentHeartbeatTab } from '../components/agent-heartbeat-tab'
 import { AgentJobsTab } from '../components/agent-jobs-tab'
 import { AgentOverviewTab } from '../components/agent-overview-tab'
 import { AgentProjectsTab } from '../components/agent-projects-tab'
@@ -15,18 +12,10 @@ import { AgentPromptTemplateTab } from '../components/agent-prompt-template-tab'
 import { AgentRawTab } from '../components/agent-raw-tab'
 import { AgentScopeTargetsTab } from '../components/agent-scope-targets-tab'
 import { AgentSystemPromptTab } from '../components/agent-system-prompt-tab'
-import { fetchAgentDetail, fetchAgentHeartbeat } from '../data'
+import { fetchAgentDetail } from '../data'
 import { agentPersonality, hasPersonality } from '../personality'
 
-type AgentTab =
-  | 'overview'
-  | 'projects'
-  | 'jobs'
-  | 'heartbeat'
-  | 'scope'
-  | 'template'
-  | 'prompt'
-  | 'raw'
+type AgentTab = 'overview' | 'projects' | 'jobs' | 'scope' | 'template' | 'prompt' | 'raw'
 
 const TABS: ReadonlyArray<{ id: AgentTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -34,7 +23,6 @@ const TABS: ReadonlyArray<{ id: AgentTab; label: string }> = [
   { id: 'template', label: 'Template' },
   { id: 'projects', label: 'Projects' },
   { id: 'jobs', label: 'Jobs' },
-  { id: 'heartbeat', label: 'Heartbeat' },
   { id: 'scope', label: 'Targets' },
   { id: 'raw', label: 'Raw' },
 ]
@@ -48,24 +36,12 @@ export function AgentDetailPage() {
     queryFn: () => fetchAgentDetail(agentId ?? ''),
     enabled: agentId !== undefined && agentId.length > 0,
   })
-  const heartbeatQuery = useQuery({
-    queryKey: ['agents', agentId, 'heartbeat'],
-    queryFn: () => fetchAgentHeartbeat(agentId ?? ''),
-    enabled: activeTab === 'heartbeat' && agentId !== undefined && agentId.length > 0,
-    refetchInterval: 30_000,
-  })
-
   if (agentId === undefined) return <ErrorBanner message="Missing agent id." />
   if (detailQuery.isLoading) return <PageLoading label="Loading" />
   if (detailQuery.error instanceof Error) return <ErrorBanner message={detailQuery.error.message} />
   if (detailQuery.data === undefined) return <ErrorBanner message={`Agent ${agentId} not found.`} />
 
-  const detail = {
-    ...detailQuery.data,
-    heartbeat: heartbeatQuery.data ?? detailQuery.data.heartbeat,
-  }
-  const hb = heartbeatStatus(detail.heartbeat)
-  const tone = heartbeatTone(hb)
+  const detail = detailQuery.data
   const personality = agentPersonality(
     detail.agent.agentId,
     detail.agent.profile,
@@ -80,8 +56,6 @@ export function AgentDetailPage() {
         agentId={detail.agent.agentId}
         displayName={displayName}
         status={detail.agent.status}
-        heartbeat={hb}
-        heartbeatTone={tone}
         jobsCount={detail.jobs.length}
         membershipsCount={detail.memberships.length}
         scopeTargetsCount={detail.scopeTargets.length}
@@ -101,9 +75,6 @@ export function AgentDetailPage() {
           {activeTab === 'overview' && <AgentOverviewTab detail={detail} />}
           {activeTab === 'projects' && <AgentProjectsTab detail={detail} />}
           {activeTab === 'jobs' && <AgentJobsTab detail={detail} />}
-          {activeTab === 'heartbeat' && (
-            <AgentHeartbeatTab detail={detail} loading={heartbeatQuery.isLoading} />
-          )}
           {activeTab === 'scope' && <AgentScopeTargetsTab detail={detail} />}
           {activeTab === 'template' && <AgentPromptTemplateTab detail={detail} />}
           {activeTab === 'prompt' && <AgentSystemPromptTab detail={detail} />}
@@ -118,8 +89,6 @@ interface AgentDossierHeaderProps {
   agentId: string
   displayName: string
   status: string
-  heartbeat: string
-  heartbeatTone: 'success' | 'destructive' | 'warn' | 'muted'
   jobsCount: number
   membershipsCount: number
   scopeTargetsCount: number
@@ -131,8 +100,6 @@ function AgentDossierHeader({
   agentId,
   displayName,
   status,
-  heartbeat,
-  heartbeatTone,
   jobsCount,
   membershipsCount,
   scopeTargetsCount,
@@ -188,10 +155,6 @@ function AgentDossierHeader({
                 <div className="kicker text-accent">A·C·P · agent dossier</div>
                 <div className="mt-2 mono text-[11px] tabular text-muted break-all">{agentId}</div>
               </div>
-              <Pill tone={heartbeatTone} className="mt-4 lg:mt-0">
-                <StatusDot tone={heartbeatTone} pulse={heartbeat === 'alive'} />
-                {heartbeat}
-              </Pill>
             </div>
           </div>
 

@@ -62,7 +62,6 @@ HRC_STATE="${ROOT}/hrc-state"
 AGENTS_DIR="${ROOT}/agents"
 DB_DIR="${ROOT}/db"
 ACP_RUN_DIR="${ROOT}/acp-run"
-ASSETS_DIR="${ROOT}/assets/agents"
 ENV_FILE="${ROOT}/env.sh"
 HRC_PID_FILE="${ROOT}/hrc.pid"
 HRC_LOG="${ROOT}/hrc.log"
@@ -501,7 +500,7 @@ start_acp() {
     kill_pidfile "${ACP_PID_FILE}"
   fi
 
-  mkdir -p "${ACP_RUN_DIR}" "${ASSETS_DIR}"
+  mkdir -p "${ACP_RUN_DIR}"
   log "starting ephemeral acp-server on 127.0.0.1:${port} → ${ACP_LOG}"
   (
     cd "${REPO_ROOT}"
@@ -516,7 +515,6 @@ start_acp() {
     ACP_ADMIN_DB_PATH="${DB_DIR}/acp-admin.db" \
     ACP_JOBS_DB_PATH="${DB_DIR}/acp-jobs.db" \
     ACP_CONVERSATION_DB_PATH="${DB_DIR}/acp-conversation.db" \
-    ACP_AGENT_ASSETS_DIR="${ASSETS_DIR}" \
     ACP_RUNTIME_DIR="${ACP_RUN_DIR}" \
     ACP_CAP_CATALOG_STATE_DIR="${ROOT}/cap-catalog" \
     ACP_MEDIA_STATE_DIR="${ROOT}" \
@@ -593,7 +591,6 @@ export ACP_PORT='${port}'
 export ACP_INTERFACE_DB_PATH='${DB_DIR}/acp-interface.db'
 export ACP_STATE_DB_PATH='${DB_DIR}/acp-state.db'
 export ACP_COORD_DB_PATH='${DB_DIR}/acp-coordination.db'
-export ACP_AGENT_ASSETS_DIR='${ASSETS_DIR}'
 export ACP_MEDIA_STATE_DIR='${ROOT}'
 export ACP_RUNTIME_DIR='${ACP_RUN_DIR}'
 EOF
@@ -607,7 +604,7 @@ cmd_up() {
 
   TEARDOWN_ON_EXIT=1
   sweep_stale_roots
-  mkdir -p "${ROOT}" "${HRC_RUN_DIR}" "${HRC_STATE}" "${AGENTS_DIR}" "${DB_DIR}" "${ACP_RUN_DIR}" "${ASSETS_DIR}"
+  mkdir -p "${ROOT}" "${HRC_RUN_DIR}" "${HRC_STATE}" "${AGENTS_DIR}" "${DB_DIR}" "${ACP_RUN_DIR}"
   printf '%s\n' "$$" > "${ROOT}/owner.pid"
   provision_build
   provision_agents

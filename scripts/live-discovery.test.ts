@@ -30,18 +30,18 @@ describe('live ACP discovery', () => {
   test('param route is reported with its family, handler and the handler file it imports from', async () => {
     const root = tmpRoot()
     writeText(
-      join(root, 'packages/acp-server/src/handlers/workflow-tasks.ts'),
-      'export function handleGetWorkflowTask(): Response { return new Response("ok") }\nexport function handleOther(): Response { return new Response("ok") }\n'
+      join(root, 'packages/acp-server/src/handlers/wrkq-tasks.ts'),
+      'export function handleGetWrkqTask(): Response { return new Response("ok") }\nexport function handleOther(): Response { return new Response("ok") }\n'
     )
     writeText(
       join(root, 'packages/acp-server/src/routing/param-routes.ts'),
       `import {
-  handleGetWorkflowTask,
+  handleGetWrkqTask,
   handleOther,
-} from '../handlers/workflow-tasks.js'
+} from '../handlers/wrkq-tasks.js'
 export function buildParamRoutes() {
   return [
-    createParamRoute('GET', '/v1/tasks/:taskId', handleGetWorkflowTask),
+    createParamRoute('GET', '/v1/wrkq/tasks/:taskId', handleGetWrkqTask),
     createParamRoute('POST', '/v1/other/:id', handleOther),
   ]
 }
@@ -50,10 +50,10 @@ export function buildParamRoutes() {
 
     const routes = await collectRouteSummaries(root)
 
-    expect(routes.find((route) => route.key === 'GET /v1/tasks/:taskId')).toMatchObject({
-      family: 'tasks',
-      handler: 'handleGetWorkflowTask',
-      handlerSource: 'packages/acp-server/src/handlers/workflow-tasks.ts',
+    expect(routes.find((route) => route.key === 'GET /v1/wrkq/tasks/:taskId')).toMatchObject({
+      family: 'wrkq',
+      handler: 'handleGetWrkqTask',
+      handlerSource: 'packages/acp-server/src/handlers/wrkq-tasks.ts',
       source: 'packages/acp-server/src/routing/param-routes.ts',
     })
   })

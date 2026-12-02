@@ -544,80 +544,6 @@ describe('acp CLI smoke fixtures', () => {
     expect(result.stdout).not.toMatch(/\bapplied\b/i)
   })
 
-  test('task transition --evidence kind=ref sends inlineEvidence in the transition POST', async () => {
-    const fetchQueue = createFetchQueue([
-      {
-        body: {
-          task: {
-            taskId: 'T-10001',
-            projectId: 'agent-spaces',
-            workflow: { id: 'basic', version: 1, hash: 'sha256:test' },
-            state: { status: 'closed', outcome: 'success' },
-            version: 2,
-            goal: 'demo',
-            roleBindings: { owner: { kind: 'agent', id: 'smokey' } },
-            createdAt: '2026-05-09T00:00:00.000Z',
-            updatedAt: '2026-05-09T00:00:00.000Z',
-          },
-          event: {
-            eventId: 'wevt_1',
-            taskId: 'T-10001',
-            workflow: { id: 'basic', version: 1, hash: 'sha256:test' },
-            type: 'transition.applied',
-            actor: { kind: 'agent', id: 'smokey' },
-            observedTaskVersion: 1,
-            nextTaskVersion: 2,
-            idempotencyKey: 'smoke:transition',
-            payload: { transitionId: 'close_success' },
-            createdAt: '2026-05-09T00:00:00.000Z',
-          },
-          effects: [],
-        },
-        assert(request) {
-          expect(request.method).toBe('POST')
-          expect(new URL(request.url).pathname).toBe('/v1/tasks/T-10001/transitions')
-          expect(request.body).toMatchObject({
-            transitionId: 'close_success',
-            role: 'owner',
-            expectedTaskVersion: 1,
-            inlineEvidence: [{ kind: 'completion_note', ref: 'artifact://done' }],
-            idempotencyKey: 'smoke:transition',
-            actor: { agentId: 'smokey' },
-          })
-        },
-      },
-    ])
-
-    const result = await runCli(
-      [
-        'task',
-        'transition',
-        '--task',
-        'T-10001',
-        '--transition',
-        'close_success',
-        '--actor',
-        'smokey',
-        '--role',
-        'owner',
-        '--expected-version',
-        '1',
-        '--evidence',
-        'completion_note=artifact://done',
-        '--idempotency-key',
-        'smoke:transition',
-        '--json',
-      ],
-      { fetchImpl: fetchQueue.fetchImpl }
-    )
-
-    expect(result.exitCode).toBe(0)
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      task: { taskId: 'T-10001', state: { status: 'closed' } },
-      event: { payload: { transitionId: 'close_success' } },
-    })
-  })
-
   test('job create --trigger/--input flags POST /v1/admin/jobs with parsed event trigger and input JSON', async () => {
     const fetchQueue = createFetchQueue([
       {
@@ -678,12 +604,5 @@ describe('acp CLI smoke fixtures', () => {
 
     expect(result.exitCode).toBe(2)
     expect(result.stderr).toContain("unknown command 'does-not-exist'")
-  })
-
-  test('unknown task obligation subcommand exits 2 naming the subcommand', async () => {
-    const result = await runCli(['task', 'obligation', 'expire'])
-
-    expect(result.exitCode).toBe(2)
-    expect(result.stderr).toContain("unknown command 'expire'")
   })
 })

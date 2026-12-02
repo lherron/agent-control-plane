@@ -14,27 +14,12 @@ import { resolveConcreteSessionId } from './session-shared.js'
 import {
   type CommandDependencies,
   type CommandOutput,
-  asText,
-  createRawRequesterFromParsed,
   renderJsonOrTable,
   resolveEnv,
   resolveOptionalActorAgentId,
   resolveServerUrl,
 } from './shared.js'
 
-type CaptureResponse = {
-  text: string
-}
-
-/**
- * Render the session view.
- *
- * Default mode (**replay-backed**): fetches `/sessions/{id}/events` and
- * reduces the event stream into a rendered text view via a state fold.
- *
- * Snapshot mode (`--source capture`): fetches `/sessions/{id}/capture`
- * for a point-in-time capture snapshot — clearly labeled as such.
- */
 export async function runRenderCommand(
   args: string[],
   deps: CommandDependencies = {}
@@ -58,18 +43,12 @@ export async function runRenderCommand(
   requireNoPositionals(parsed)
 
   const source = readStringFlag(parsed, '--source') ?? 'replay'
-  if (source !== 'replay' && source !== 'capture') {
-    throw new CliUsageError('--source must be "replay" or "capture"')
+  if (source !== 'replay') {
+    throw new CliUsageError('--source must be "replay"')
   }
 
   const sessionId = await resolveConcreteSessionId(parsed, deps)
 
-  // ---------- Capture / snapshot mode ----------
-  if (source === 'capture') {
-    return renderFromCapture(parsed, sessionId, deps)
-  }
-
-  // ---------- Replay-backed mode (default) ----------
   return renderFromReplay(parsed, sessionId, deps)
 }
 
@@ -133,35 +112,4 @@ async function renderFromReplay(
   }
 
   return renderJsonOrTable(parsed, body, () => view.text)
-}
-
-// ---------------------------------------------------------------------------
-// Capture / snapshot render
-// ---------------------------------------------------------------------------
-
-async function renderFromCapture(
-  parsed: ReturnType<typeof parseArgs>,
-  sessionId: string,
-  deps: CommandDependencies
-): Promise<CommandOutput> {
-  const requester = createRawRequesterFromParsed(parsed, deps)
-  const capture = await requester.requestJson<CaptureResponse>({
-    method: 'GET',
-    path: `/v1/sessions/${encodeURIComponent(sessionId)}/capture`,
-  })
-
-  const body = {
-    sessionId,
-    source: 'capture',
-    frame: {
-      kind: 'capture-snapshot',
-      text: capture.text,
-    },
-  }
-
-  if (hasFlag(parsed, '--table') && !hasFlag(parsed, '--json')) {
-    return asText(capture.text)
-  }
-
-  return renderJsonOrTable(parsed, body, () => capture.text)
 }

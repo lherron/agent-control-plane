@@ -9,11 +9,7 @@ import { type AcpStateStore, openAcpStateStore } from 'acp-state-store'
 import type { SessionRef } from 'agent-scope'
 import { type CoordinationStore, openCoordinationStore } from 'coordination-substrate'
 
-import {
-  type StubWrkqStoreAdapter,
-  WRKQ_TEST_SEED,
-  createStubWrkqStoreAdapter,
-} from './wrkq-store-stub.js'
+import { WRKQ_TEST_SEED } from './wrkq-test-seed.js'
 
 type CliExitResult = {
   stdout: string
@@ -51,7 +47,6 @@ export type SeedStack = {
   stateStore: AcpStateStore
   seed: typeof WRKQ_TEST_SEED
   server: AcpServer
-  wrkqStore: StubWrkqStoreAdapter
   cleanup(): void
 }
 
@@ -172,10 +167,8 @@ export function createSeedStack(options: SeedStackOptions = {}): SeedStack {
   const coordStore = openCoordinationStore(coordDbPath)
   const interfaceStore = openInterfaceStore({ dbPath: interfaceDbPath })
   const stateStore = openAcpStateStore({ dbPath: stateDbPath })
-  const wrkqStore = createStubWrkqStoreAdapter()
 
   const serverDeps: AcpServerDeps = {
-    wrkqStore,
     coordStore,
     interfaceStore,
     stateStore,
@@ -223,7 +216,6 @@ export function createSeedStack(options: SeedStackOptions = {}): SeedStack {
     stateStore,
     seed: WRKQ_TEST_SEED,
     server,
-    wrkqStore,
     cleanup() {
       coordStore.close()
       interfaceStore.close()

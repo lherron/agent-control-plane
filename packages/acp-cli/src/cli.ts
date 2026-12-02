@@ -19,8 +19,6 @@ import { runAgentPulpitCommand } from './commands/agent-pulpit.js'
 import { runAgentCommand } from './commands/agent.js'
 import { runC2Command } from './commands/c2.js'
 import { runDeliveryCommand } from './commands/delivery.js'
-import { runHeartbeatCommand } from './commands/heartbeat.js'
-import { runInterfaceIdentityCommand } from './commands/interface-identity.js'
 import { runJobRunCommand } from './commands/job-run.js'
 import { runJobCommand } from './commands/job.js'
 import { runMembershipCommand } from './commands/membership.js'
@@ -35,15 +33,8 @@ import { runSessionCommand } from './commands/session.js'
 import type { CommandDependencies, CommandOutput } from './commands/shared.js'
 import { runSystemEventCommand } from './commands/system-event.js'
 import { runTailCommand } from './commands/tail.js'
-import { runTaskEvidenceAddCommand } from './commands/task-evidence-add.js'
-import { runTaskObligationCancelCommand } from './commands/task-obligation-cancel.js'
-import { runTaskObligationWaiveCommand } from './commands/task-obligation-waive.js'
 import { runTaskRunCompleteCommand } from './commands/task-run-complete.js'
 import { runTaskRunCommand } from './commands/task-run.js'
-import { runTaskShowCommand } from './commands/task-show.js'
-import { runTaskTimelineCommand } from './commands/task-timeline.js'
-import { runTaskTransitionCommand } from './commands/task-transition.js'
-import { runThreadCommand } from './commands/thread.js'
 import { runServerCommand } from './server-runtime.js'
 
 type GlobalOptions = {
@@ -175,46 +166,6 @@ function tabular(cmd: Command): Command {
 function addTaskCommands(program: Command, deps: CommandDependencies): void {
   const task = program.command('task').description('manage ACP workflow tasks')
 
-  common(task.command('show').description('show one task'))
-    .requiredOption('--task <taskId>')
-    .option('--role <role>')
-    .action(runLeaf(deps, [], runTaskShowCommand))
-
-  common(task.command('timeline').description('show a workflow task execution timeline'))
-    .requiredOption('--task <taskId>')
-    .option('--since <when>')
-    .option('--until <when>')
-    .option('--only <kinds>')
-    .option('--skip <kinds>')
-    .option('--rejections-only')
-    .option('-v, --verbose')
-    .option('--markdown')
-    .option('--plain')
-    .option('--no-color')
-    .option('--no-hrc')
-    .option('--hrc-detail <mode>')
-    .option('--hrc-kinds <csv>')
-    .option('--hrc-all-kinds')
-    .option('--hrc-socket <path>')
-    .option('--hrc-anchor <mode>')
-    .option('--hrc-event-window <seconds>')
-    .option('--width <n>')
-    .action(runLeaf(deps, [], runTaskTimelineCommand))
-
-  common(task.command('transition').description('apply one workflow transition'))
-    .requiredOption('--task <taskId>')
-    .requiredOption('--transition <transitionId>')
-    .requiredOption('--role <role>')
-    .option('--expected-version <n>')
-    .requiredOption('--idempotency-key <key>')
-    .option('--context-hash <hash>')
-    .option('--evidence <kind=ref>', 'inline transition evidence', repeatable(), [])
-    .option('--evidence-ref <ref>', 'attached evidence reference', repeatable(), [])
-    .option('--waiver-ref <obligationId>', 'waiver obligation id', repeatable(), [])
-    .option('--run <runId>')
-    .option('--as <actorRef>', 'actor alias (agent:id normalizes to id)')
-    .action(runLeaf(deps, [], runTaskTransitionCommand))
-
   common(task.command('run').description('start or resume a workflow participant run'))
     .requiredOption('--task <taskId>')
     .requiredOption('--role <role>')
@@ -241,38 +192,6 @@ function addTaskCommands(program: Command, deps: CommandDependencies): void {
     .option('--idempotency-key <key>')
     .option('--as <actorRef>', 'actor alias (agent:id normalizes to id)')
     .action(runLeaf(deps, [], runTaskRunCompleteCommand))
-
-  const evidence = task.command('evidence').description('manage task evidence')
-  common(evidence.command('add').description('attach evidence to a task'))
-    .requiredOption('--task <taskId>')
-    .requiredOption('--kind <kind>')
-    .requiredOption('--ref <ref>')
-    .requiredOption('--idempotency-key <key>')
-    .option('--role <role>')
-    .option('--run-id <runId>')
-    .option('--supervisor-run-id <runId>')
-    .option('--supervisor-run <runId>', 'alias for --supervisor-run-id')
-    .option('--participant-run-id <runId>')
-    .option('--summary <text>')
-    .option('--from-run <participantRunId>')
-    .option('--as <actorRef>', 'actor alias (agent:id normalizes to id)')
-    .action(runLeaf(deps, [], runTaskEvidenceAddCommand))
-
-  const obligation = task.command('obligation').description('manage task obligations')
-  common(obligation.command('waive').description('waive a task obligation'))
-    .requiredOption('--task <taskId>')
-    .requiredOption('--obligation <obligationId>')
-    .requiredOption('--reason <text>')
-    .option('--evidence-ref <ref>', 'waiver evidence reference', repeatable(), [])
-    .requiredOption('--idempotency-key <key>')
-    .action(runLeaf(deps, [], runTaskObligationWaiveCommand))
-
-  common(obligation.command('cancel').description('cancel a task obligation'))
-    .requiredOption('--task <taskId>')
-    .requiredOption('--obligation <obligationId>')
-    .option('--reason <text>')
-    .requiredOption('--idempotency-key <key>')
-    .action(runLeaf(deps, [], runTaskObligationCancelCommand))
 }
 
 function addActionCommands(program: Command, deps: CommandDependencies): void {
@@ -429,18 +348,6 @@ function addGovernanceCommands(program: Command, deps: CommandDependencies): voi
     .requiredOption('--project <projectId>')
     .action(runLeaf(deps, ['list'], runMembershipCommand))
 
-  const identity = program
-    .command('interface')
-    .description('manage interface identities')
-    .command('identity')
-    .description('manage interface identities')
-  common(identity.command('register').description('register one interface identity'))
-    .requiredOption('--gateway <id>')
-    .requiredOption('--external-id <ref>')
-    .option('--display-name <name>')
-    .option('--linked-agent <agentId>')
-    .action(runLeaf(deps, ['register'], runInterfaceIdentityCommand))
-
   const systemEvent = program.command('system-event').description('append or list system events')
   common(systemEvent.command('push').description('append one system event'))
     .requiredOption('--project <projectId>')
@@ -465,7 +372,7 @@ function addRuntimeCommands(program: Command, deps: CommandDependencies): void {
     .action(runLeaf(deps, ['resolve'], runRuntimeCommand))
 
   const session = program.command('session').description('resolve, inspect, and control sessions')
-  for (const name of ['resolve', 'list', 'show', 'runs', 'reset', 'interrupt', 'capture']) {
+  for (const name of ['resolve', 'list', 'show', 'runs', 'reset', 'interrupt']) {
     tabular(session.command(name).description(`${name} sessions`))
       .option('--session <sessionId>')
       .option('--scope-ref <scopeRef>')
@@ -473,13 +380,6 @@ function addRuntimeCommands(program: Command, deps: CommandDependencies): void {
       .option('--project <projectId>')
       .action(runLeaf(deps, [name], runSessionCommand))
   }
-  tabular(session.command('attach-command').description('get a session attach command'))
-    .option('--session <sessionId>')
-    .option('--scope-ref <scopeRef>')
-    .option('--lane-ref <laneRef>')
-    .option('--project <projectId>')
-    .action(runLeaf(deps, ['attach-command'], runSessionCommand))
-
   const run = program.command('run').description('inspect or cancel runs')
   tabular(run.command('show').description('show one run'))
     .requiredOption('--run <runId>')
@@ -547,12 +447,12 @@ function addRuntimeCommands(program: Command, deps: CommandDependencies): void {
     .option('--project <projectId>')
     .action(runLeaf(deps, [], runTailCommand))
 
-  tabular(program.command('render').description('render a session replay or capture'))
+  tabular(program.command('render').description('render a session replay'))
     .option('--session <sessionId>')
     .option('--scope-ref <scopeRef>')
     .option('--lane-ref <laneRef>')
     .option('--project <projectId>')
-    .option('--source <replay|capture>')
+    .option('--source <replay>')
     .action(runLeaf(deps, [], runRenderCommand))
 }
 
@@ -687,21 +587,6 @@ function addCoordinationCommands(program: Command, deps: CommandDependencies): v
     .option('--timeout <ms>', 'timeout in ms (default: 600000)')
     .action(runLeaf(deps, ['wait'], runJobRunCommand))
 
-  const heartbeat = program.command('heartbeat').description('set heartbeats or trigger wakes')
-  common(heartbeat.command('set').description('set one heartbeat'))
-    .requiredOption('--agent <agentId>')
-    .option('--source <source>')
-    .option('--note <note>')
-    .option('--scope <scopeRef>')
-    .option('--lane <laneRef>')
-    .action(runLeaf(deps, ['set'], runHeartbeatCommand))
-  common(heartbeat.command('wake').description('trigger one wake request'))
-    .requiredOption('--agent <agentId>')
-    .option('--reason <reason>')
-    .option('--scope <scopeRef>')
-    .option('--lane <laneRef>')
-    .action(runLeaf(deps, ['wake'], runHeartbeatCommand))
-
   const delivery = program.command('delivery').description('retry or list failed deliveries')
   tabular(delivery.command('retry').description('retry one failed delivery'))
     .requiredOption('--delivery <deliveryRequestId>')
@@ -714,21 +599,6 @@ function addCoordinationCommands(program: Command, deps: CommandDependencies): v
     .option('--limit <n>')
     .option('--project <projectId>')
     .action(runLeaf(deps, ['list-failed'], runDeliveryCommand))
-
-  const thread = program.command('thread').description('inspect conversation threads')
-  tabular(thread.command('list').description('list threads'))
-    .option('--project <projectId>')
-    .option('--scope-ref <scopeRef>')
-    .option('--lane-ref <laneRef>')
-    .action(runLeaf(deps, ['list'], runThreadCommand))
-  tabular(thread.command('show').description('show one thread'))
-    .requiredOption('--thread <threadId>')
-    .action(runLeaf(deps, ['show'], runThreadCommand))
-  tabular(thread.command('turns').description('list thread turns'))
-    .requiredOption('--thread <threadId>')
-    .option('--since <cursor>')
-    .option('--limit <n>')
-    .action(runLeaf(deps, ['turns'], runThreadCommand))
 }
 
 export function buildProgram(

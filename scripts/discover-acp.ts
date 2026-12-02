@@ -124,7 +124,7 @@ Areas:
   all         Search routes, packages, and CLI together
 
 Examples:
-  bun scripts/discover-acp.ts routes "GET /v1/tasks/:taskId"
+  bun scripts/discover-acp.ts routes "GET /v1/wrkq/tasks/:taskId"
   bun scripts/discover-acp.ts routes wrkf --json
   bun scripts/discover-acp.ts packages acp-server
   bun scripts/discover-acp.ts cli "task timeline"

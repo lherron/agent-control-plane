@@ -54,7 +54,6 @@ export const handleGetAdminAgentDetail: RouteHandler = async ({ params, deps }) 
         projectId: job.projectId,
       },
     }))
-  const heartbeat = deps.adminStore.heartbeats.get(agentId)
   const scopeTargets: Array<{ scopeRef: string; laneRef: string; source: 'membership' | 'job' }> =
     []
   const seenScopeTargets = new Set<string>()
@@ -79,14 +78,12 @@ export const handleGetAdminAgentDetail: RouteHandler = async ({ params, deps }) 
     agent: (await withProfileAvatars(deps, [agent]))[0] ?? { ...agent, profile: undefined },
     memberships,
     jobs,
-    ...(heartbeat !== undefined ? { heartbeat } : {}),
     scopeTargets,
     provenance: [
       provenance('admin_store.agents', true),
       provenance('admin_store.projects', true),
       provenance('admin_store.memberships', true),
       provenance('jobs_store.jobs', deps.jobsStore !== undefined),
-      provenance('admin_store.agent_heartbeats', true),
     ],
   }
 
