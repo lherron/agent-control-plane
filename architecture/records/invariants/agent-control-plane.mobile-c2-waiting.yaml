@@ -1,0 +1,45 @@
+id: agent-control-plane.mobile-c2-waiting
+kind: invariant
+status: active
+owner_project: agent-control-plane
+scope: ACP mobile C2 Waiting snapshot selection and refresh telemetry
+predicate: >
+  ACP owns the opt-in Waiting projection of the C2 wire-2 snapshot. The
+  existing full response remains the default. Waiting preserves the source
+  revision, freshness, global counts, capabilities, and exact action entries
+  and fences. Its feed keeps the source order and row values for the selected
+  waiting and answerable items, their live dependencies, and active batch
+  siblings. Retention matches the complete mobile identity, seat.sessionRef
+  plus "#" plus itemId, against the current source feed. The client resets
+  after when the view or retained set changes. More than 32 distinct retained
+  identities selects the full response. C2 retains authority for action data,
+  record fences, and delivery policy.
+  Snapshot telemetry distinguishes successful HRC asks read times from C2
+  projection time. Cache-only rebuilds preserve those source timestamps.
+  The exact POST /v1/mobile/c2/v2/refresh-trace route uses the shared strict
+  mobile gate, requiring an unscoped paired device off socket loopback
+  regardless of the mobile enforcement flag. ACP admits at most 2 KiB of
+  validated paint metadata. A UUID correlates the paint with the applied GET.
+  The telemetry contains bounded counts and timings, with no card contents,
+  seat identities, action fence values, or credentials. The POST creates no
+  C2 card, seat, or action effect.
+authority: Daedalus approval of T-15255 specification etag 6 in response to EN-70906, 2026-12-02
+source:
+  - wrkq:T-15255
+  - wrkq:T-15254
+  - packages/acp-server/src/c2/routes.ts
+  - packages/acp-server/src/c2/controller-host.ts
+  - packages/acp-server/src/c2/hrc-adapter.ts
+  - packages/acp-server/src/mobile-auth/gate.ts
+required_tests:
+  - T-15255 etag 6 source-equivalence, dependency, fence, collision, stale and revision acceptance
+  - T-15255 etag 6 cache-only source age, strict trace admission and paired paint correlation acceptance
+last_verified: >
+  2026-12-02 design reviewed against C2 card identity and fence contracts,
+  the ACP cache and shared gate, and the mobile consumer agreement.
+  Implementation and installed acceptance are pending.
+reopen_when:
+  - Waiting selection, identity, revision validity, or source fence fidelity changes
+  - Source timestamps, trace access, payload bounds, or C2 effects change
+supersedes: []
+superseded_by: null
