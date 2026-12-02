@@ -42,6 +42,11 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `package:gateway-discord`
 - Surface: `package:gateway-ios`
 - Surface: `route:GET /v1/admin/interface-identities @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/options @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads/:id/open @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/conversation/threads @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/conversation/threads/:threadId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/conversation/threads/:threadId/turns @ packages/acp-server/src/routing/param-routes.ts`

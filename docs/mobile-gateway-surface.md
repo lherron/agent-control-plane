@@ -47,11 +47,45 @@ Routes:
 | `GET /v2/mobile/sessions` | http | Paginated session index. |
 | `GET /v2/mobile/dashboard` | websocket | Dashboard snapshot over the paginated, federation-aware session index. |
 | `/v1/mobile/c2/v2/*` (`snapshot`, `actions`, `actions/:requestId`, `artifacts/:id`) | http | C2 mobile cards host (`packages/acp-server/src/c2/`). The v1 C2 paths (`/v1/mobile/c2/cards`, `actions`, `artifacts`) answer `410 wire_version_unsupported`. |
+| `GET /v1/mobile/c2/threads`, `GET /v1/mobile/c2/threads/:id` | http | C2 thread rows and thread detail. |
+| `GET /v1/mobile/c2/threads/options`, `POST /v1/mobile/c2/threads`, `POST /v1/mobile/c2/threads/:id/open` | http | C2 composer options, dedicated-seat creation and session navigation. |
 | `GET /v1/mobile/sessions/:hostSessionId/attach-info` | http | Loopback-only attach descriptor for an embedded terminal (HRCMac). |
 | `POST /v1/mobile/auth/pairing-code` | http | Loopback-only. Mint the single outstanding pairing code. |
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
 | `POST /v1/mobile/auth/devices/revoke` | http | Loopback-only. Revoke one device's bearer token. |
 | `POST /v1/mobile/auth/enforce` | http | Loopback-only. Arm/disarm bearer enforcement. |
+
+### C2 threads
+
+List returns `{ok:true, threads}`, oldest first with a numeric ID tiebreak.
+Use `id` as the row key. `title` may change after creation. Rows include
+`projectId`, `createdAt`, `updatedAt`, `completedAt`, `lastActivityAt`,
+`state`, `closed`, `seatKind`, `canOpen` and `seats`. Closed rows stay in
+the list for 24 hours and have a null `state`. `lastActivityAt` includes
+seat activity and thread updates. The detail route returns `{ok:true, thread}`
+with the same fields plus `note`, `outcome` and `coveredTasks`
+(`id`, `title`, `state`).
+
+Options accepts `?project=<projectId>` and returns `projects`, `agents` and
+`defaultAgent` from the C2 composer catalog. Create takes
+`{requestId, project, agent, title, note?}`. The mobile adapter stores the
+explicit title and uses the nonblank note or the title as the first prompt.
+Reuse the same request ID and body on retry. The shared service uses one
+initial HRC invoke per thread and reconciles uncertain admissions from HRC.
+
+A committed Create returns HTTP 200 with `created:true` and `threadId`.
+Only `outcome:"created"` has `ok:true`. A `seat_record_refused` partial
+can be repaired by retrying Create with its original key and body. For
+`start_failed` or `unknown_outcome` with a `seatScopeRef`, use Open.
+`work_refused` with `started:true` means the first prompt was admitted.
+
+Open takes `{requestId}` and, on success, returns `session` with
+`sessionRef`, `hostSessionId`, `generation`, `runtimeId`, `scopeRef`,
+`laneRef` and `nodeId`. Navigate using that identity. A successful key
+replays for two minutes while that exact runtime remains current.
+`session_changed` requires a new Open action. A bookmark opens its current
+running session. Legacy and seatless threads are read-only. Wire refusals use
+400, missing thread 404, key conflicts 409, and unconfirmed outcomes 503.
 
 Jobhunt routes use the **strict** mobile auth class: a loopback socket peer or a
 valid paired bearer is required even when global enforcement is off. The

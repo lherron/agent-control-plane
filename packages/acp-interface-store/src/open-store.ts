@@ -5,6 +5,7 @@ import { writeLogLine } from 'acp-core'
 
 import { DeliveryTargetResolver } from './delivery-target-resolver.js'
 import { BindingRepo } from './repos/binding-repo.js'
+import { C2ThreadRequestRepo } from './repos/c2-thread-request-repo.js'
 import { DeliveryRequestRepo } from './repos/delivery-request-repo.js'
 import { DiscordLedgerDeliveryRepo } from './repos/discord-ledger-delivery-repo.js'
 import { DiscordLedgerProjectionRepo } from './repos/discord-ledger-projection-repo.js'
@@ -21,6 +22,7 @@ export interface OpenInterfaceStoreOptions {
 
 export interface InterfaceStore {
   readonly sqlite: SqliteDatabase
+  readonly c2ThreadRequests: C2ThreadRequestRepo
   readonly bindings: BindingRepo
   readonly deliveries: DeliveryRequestRepo
   readonly discordLedgerDeliveries: DiscordLedgerDeliveryRepo
@@ -57,6 +59,18 @@ function addColumnIfMissing(sqlite: SqliteDatabase, table: string, columnDef: st
 
 function initializeSchema(sqlite: SqliteDatabase): void {
   sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS c2_thread_initial_starts (
+      thread_id TEXT PRIMARY KEY,
+      admitted INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS c2_thread_opens (
+      request_id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      recorded_at INTEGER NOT NULL,
+      session_json TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS interface_bindings (
       binding_id TEXT PRIMARY KEY,
       gateway_id TEXT NOT NULL,
@@ -552,6 +566,7 @@ export function openInterfaceStore(options: OpenInterfaceStoreOptions): Interfac
 
   const store = {
     sqlite,
+    c2ThreadRequests: new C2ThreadRequestRepo(context),
     bindings,
     deliveries,
     discordLedgerDeliveries: new DiscordLedgerDeliveryRepo(context),

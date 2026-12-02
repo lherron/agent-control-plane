@@ -84,9 +84,10 @@ export async function submitThreadPrompt(
   scopeRef: string,
   requestId: string,
   body: string,
-  ensure: boolean
+  ensure: boolean,
+  reserveInitialStart?: () => boolean
 ) {
-  if (!client.invoke || (ensure && !client.ensureTarget))
+  if (!client.invoke || ((ensure || reserveInitialStart) && !client.ensureTarget))
     throw new Error('thread_submission_unavailable')
   const { intent } = await client.resolveRuntimeIntent({
     scopeRef,
@@ -95,9 +96,22 @@ export async function submitThreadPrompt(
     preferredMode: 'headless',
   })
   const sessionRef = `${scopeRef}/lane:main`
-  if (ensure) await client.ensureTarget?.({ sessionRef, runtimeIntent: intent })
+  let target = sessionRef
+  if (reserveInitialStart) {
+    const [existing] = await threadSeats(client, scopeRef)
+    const ensured = existing
+      ? undefined
+      : await client.ensureTarget?.({ sessionRef, runtimeIntent: intent })
+    const hostSessionId = existing?.hostSessionId ?? ensured?.activeHostSessionId
+    if (!hostSessionId || (existing?.generation ?? ensured?.generation) !== 1)
+      throw new Error('initial_thread_session_unconfirmed')
+    target = hostSessionId
+  } else if (ensure) {
+    await client.ensureTarget?.({ sessionRef, runtimeIntent: intent })
+  }
+  if (reserveInitialStart && !reserveInitialStart()) return undefined
   return client.invoke({
-    target: sessionRef,
+    target,
     body,
     origin: { principalRef: 'agent:lance' },
     runtimeIntent: intent,

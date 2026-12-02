@@ -1,10 +1,12 @@
 /** Lance's thread writes, with wrkq replay/fences and explicit HRC partial outcomes. */
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { type WorkClient, WorkRpcError } from '@wrkq/client'
 import { HrcDomainError, isTerminalRuntimeStatus } from 'hrc-core'
 import { agentCatalogResponseSchema } from 'spaces-aspc-protocol/agent-inspection'
 import type { ResolvedAcpServerDeps } from '../deps.js'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
+import { sessionRef } from '../handlers/mobile-session-projection.js'
 import { mapLimit } from './hrc-adapter.js'
 import {
   archiveThreadSeat,
@@ -13,8 +15,45 @@ import {
   threadSeats,
   writeThreadWork,
 } from './thread-hrc.js'
+import {
+  type ProjectedThreadSeat,
+  THREAD_WINDOW_MS,
+  type ThreadSession,
+  projectThreadSeats,
+  rankedThreadSeats,
+  standingThreadSeat,
+  threadSeatState,
+} from './thread-projection.js'
 
-export class ThreadRequestError extends Error {}
+export class ThreadRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400
+  ) {
+    super(message)
+  }
+}
+const OPEN_REPLAY_MS = 2 * 60 * 1000
+type OpenResult =
+  | {
+      ok: true
+      outcome: 'already_running' | 'resumed' | 'started'
+      threadId: string
+      seatScopeRef: string
+      session: ThreadSession
+      replayed?: true
+    }
+  | {
+      ok: false
+      outcome: 'seat_refused' | 'start_failed' | 'unknown_outcome'
+      reason: string
+      threadId: string
+      seatScopeRef?: string
+    }
+
+export function missingThreadRecord(error: unknown): boolean {
+  return error instanceof WorkRpcError && /NOT_FOUND/.test(error.domainCode ?? '')
+}
 export type Thread = Awaited<ReturnType<WorkClient['wrkq']['task']['show']>>
 const LANCE = 'agent:lance'
 const TERMINAL = new Set(['completed', 'archived', 'cancelled', 'deleted'])
@@ -36,7 +75,7 @@ export function ownScope(scope: string, id: string): boolean {
     scope.endsWith(`:task:${id}`)
   )
 }
-export async function seatRecord(client: WorkClient, id: string): Promise<string | null> {
+async function readSeatRecord(client: WorkClient, id: string) {
   try {
     const { ext } = await client.wrkq.ext.show({
       subject: { task: id },
@@ -45,11 +84,16 @@ export async function seatRecord(client: WorkClient, id: string): Promise<string
       id: 'seat',
     })
     const scope = ext.body['scopeRef']
-    return typeof scope === 'string' && ownScope(scope, id) ? scope : null
+    return typeof scope === 'string' && ownScope(scope, id)
+      ? { scope, mobileInitial: ext.body['mobileInitial'] === true }
+      : null
   } catch (error) {
     if (error instanceof WorkRpcError && /NOT_FOUND/.test(error.domainCode ?? '')) return null
     throw error
   }
+}
+export async function seatRecord(client: WorkClient, id: string): Promise<string | null> {
+  return (await readSeatRecord(client, id))?.scope ?? null
 }
 export async function readThread(client: WorkClient, id: string): Promise<Thread> {
   const thread = await client.wrkq.task.show({ task: id })
@@ -76,7 +120,8 @@ export function threadLine(id: string, project: string): string {
 export type ThreadsDeps = Pick<
   ResolvedAcpServerDeps,
   'adminStore' | 'hrcClient' | 'workClientForPrincipal' | 'agentInspectionAuthority'
->
+> &
+  Partial<Pick<ResolvedAcpServerDeps, 'interfaceStore'>>
 // Routes construct short-lived services; share admission across those services and the card host.
 const pendingOpens = new WeakMap<object, Map<string, Promise<unknown>>>()
 function coalesceOpen<T>(host: object, id: string, operation: () => Promise<T>): Promise<T> {
@@ -199,8 +244,7 @@ export function createThreads(deps: ThreadsDeps) {
       .sort((a, b) => a.scopeRef.localeCompare(b.scopeRef))
   }
   async function preflightSeat(scope: string, id?: string) {
-    if (!/^agent:[^:]+:project:[^:]+:task:[^:]+$/.test(scope) || /:task:(?:T|W)-/.test(scope))
-      throw new ThreadRequestError('bookmark_requires_standing_seat')
+    if (!standingThreadSeat(scope)) throw new ThreadRequestError('bookmark_requires_standing_seat')
     const seat = (await threadSeats(host(), scope, true))[0]
     if (!seat || (seat.status !== 'active' && seat.disposition !== 'parked'))
       throw new ThreadRequestError('seat_unavailable')
@@ -244,28 +288,73 @@ export function createThreads(deps: ThreadsDeps) {
     if (!project) throw new ThreadRequestError('covered_project_missing')
     return project.slug
   }
-  async function start(thread: Thread, scope: string, requestId: string, ensure = true) {
+  async function start(
+    thread: Thread,
+    scope: string,
+    requestId: string,
+    ensure = true,
+    mobile = false
+  ) {
     const outcomes: Record<string, unknown> = {
       created: true,
       threadId: thread.id,
       seatScopeRef: scope,
     }
+    const initialKey = mobile ? `c2-thread-initial-${thread.id}` : requestId
+    const journal = mobile ? deps.interfaceStore?.c2ThreadRequests : undefined
     try {
-      const receipt = await submitThreadPrompt(
-        host(),
-        scope,
-        requestId,
-        `${threadLine(thread.id, await projectFor(thread, scope))}\n\n${thread.description}`,
-        ensure
-      )
-      if (receipt.admission === 'rejected')
-        return { ...outcomes, ok: false, outcome: 'start_failed', reason: receipt.reason, receipt }
-      if (
-        receipt.admission !== 'admitted' &&
-        !('status' in receipt && (receipt.status === 'accepted' || receipt.status === 'started'))
-      )
-        return { ...outcomes, ok: false, outcome: 'unknown_outcome', receipt }
-      outcomes['receipt'] = receipt
+      if (mobile && !journal) throw new Error('thread_initial_start_journal_unavailable')
+      const reserved = journal?.initialStart(thread.id)
+      const runs =
+        journal && reserved !== 'admitted'
+          ? await host().listRuns({ scopeRef: scope, laneRef: 'main', generation: 1 })
+          : []
+      const observed = runs.some((run) => run.dispatchIdempotencyKey === initialKey)
+      if (observed && journal) {
+        journal.reserveInitialStart(thread.id)
+        journal.admitInitialStart(thread.id)
+      } else if (reserved === 'pending') {
+        return {
+          ...outcomes,
+          ok: false,
+          outcome: 'unknown_outcome',
+          reason: 'initial_admission_unconfirmed',
+        }
+      } else if (reserved !== 'admitted') {
+        const text = `${threadLine(thread.id, await projectFor(thread, scope))}\n\n${thread.description}`
+        const receipt = await submitThreadPrompt(
+          host(),
+          scope,
+          initialKey,
+          text,
+          ensure,
+          journal && (() => journal.reserveInitialStart(thread.id))
+        )
+        if (!receipt)
+          return {
+            ...outcomes,
+            ok: false,
+            outcome: 'unknown_outcome',
+            reason: 'initial_admission_unconfirmed',
+          }
+        if (receipt.admission === 'rejected') {
+          journal?.rejectInitialStart(thread.id)
+          return {
+            ...outcomes,
+            ok: false,
+            outcome: 'start_failed',
+            reason: receipt.reason,
+            receipt,
+          }
+        }
+        if (
+          receipt.admission !== 'admitted' &&
+          !('status' in receipt && (receipt.status === 'accepted' || receipt.status === 'started'))
+        )
+          return { ...outcomes, ok: false, outcome: 'unknown_outcome', receipt }
+        journal?.admitInitialStart(thread.id)
+        outcomes['receipt'] = receipt
+      }
       outcomes['started'] = true
     } catch (error) {
       return {
@@ -284,13 +373,15 @@ export function createThreads(deps: ThreadsDeps) {
       ...outcomes,
       ok: !outcomes['work_refused'],
       outcome: outcomes['work_refused'] ? 'work_refused' : 'created',
+      ...(mobile && outcomes['work_refused'] ? { reason: 'seat_work_write_failed' } : {}),
     }
   }
   async function openSeat(id: string, requestId: string) {
     const work = await client()
     const thread = await readThread(work, id)
-    const scope = await seatRecord(work, id)
-    if (!scope) return { ok: false, outcome: 'seat_refused', reason: 'no_own_seat' }
+    const binding = await readSeatRecord(work, id)
+    if (!binding) return { ok: false, outcome: 'seat_refused', reason: 'no_own_seat' }
+    const { scope, mobileInitial } = binding
     if (TERMINAL.has(thread.state))
       return { ok: false, outcome: 'seat_refused', reason: 'thread_closed' }
     const seat = (await threadSeats(host(), scope))[0]
@@ -300,7 +391,7 @@ export function createThreads(deps: ThreadsDeps) {
     const everRan =
       history.some((r) => r.scopeRef === scope && r.laneRef === 'main') ||
       Boolean(seat?.continuation)
-    if (!everRan) return start(thread, scope, requestId, !seat)
+    if (!everRan) return start(thread, scope, requestId, !seat, mobileInitial)
     try {
       if (!host().resumeContinuation) throw new Error('resume_unavailable')
       // A successor without a runtime is already resumed, including after a refused start.
@@ -329,30 +420,285 @@ export function createThreads(deps: ThreadsDeps) {
       }
     }
   }
+
+  async function liveSession(scopeRef: string): Promise<ThreadSession | undefined> {
+    const [seats, status] = await Promise.all([
+      threadSeats(host(), scopeRef),
+      host().getStatus({ includeSessions: false }),
+    ])
+    const seat = seats[0]
+    if (seat?.status !== 'active' || !seat.runtimeId) return undefined
+    return {
+      scopeRef: seat.scopeRef,
+      laneRef: seat.laneRef,
+      sessionRef: sessionRef(seat.scopeRef, seat.laneRef),
+      hostSessionId: seat.hostSessionId,
+      generation: seat.generation,
+      runtimeId: seat.runtimeId,
+      nodeId: status.node.nodeId,
+    }
+  }
+
+  async function visibleRows(work: WorkClient, threads: Thread[]) {
+    const now = Date.now()
+    const [owned, registry] = await Promise.all([
+      mapLimit(threads, 8, (thread) => seatRecord(work, thread.id)),
+      loadWrkqProjectRegistry(work),
+    ])
+    const seats = await projectThreadSeats(
+      host(),
+      new Set(owned.filter((scope) => scope !== null)),
+      new Set(threads.filter((_, index) => !owned[index]).map((thread) => thread.id)),
+      now
+    )
+    const byScope = new Map(seats.map((seat) => [seat.scopeRef, seat]))
+    const byProject = new Map(registry.map((project) => [project.id, project.slug]))
+    for (const project of registry) byProject.set(project.slug, project.slug)
+
+    return threads.map((thread, index) => {
+      const own = owned[index] ?? null
+      const assigned = own
+        ? [
+            byScope.get(own) ??
+              ({
+                scopeRef: own,
+                agentId: own.split(':')[1] ?? '',
+                laneRef: 'main',
+                runtimeStatus: null,
+              } satisfies ProjectedThreadSeat),
+          ]
+        : rankedThreadSeats(seats.filter((seat) => seat.workstreamId === thread.id))
+      const first = assigned[0]
+      const closed = thread.state !== 'open'
+      const lastActivityAt = new Date(
+        Math.max(
+          Date.parse(thread.createdAt),
+          Date.parse(thread.updatedAt),
+          ...assigned.flatMap((seat) =>
+            seat.lastActivityAt ? [Date.parse(seat.lastActivityAt)] : []
+          )
+        )
+      ).toISOString()
+      return {
+        id: thread.id,
+        title: thread.title,
+        projectId: byProject.get(thread.covers?.container ?? '') ?? own?.split(':')[3] ?? null,
+        createdAt: thread.createdAt,
+        updatedAt: thread.updatedAt,
+        completedAt: thread.completedAt ?? null,
+        lastActivityAt,
+        state: closed ? null : first ? threadSeatState(first) : 'No seat',
+        closed,
+        seatKind: own ? 'own' : first ? 'bookmark' : 'none',
+        canOpen:
+          !closed &&
+          /^W-\d+$/.test(thread.id) &&
+          (Boolean(own) || assigned.some((seat) => seat.session)),
+        seats: assigned.map(({ scopeRef, agentId, laneRef, runtimeStatus }) => ({
+          scopeRef,
+          agentId,
+          laneRef,
+          runtimeStatus,
+        })),
+      }
+    })
+  }
+
+  function openRefusal(
+    id: string,
+    reason: string,
+    outcome: 'seat_refused' | 'start_failed' | 'unknown_outcome' = 'seat_refused',
+    scope?: string
+  ): OpenResult {
+    return { ok: false, outcome, reason, threadId: id, ...(scope ? { seatScopeRef: scope } : {}) }
+  }
+
+  async function openNavigable(id: string, requestId: string): Promise<OpenResult> {
+    const journal = deps.interfaceStore?.c2ThreadRequests
+    if (!journal) throw new Error('thread_open_journal_unavailable')
+    const work = await client()
+    const thread = await readThread(work, id)
+    if (!journal.reserve(requestId, id, Date.now())) {
+      const recorded = journal.get(requestId)
+      if (recorded?.thread_id !== id) throw new ThreadRequestError('request_id_conflict', 409)
+      const result = recorded.session_json
+        ? (JSON.parse(recorded.session_json) as OpenResult)
+        : undefined
+      if (result && !result.ok && result.outcome !== 'unknown_outcome') return result
+      if (thread.state !== 'open') return openRefusal(id, 'thread_closed')
+
+      if (result?.ok) {
+        if (Date.now() - recorded.recorded_at >= OPEN_REPLAY_MS)
+          return openRefusal(id, 'session_changed')
+        const current = await liveSession(result.seatScopeRef)
+        if (
+          current?.hostSessionId !== result.session.hostSessionId ||
+          current.generation !== result.session.generation ||
+          current.runtimeId !== result.session.runtimeId
+        )
+          return openRefusal(id, 'session_changed')
+        if (!ownScope(result.seatScopeRef, id)) {
+          const binding = await host().getSessionWork?.(result.seatScopeRef)
+          if (binding?.work.kind !== 'workstream' || binding.work.workstreamId !== id)
+            return openRefusal(id, 'session_changed')
+        }
+        return { ...result, replayed: true }
+      }
+
+      // Reconcile an interrupted Open by reading only. A reserved key never
+      // authorizes another resume or initial prompt.
+      const scope = await seatRecord(work, id)
+      const session = scope ? await liveSession(scope) : undefined
+      if (!session) return result ?? openRefusal(id, 'open_outcome_unconfirmed', 'unknown_outcome')
+      const observed = {
+        ok: true,
+        outcome: 'already_running',
+        threadId: id,
+        seatScopeRef: session.scopeRef,
+        session,
+      } satisfies OpenResult
+      journal.finish(requestId, Date.now(), JSON.stringify(observed))
+      return { ...observed, replayed: true }
+    }
+
+    async function attempt(): Promise<OpenResult> {
+      if (thread.state !== 'open') return openRefusal(id, 'thread_closed')
+      const scope = await seatRecord(work, id)
+      if (!scope) {
+        if (!/^W-\d+$/.test(id)) return openRefusal(id, 'no_openable_seat')
+        const bookmarks = rankedThreadSeats(
+          await projectThreadSeats(host(), new Set(), new Set([id]), Date.now())
+        )
+        const bookmark = bookmarks.find((seat) => seat.session)
+        if (!bookmark?.session)
+          return openRefusal(id, bookmarks.length ? 'bookmark_not_running' : 'no_openable_seat')
+        return {
+          ok: true,
+          outcome: 'already_running',
+          threadId: id,
+          seatScopeRef: bookmark.scopeRef,
+          session: bookmark.session,
+        }
+      }
+      const submitKey = createHash('sha256').update(`mobile-thread-open:${requestId}`).digest('hex')
+      const opened = await coalesceOpen(host(), id, () => openSeat(id, submitKey))
+      if (opened.outcome !== 'work_refused' && !opened.ok) {
+        const outcome =
+          opened.outcome === 'start_failed' || opened.outcome === 'unknown_outcome'
+            ? opened.outcome
+            : 'seat_refused'
+        const why =
+          'reason' in opened && typeof opened.reason === 'string' ? opened.reason : opened.outcome
+        return openRefusal(id, why, outcome, scope)
+      }
+      const session = await liveSession(scope)
+      if (!session) return openRefusal(id, 'session_not_ready', 'unknown_outcome', scope)
+      const outcome =
+        opened.outcome === 'already_running' || opened.outcome === 'resumed'
+          ? opened.outcome
+          : 'started'
+      return { ok: true, outcome, threadId: id, seatScopeRef: scope, session }
+    }
+
+    const result = await attempt().catch((error: unknown) =>
+      openRefusal(
+        id,
+        knownRefusal(error) ? reason(error) : 'open_outcome_unconfirmed',
+        knownRefusal(error) ? 'seat_refused' : 'unknown_outcome'
+      )
+    )
+    journal.finish(requestId, Date.now(), JSON.stringify(result))
+    return result
+  }
+
+  async function composerOptions(project?: string) {
+    const [roster, local] = await Promise.all([agents(project), projects()])
+    const configured = local.find((p) => p.projectId === project)?.defaultAgentId
+    const defaultAgent = roster.some((a) => a.agentId === configured) ? configured : 'mable'
+    return { agents: roster, projects: local, defaultAgent }
+  }
+
   return {
     client,
     read,
-    async options(project?: string) {
-      const [roster, local, seats] = await Promise.all([agents(project), projects(), bookmarks()])
-      const configured = local.find((p) => p.projectId === project)?.defaultAgentId
-      const defaultAgent = roster.some((a) => a.agentId === configured) ? configured : 'mable'
+    async list() {
+      const work = await client()
+      const oldestClosed = Date.now() - THREAD_WINDOW_MS
+      const threads = (await allThreads(work))
+        .filter(
+          (thread) =>
+            thread.state === 'open' ||
+            (thread.state === 'completed' && Date.parse(thread.completedAt ?? '') > oldestClosed)
+        )
+        .sort(
+          (a, b) =>
+            Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+            a.id.localeCompare(b.id, undefined, { numeric: true })
+        )
+      return threads.length ? visibleRows(work, threads) : []
+    },
+    async detail(id: string) {
+      const work = await client()
+      const thread = await readThread(work, id)
+      const [rows, coveredTasks] = await Promise.all([
+        visibleRows(work, [thread]),
+        mapLimit(thread.covers?.tasks ?? [], 8, async (taskId) => {
+          try {
+            const task = await work.wrkq.task.show({ task: taskId })
+            return { id: taskId, title: task.title, state: task.state }
+          } catch (error) {
+            if (!missingThreadRecord(error)) throw error
+            return { id: taskId, title: null, state: null }
+          }
+        }),
+      ])
+      return { ...rows[0], note: thread.description, outcome: thread.outcome ?? null, coveredTasks }
+    },
+    async creationOptions(project?: string) {
+      const options = await composerOptions(project)
       return {
         ok: true,
-        agents: roster,
-        projects: local,
-        defaultAgent,
+        projects: options.projects.map(({ projectId, displayName, defaultAgentId }) => ({
+          projectId,
+          displayName,
+          defaultAgentId,
+        })),
+        agents: options.agents.map(({ agentId, displayName, avatarUrl, role }) => ({
+          agentId,
+          displayName,
+          ...(avatarUrl ? { avatarUrl } : {}),
+          ...(role ? { role } : {}),
+        })),
+        defaultAgent: options.agents.some((agent) => agent.agentId === options.defaultAgent)
+          ? (options.defaultAgent ?? null)
+          : null,
+      }
+    },
+    openNavigable(id: string, requestId: string) {
+      const key = `mobile-open:${requestId}:${id}`
+      const owner = deps.interfaceStore ?? deps
+      return coalesceOpen(owner, key, () => openNavigable(id, requestId))
+    },
+    async options(project?: string) {
+      const [options, seats] = await Promise.all([composerOptions(project), bookmarks()])
+      return {
+        ok: true,
+        ...options,
         seats,
         bookmarkAvailability: 'running_standing_seats',
       }
     },
-    async create(body: {
-      requestId: string
-      project?: string
-      agent?: string
-      prompt?: string
-      title?: string
-      seat?: string | null
-    }) {
+    async create(
+      body: {
+        requestId: string
+        project?: string
+        agent?: string
+        prompt?: string
+        title?: string
+        seat?: string | null
+      },
+      mobileTitle?: string
+    ) {
       const work = await client()
       const own = body.prompt !== undefined
       const project = body.seat ? body.seat.split(':')[3] : body.project
@@ -361,12 +707,27 @@ export function createThreads(deps: ThreadsDeps) {
         throw new ThreadRequestError('project_not_local')
       if (own && (!body.agent || !(await agents(project)).some((a) => a.agentId === body.agent)))
         throw new ThreadRequestError('agent_required')
-      const title = own
-        ? body.prompt?.trim().split(/\s+/).slice(0, 10).join(' ').slice(0, 100)
-        : body.title?.trim()
+      const title =
+        mobileTitle ??
+        (own
+          ? body.prompt?.trim().split(/\s+/).slice(0, 10).join(' ').slice(0, 100)
+          : body.title?.trim())
       if (!title) throw new ThreadRequestError('title_or_prompt_required')
       // Lossless base36 encoding keeps the complete submit identity inside wrkq's slug limit.
-      const submitSlug = BigInt(`0x${Buffer.from(body.requestId).toString('hex')}`).toString(36)
+      const requestKey =
+        mobileTitle === undefined
+          ? body.requestId
+          : createHash('sha256')
+              .update(`mobile-thread-create:${body.requestId}`)
+              .digest('hex')
+              .slice(0, 32)
+      const submitSlug =
+        mobileTitle === undefined
+          ? BigInt(`0x${Buffer.from(requestKey).toString('hex')}`).toString(36)
+          : createHash('sha256')
+              .update(JSON.stringify([requestKey, body.agent]))
+              .digest('hex')
+              .slice(0, 32)
       const slug = `${
         title
           .toLowerCase()
@@ -408,7 +769,7 @@ export function createThreads(deps: ThreadsDeps) {
         assigneePrincipalRef: LANCE,
         covers: { container: covered.id },
         principalRef: LANCE,
-        idempotencyKey: body.requestId,
+        idempotencyKey: requestKey,
       })
       if (own) {
         const scope = `agent:${body.agent}:project:${project}:task:${thread.id}`
@@ -420,20 +781,52 @@ export function createThreads(deps: ThreadsDeps) {
               ns: 'acp',
               kind: 'thread',
               id: 'seat',
-              body: { scopeRef: scope },
+              body: {
+                scopeRef: scope,
+                ...(mobileTitle === undefined ? {} : { mobileInitial: true }),
+              },
               ifMatch: 0,
               principalRef: LANCE,
             })
+        } catch (error) {
+          if (
+            mobileTitle === undefined ||
+            !(await seatRecord(work, thread.id).then(
+              (saved) => saved === scope,
+              () => false
+            ))
+          ) {
+            return {
+              ok: false,
+              created: true,
+              threadId: thread.id,
+              outcome: 'seat_record_refused',
+              reason: reason(error),
+            }
+          }
+        }
+        if (mobileTitle === undefined) return start(thread, scope, requestKey)
+
+        try {
+          const current = await readThread(work, thread.id)
+          if (current.state === 'open') return start(thread, scope, requestKey, true, true)
+          return {
+            ok: true,
+            created: true,
+            outcome: 'created',
+            threadId: thread.id,
+            seatScopeRef: scope,
+          }
         } catch (error) {
           return {
             ok: false,
             created: true,
             threadId: thread.id,
-            outcome: 'seat_record_refused',
+            seatScopeRef: scope,
+            outcome: 'unknown_outcome',
             reason: reason(error),
           }
         }
-        return start(thread, scope, body.requestId)
       }
       if (body.seat) {
         try {

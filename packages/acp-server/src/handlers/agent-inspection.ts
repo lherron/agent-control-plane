@@ -85,9 +85,9 @@ function isPlainProjectId(projectId: string): boolean {
 /** The wrkq project registry (`wrkq.project.listView`), as HRC placement reads it. */
 export async function loadWrkqProjectRegistry(
   client: WorkClient | undefined
-): Promise<WrkqProjectRegistryEntry[]> {
+): Promise<Awaited<ReturnType<WorkClient['wrkq']['project']['listView']>>['items']> {
   if (client === undefined) return []
-  const projects: WrkqProjectRegistryEntry[] = []
+  const projects: Awaited<ReturnType<WorkClient['wrkq']['project']['listView']>>['items'] = []
   let cursor: string | undefined
   // Bounded: a registry is tens of projects; an endless cursor is a server fault.
   for (let page = 0; page < 100; page += 1) {
