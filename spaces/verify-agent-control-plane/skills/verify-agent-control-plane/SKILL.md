@@ -31,7 +31,24 @@ Run `ASP_PROJECT=agent-control-plane just verify` for the canonical owned gate. 
 
 Retain exact command, exit code, timestamp, source SHA, separately observed installed SHA/version, scratch root/port and response shape/status. Correlate feature assertions with durable scratch records or rendered artifacts. Label each result **proven** (name the narrow behavior), **undriven** (name the prerequisite), or **source-only** (structural/static/suite evidence). A green aggregate gate never upgrades undriven maps to proven.
 
-Return the pushed installation commit SHA and zero-exit gate evidence to the resident. Say explicitly if the installation commit has not been installed; only the owner performs that lifecycle. Do not fabricate verify.upkeep facts or author schedules; upkeep standup is separately approved.
+Return the pushed source SHA and zero-exit gate evidence to the resident. Report installed provenance separately. Only the owner performs installation and activation.
+
+## Upkeep
+
+Read the last upkeep pass with `prae project timeline agent-control-plane --type verify.upkeep --json`. Review changes since its recorded head against the current feature index, then drive each current feature map within its documented safe boundary. Record the result and any sub-features that still need source-only or live-owner evidence. Count feature maps with an observed drive and an assertion, including documented refusal-only drives. Inventory checks alone do not count as runtime drives.
+
+Use `clean` for a completed pass with no map changes, `changed` for a completed pass with map changes, and `blocked` when a prerequisite prevents the pass from completing. An explicitly live-only sub-feature stays listed as undriven within its map. For a retired capability, follow the current ownership in the [feature index](features/README.md). The former ACP mail injector is outside the current pass and its evidence belongs to the mail-delivery module owner.
+
+For an assigned upkeep pass, record the evidence on the task and post one `verify.upkeep` project fact after verification and delivery:
+
+```bash
+prae project fact post agent-control-plane --type verify.upkeep \
+  --task "$task" --action-id "verify-upkeep:$task" --summary "$summary" \
+  --attr "outcome=$outcome" --attr "features=$features" --attr "driven=$driven" \
+  --attr "head=$head" --attr "task=$task"
+```
+
+Use the measured counts and the source SHA from the pass. Read the fact back by its UUID. Foundry remeasures on upkeep facts or schedule ticks. Preserve historical blocked facts and leave schedule changes to the resident.
 
 ## Cleanup
 
