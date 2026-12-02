@@ -22,6 +22,7 @@ import type {
 import { scopePredicate } from '@praesidium/c2-core'
 
 import type { AcpHrcClient } from '../deps.js'
+import { dedicatedThreadId } from './thread-hrc.js'
 
 export type C2HrcClient = Pick<
   AcpHrcClient,
@@ -52,6 +53,10 @@ export type C2HrcHostOptions = {
    */
   ownsUnscoped: boolean
   literalInputTimeoutMs: number
+  completedThreads?: {
+    refreshMs: number
+    read(scopeRef: string, id: string): Promise<boolean>
+  }
   /** Handoff lookup (T-12233 §4); absent means the rotated wake reads `handoff=unknown`. */
   handoffSince?: ((scopeRef: string, sinceIso: string) => Promise<boolean | null>) | undefined
   openThreadSeat?:
@@ -69,6 +74,7 @@ export type C2HrcHost = C2Host & {
   node(): Promise<string>
   /** The next read re-reads these seats from HRC and joins no earlier observation. */
   freshen(scopeRefs: readonly string[]): void
+  refreshThreadSeat(scopeRef: string): Promise<void>
   /**
    * Called when an HRC event marks a watched seat dirty, so the caller can
    * start a read now rather than on its next poll (T-12421 amendment b).
@@ -94,6 +100,10 @@ type Observation = {
 /** One seat's last read: its live row (absent when unobservable or unknown) and its rows. */
 type SeatRows = { rows: AnnotationRow[]; readAt?: number }
 type SeatObservation = SeatRows & { seat?: SeatRow }
+
+function isAsks(row: AnnotationRow): boolean {
+  return row.subject === 'seat' && row.ns === 'hrc' && row.kind === 'asks'
+}
 
 export function splitSessionRef(sessionRef: string): { scopeRef: string; laneRef: string } {
   const match = /^(.*)\/lane:([^/]*)$/.exec(sessionRef)
@@ -269,6 +279,10 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   let fingerprint: string | undefined
   /** Last observation of each watched seat (Vesta included). */
   const cache = new Map<string, SeatObservation>()
+  const threadVisibility = new Map<
+    string,
+    { completed?: boolean; checkedAt: number; pending?: Promise<void> | undefined }
+  >()
   /** Seats an event (or a write) touched since they were last read. */
   const dirty = new Set<string>()
   /** The next read re-reads every watched seat. */
@@ -285,6 +299,28 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   const followAbort = new AbortController()
   /** `<sessionRef>#<generation>` → that generation's host session, from observed c2 rows and seats. */
   const hostSessions = new Map<string, string>()
+
+  async function observeThreadSeat(scopeRef: string, fresh = false): Promise<void> {
+    const owner = options.completedThreads
+    if (!owner) return
+    const id = dedicatedThreadId(scopeRef)
+    if (!id) return
+    const last = threadVisibility.get(scopeRef) ?? { checkedAt: Number.NEGATIVE_INFINITY }
+    if (!fresh && (last.pending || Date.now() - last.checkedAt < owner.refreshMs))
+      return last.pending
+    // Preflight waits for an in-flight background read, then observes the owner again.
+    const pending = (last.pending?.catch(() => undefined) ?? Promise.resolve()).then(async () => {
+      last.checkedAt = Date.now()
+      last.completed = await owner.read(scopeRef, id)
+    })
+    last.pending = pending
+    threadVisibility.set(scopeRef, last)
+    try {
+      await pending
+    } finally {
+      if (last.pending === pending) last.pending = undefined
+    }
+  }
 
   async function node(): Promise<string> {
     if (resolvedNode !== undefined) return resolvedNode
@@ -323,10 +359,7 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       const { annotations } = await client.listSessionAnnotations({ scopeRef, laneRef: 'main' })
       return {
         readAt: Date.now(),
-        rows: annotations.filter(
-          (row) =>
-            row.ns === 'c2' || (row.ns === 'hrc' && row.subject === 'seat' && row.kind === 'asks')
-        ),
+        rows: annotations.filter((row) => row.ns === 'c2' || isAsks(row)),
       }
     } catch (error) {
       if (error instanceof HrcDomainError && error.code === 'unknown_host_session') return undefined
@@ -655,9 +688,26 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         scopeRef === vestaSeat ? readVesta : due(scopeRef)
       )
       const reads = dueNow
-      const results = await mapLimit(reads, SCAN_CONCURRENCY, (scopeRef) =>
+      const threadScopes = options.completedThreads
+        ? watched.filter((scopeRef) => dedicatedThreadId(scopeRef))
+        : []
+      const seatReads = mapLimit(reads, SCAN_CONCURRENCY, (scopeRef) =>
         observeSeat(scopeRef, at, scopeRef === vestaSeat ? vestaRows : undefined)
       )
+      const results = threadScopes.length
+        ? (
+            await Promise.all([
+              seatReads,
+              mapLimit(threadScopes, SCAN_CONCURRENCY, async (scopeRef) => {
+                try {
+                  await observeThreadSeat(scopeRef)
+                } catch (error) {
+                  log(`c2.thread.owner_unavailable ${scopeRef}: ${String(error)}`)
+                }
+              }),
+            ])
+          )[0]
+        : await seatReads
       reads.forEach((scopeRef, i) =>
         cache.set(scopeRef, {
           ...(results[i] as SeatObservation),
@@ -665,6 +715,8 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       )
       const kept = new Set(watched)
       for (const scopeRef of cache.keys()) if (!kept.has(scopeRef)) cache.delete(scopeRef)
+      for (const [scopeRef, visibility] of threadVisibility)
+        if (!kept.has(scopeRef) && !visibility.pending) threadVisibility.delete(scopeRef)
       watchedSeats = kept
 
       const seats: SeatRow[] = []
@@ -673,22 +725,18 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       for (const scopeRef of watched) {
         const result = cache.get(scopeRef)
         if (result === undefined) continue
+        const completed = threadVisibility.get(scopeRef)?.completed === true
         if (result.seat !== undefined) {
-          seats.push(result.seat)
+          if (!completed) seats.push(result.seat)
           hostSessions.set(
             `${result.seat.sessionRef}#${result.seat.generation}`,
             result.seat.hostSessionId
           )
         }
-        annotations.push(...result.rows)
         for (const row of result.rows) {
-          if (
-            result.readAt !== undefined &&
-            row.subject === 'seat' &&
-            row.ns === 'hrc' &&
-            row.kind === 'asks' &&
-            row.id === 'open'
-          ) {
+          if (completed && isAsks(row)) continue
+          annotations.push(row)
+          if (result.readAt !== undefined && isAsks(row) && row.id === 'open') {
             asksReadTimes.set(
               row.sessionRef ?? `${row.scopeRef}/lane:${row.laneRef ?? 'main'}`,
               result.readAt
@@ -891,6 +939,9 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       return node()
     },
     freshen,
+    refreshThreadSeat(scopeRef) {
+      return observeThreadSeat(scopeRef, true)
+    },
     close() {
       closed = true
       followAbort.abort()

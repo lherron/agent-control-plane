@@ -2,11 +2,10 @@
 import { writeLogLine } from 'acp-core'
 import { isTerminalRuntimeStatus } from 'hrc-core'
 import type { ResolvedAcpServerDeps } from '../deps.js'
-import { archiveThreadSeat, threadSeats } from './thread-hrc.js'
+import { archiveThreadSeat, dedicatedThreadId, threadSeats } from './thread-hrc.js'
 import {
   createThreads,
   missingThreadRecord,
-  ownScope,
   readThread,
   reason,
   seatRecord,
@@ -30,13 +29,8 @@ export function startThreadSweep(deps: ResolvedAcpServerDeps): () => void {
       const work = await createThreads(deps).client()
       for (const runtime of runtimes) {
         const scope = runtime.scopeRef
-        const id = scope.split(':').at(-1) ?? ''
-        if (
-          runtime.laneRef !== 'main' ||
-          isTerminalRuntimeStatus(runtime.status) ||
-          !ownScope(scope, id)
-        )
-          continue
+        const id = dedicatedThreadId(scope)
+        if (!id || runtime.laneRef !== 'main' || isTerminalRuntimeStatus(runtime.status)) continue
         try {
           await sequenceThread(hrc, id, async () => {
             const thread = await readThread(work, id)

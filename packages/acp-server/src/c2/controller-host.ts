@@ -32,8 +32,8 @@ import {
 import { mintArtifactId, serveArtifact } from './artifacts.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
 import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.js'
-import { threadSeats } from './thread-hrc.js'
-import { createThreads } from './threads.js'
+import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
+import { createThreads, missingThreadRecord, seatRecord } from './threads.js'
 import type { C2WireBody } from './waiting-snapshot.js'
 
 export const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
@@ -142,11 +142,13 @@ export function createC2Service(
   openThreadSeat?:
     | ((scopeRef: string, requestId: string) => Promise<StartedSeat | Refusal>)
     | undefined,
-  queueDeps?: Parameters<typeof expireInputOnGenerationBump>[0]
+  queueDeps?: Parameters<typeof expireInputOnGenerationBump>[0] &
+    Pick<ResolvedAcpServerDeps, 'workClientForPrincipal'>
 ): C2Service {
   const pollMs = config.pollMs ?? C2_DEFAULTS.pollMs
   const coalesceMs = Math.min(pollMs, 2_000)
   const roots = config.artifactRoots ?? defaultArtifactRoots()
+  const workClient = queueDeps?.workClientForPrincipal
   const host: C2HrcHost = createC2HrcHost({
     client: hrcClient,
     openThreadSeat,
@@ -155,6 +157,26 @@ export function createC2Service(
     node: config.node,
     ownsUnscoped: config.vestaSeat === PRODUCTION_VESTA,
     literalInputTimeoutMs: config.literalInputTimeoutMs ?? C2_DEFAULTS.literalInputTimeoutMs,
+    ...(workClient && {
+      completedThreads: {
+        refreshMs: pollMs,
+        async read(scopeRef, id) {
+          const work = await workClient(C2_PHONE_PRINCIPAL)
+          try {
+            const thread = await work.wrkq.task.show({ task: id })
+            return (
+              thread.kind === 'workstream' &&
+              thread.id === id &&
+              thread.state === 'completed' &&
+              (await seatRecord(work, id)) === scopeRef
+            )
+          } catch (error) {
+            if (missingThreadRecord(error)) return false
+            throw error
+          }
+        },
+      },
+    }),
     handoffSince: hrcHandoffSince(hrcClient),
     ...(queueDeps !== undefined
       ? {
@@ -402,8 +424,26 @@ export function createC2Service(
       if (invalid !== null)
         return { status: 400, body: { ok: false, code: 'invalid_request', reason: invalid } }
       const request = raw as ActionRequest
+      const { scopeRef } = splitSessionRef(request.key.sessionRef)
+      if (workClient && dedicatedThreadId(scopeRef)) {
+        try {
+          await host.refreshThreadSeat(scopeRef)
+        } catch (error) {
+          log('c2.thread.preflight_unavailable', { scopeRef, error: String(error) })
+          return {
+            status: 503,
+            body: toWireResponse({
+              ok: false,
+              outcome: 'not_submitted',
+              requestId: request.requestId,
+              replayed: false,
+              reason: 'thread_owner_unavailable',
+            }),
+          }
+        }
+      }
       // Preflight reads the acted seat and Vesta fresh, never from the dirty-driven cache.
-      host.freshen([splitSessionRef(request.key.sessionRef).scopeRef, config.vestaSeat])
+      host.freshen([scopeRef, config.vestaSeat])
       let response: ActionResponse
       try {
         response = await controller.act(request)

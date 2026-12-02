@@ -3,6 +3,11 @@ import { HrcDomainError, isTerminalRuntimeStatus } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
 
 import type { SessionWork as ThreadWork } from '../hrc-client.js'
+
+export function dedicatedThreadId(scopeRef: string): string | undefined {
+  return /^agent:[^:]+:project:[^:]+:task:(W-\d+)$/.exec(scopeRef)?.[1]
+}
+
 export type ThreadSeat = {
   scopeRef: string
   laneRef: string

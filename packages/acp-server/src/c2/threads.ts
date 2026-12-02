@@ -20,6 +20,7 @@ import {
 import {
   type ThreadSeat,
   archiveThreadSeat,
+  dedicatedThreadId,
   startResumedThreadSeat,
   submitThreadPrompt,
   threadSeats,
@@ -99,13 +100,6 @@ export function knownRefusal(error: unknown): boolean {
     (error instanceof WorkRpcError && error.domainCode !== undefined)
   )
 }
-export function ownScope(scope: string, id: string): boolean {
-  return (
-    /^W-\d+$/.test(id) &&
-    /^agent:[^:]+:project:[^:]+:task:W-\d+$/.test(scope) &&
-    scope.endsWith(`:task:${id}`)
-  )
-}
 async function readSeatRecord(client: WorkClient, id: string) {
   try {
     const { ext } = await client.wrkq.ext.show({
@@ -115,7 +109,7 @@ async function readSeatRecord(client: WorkClient, id: string) {
       id: 'seat',
     })
     const scope = ext.body['scopeRef']
-    return typeof scope === 'string' && ownScope(scope, id)
+    return typeof scope === 'string' && dedicatedThreadId(scope) === id
       ? { scope, mobileInitial: ext.body['mobileInitial'] === true }
       : null
   } catch (error) {
@@ -841,7 +835,7 @@ export function createThreads(deps: ThreadsDeps) {
           current.runtimeId !== result.session.runtimeId
         )
           return openRefusal(id, 'session_changed')
-        if (!ownScope(result.seatScopeRef, id)) {
+        if (dedicatedThreadId(result.seatScopeRef) !== id) {
           const binding = await host().getSessionWork?.(result.seatScopeRef)
           if (binding?.work.kind !== 'workstream' || binding.work.workstreamId !== id)
             return openRefusal(id, 'session_changed')
