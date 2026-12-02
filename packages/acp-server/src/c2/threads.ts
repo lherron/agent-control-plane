@@ -7,9 +7,17 @@ import { agentCatalogResponseSchema } from 'spaces-aspc-protocol/agent-inspectio
 import type { ResolvedAcpServerDeps } from '../deps.js'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
 import { sessionRef } from '../handlers/mobile-session-projection.js'
-import { mapLimit } from './hrc-adapter.js'
+import { C2_DEFAULTS } from './config.js'
+import { mapLimit, steerC2Admission } from './hrc-adapter.js'
 import { threadArtifactExists } from './thread-artifacts.js'
 import {
+  observeVestaBusy,
+  openExchangeProposals,
+  readExchanges,
+  vestaScope,
+} from './thread-exchanges.js'
+import {
+  type ThreadSeat,
   archiveThreadSeat,
   startResumedThreadSeat,
   submitThreadPrompt,
@@ -128,7 +136,7 @@ export type ThreadsDeps = Pick<
   ResolvedAcpServerDeps,
   'adminStore' | 'hrcClient' | 'workClientForPrincipal' | 'agentInspectionAuthority'
 > &
-  Partial<Pick<ResolvedAcpServerDeps, 'interfaceStore'>>
+  Partial<Pick<ResolvedAcpServerDeps, 'interfaceStore' | 'c2'>>
 // Routes construct short-lived services; share admission across those services and the card host.
 const pendingOpens = new WeakMap<object, Map<string, Promise<unknown>>>()
 function coalesceOpen<T>(host: object, id: string, operation: () => Promise<T>): Promise<T> {
@@ -680,6 +688,43 @@ export function createThreads(deps: ThreadsDeps) {
     return result
   }
 
+  async function observeCloseSeats(work: WorkClient, thread: Thread) {
+    const scope = await seatRecord(work, thread.id)
+    const seats = await threadSeats(host(), scope ?? undefined, !scope)
+    return scope
+      ? seats
+      : seats.filter(
+          (seat) => seat.work?.kind === 'workstream' && seat.work.workstreamId === thread.id
+        )
+  }
+
+  function closeSeatMatches(observed: ThreadSeat[] | null, current: ThreadSeat, committed: Thread) {
+    if (observed) {
+      return observed.some(
+        (seat) =>
+          seat.scopeRef === current.scopeRef &&
+          seat.hostSessionId === current.hostSessionId &&
+          seat.generation === current.generation &&
+          seat.runtimeId === current.runtimeId &&
+          seat.workEtag === current.workEtag
+      )
+    }
+    if (!current.runtimeId) return true
+    const createdAt = Date.parse(current.runtimeCreatedAt ?? '')
+    const completedAt = Date.parse(committed.completedAt ?? committed.updatedAt)
+    return Number.isFinite(createdAt) && createdAt < completedAt
+  }
+
+  async function closeProposals(work: WorkClient, committed: Thread, errors: string[]) {
+    try {
+      const { exchanges } = await readExchanges(work, committed, vestaScope(deps.c2))
+      return openExchangeProposals(exchanges)
+    } catch {
+      errors.push('proposals_unavailable')
+      return []
+    }
+  }
+
   async function composerOptions(project?: string) {
     const [{ roster, reportsCapability }, local] = await Promise.all([agents(project), projects()])
     const configured = local.find((p) => p.projectId === project)?.defaultAgentId
@@ -694,13 +739,48 @@ export function createThreads(deps: ThreadsDeps) {
   return {
     client,
     read,
-    async workspace(id: string) {
+    async steerProposal(
+      id: string,
+      scope: string,
+      requestId: string,
+      text: string,
+      timeoutMs: number = C2_DEFAULTS.literalInputTimeoutMs
+    ) {
+      const work = await client()
+      const current = await readThread(work, id)
+      if (current.state !== 'open' || (await seatRecord(work, id)) !== scope)
+        return { code: 'not_submitted', detail: { reason: 'thread_binding_changed' } } as const
+      const opened = await coalesceOpen(host(), id, () => openSeat(id, requestId))
+      if (!opened.ok) {
+        if (opened.outcome === 'unknown_outcome') throw new Error('thread_open_unconfirmed')
+        return {
+          code: 'not_submitted',
+          detail: { reason: String(('reason' in opened && opened.reason) || opened.outcome) },
+        } as const
+      }
+      const session = await liveSession(scope)
+      if (!session)
+        return { code: 'not_submitted', detail: { reason: 'thread_seat_unavailable' } } as const
+      const fresh = await readThread(work, id)
+      if (fresh.state !== 'open' || (await seatRecord(work, id)) !== scope)
+        return { code: 'not_submitted', detail: { reason: 'thread_binding_changed' } } as const
+      return steerC2Admission(
+        host(),
+        session,
+        text,
+        LANCE,
+        requestId,
+        async () => session.nodeId,
+        timeoutMs
+      )
+    },
+    async workspace(id: string, packetOnly = false) {
       const work = await client()
       const thread = await readThread(work, id)
       const bare = await seatRecord(work, thread.id)
       const [registry, seats] = await Promise.all([
         loadWrkqProjectRegistry(work),
-        hrc
+        hrc && !packetOnly
           ? projectThreadSeats(
               hrc,
               new Set(bare ? [bare] : []),
@@ -736,13 +816,24 @@ export function createThreads(deps: ThreadsDeps) {
       const project = registry.find(
         (row) => row.id === thread.covers?.container || row.slug === thread.covers?.container
       )
-      return workspaceDetail(
+      const detail = await workspaceDetail(
         work,
         thread,
         project?.slug ?? scopeRef?.split(':')[3] ?? null,
         projected,
         (ref) => threadArtifactExists(work, thread, ref)
       )
+      if (packetOnly) return detail
+      const vesta = vestaScope(deps.c2)
+      const [{ exchanges }, busy] = await Promise.all([
+        readExchanges(work, thread, vesta),
+        observeVestaBusy(hrc, vesta),
+      ])
+      return {
+        ...detail,
+        vesta: { exchanges: exchanges.length, latestState: exchanges[0]?.state ?? null, busy },
+        attention: { ...detail.attention, openProposals: openExchangeProposals(exchanges).length },
+      }
     },
     async list(includeFixtures = false) {
       const work = await client()
@@ -1102,6 +1193,12 @@ export function createThreads(deps: ThreadsDeps) {
         (thread.state !== 'completed' || thread.etag === body.expectEtag)
       )
         return { ok: false, outcome: 'conflict', current: await read(id) }
+      const observed =
+        workspace && thread.state === 'open' && thread.etag === body.expectEtag
+          ? await observeCloseSeats(work, thread)
+              .then((seats) => ({ seats, error: null }))
+              .catch((error: unknown) => ({ seats: [], error: reason(error) }))
+          : { seats: null, error: null }
       let committed: Thread
       try {
         committed = await work.wrkq.task.update({
@@ -1134,6 +1231,7 @@ export function createThreads(deps: ThreadsDeps) {
         cleanupErrors.push(code)
         errors.push(code)
       }
+      if (observed.error) cleanupRefused(observed.error)
       let scope: string | null = null
       let cleanupEligible = true
       try {
@@ -1151,11 +1249,7 @@ export function createThreads(deps: ThreadsDeps) {
           if (seat) {
             if (
               workspace &&
-              (!(await currentClose()) ||
-                (seat.runtimeId &&
-                  (!seat.runtimeCreatedAt ||
-                    Date.parse(seat.runtimeCreatedAt) >=
-                      Date.parse(committed.completedAt ?? committed.updatedAt))))
+              (!(await currentClose()) || !closeSeatMatches(observed.seats, seat, committed))
             )
               throw new Error('close_cleanup_runtime_changed')
             await archiveThreadSeat(host(), seat, `Thread ${id} closed`)
@@ -1182,11 +1276,7 @@ export function createThreads(deps: ThreadsDeps) {
             try {
               if (
                 workspace &&
-                (!(await currentClose()) ||
-                  (seat.runtimeId &&
-                    (!seat.runtimeCreatedAt ||
-                      Date.parse(seat.runtimeCreatedAt) >=
-                        Date.parse(committed.completedAt ?? committed.updatedAt))))
+                (!(await currentClose()) || !closeSeatMatches(observed.seats, seat, committed))
               )
                 throw new Error('close_cleanup_runtime_changed')
               if (
@@ -1233,6 +1323,7 @@ export function createThreads(deps: ThreadsDeps) {
             })
           ).filter((task) => task !== null)
         : []
+      const openProposals = workspace ? await closeProposals(work, committed, errors) : []
       return {
         ok: errors.length === 0,
         closed: true,
@@ -1246,7 +1337,7 @@ export function createThreads(deps: ThreadsDeps) {
                 ...(cleanupErrors[0] ? { reason: cleanupErrors[0] } : {}),
               },
               outstandingTasks,
-              openProposals: [],
+              openProposals,
             }
           : {}),
       }

@@ -125,6 +125,91 @@ function refusalOf(error: unknown): Refusal | undefined {
   return undefined
 }
 
+async function boundedHrcCall<T>(call: Promise<T>, what: string, timeoutMs: number): Promise<T> {
+  call.catch(() => undefined)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`${what} did not answer within ${timeoutMs}ms`)),
+      timeoutMs
+    )
+  })
+  try {
+    return await Promise.race([call, deadline])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+/** Use HRC admission once. A missing run without an explicit rejection is uncertain. */
+export async function steerC2Admission(
+  client: Pick<C2HrcClient, 'steer'>,
+  target: SendTarget,
+  text: string,
+  principalRef: string,
+  idempotencyKey: string,
+  node: () => Promise<string>,
+  timeoutMs: number
+): Promise<Receipt | Refusal> {
+  let reply: Awaited<ReturnType<C2HrcClient['steer']>>
+  try {
+    reply = await boundedHrcCall(
+      client.steer({
+        target: target.sessionRef,
+        body: text,
+        origin: { principalRef },
+        idempotencyKey,
+      }),
+      'HRC steer',
+      timeoutMs
+    )
+  } catch (error) {
+    const refusal = refusalOf(error)
+    if (refusal) return refusal
+    if (isUnreachable(error))
+      return { code: 'not_submitted', detail: { reason: 'hrc_unavailable' } }
+    throw error
+  }
+  const r = reply as Record<string, unknown> & {
+    disposition?: { type?: string; reason?: string }
+  }
+  const runId =
+    typeof r['runId'] === 'string' && r['runId'] !== '' ? (r['runId'] as string) : undefined
+  if (runId === undefined) {
+    const type = r.disposition?.type
+    const reason = typeof r['reason'] === 'string' ? (r['reason'] as string) : r.disposition?.reason
+    if (r['admission'] === 'rejected' || type === 'rejected')
+      return {
+        code: 'not_submitted',
+        detail: { reason: reason ?? 'rejected', submissionId: r['submissionId'] },
+      }
+    return {
+      code: 'steer_uncertain',
+      detail: { disposition: type ?? null, submissionId: r['submissionId'] },
+    }
+  }
+  const receipt: Receipt = {
+    node: await node(),
+    sessionRef: target.sessionRef,
+    hostSessionId:
+      typeof r['hostSessionId'] === 'string'
+        ? (r['hostSessionId'] as string)
+        : target.hostSessionId,
+    generation:
+      typeof r['generation'] === 'number' ? (r['generation'] as number) : target.generation,
+    runtimeId: typeof r['runtimeId'] === 'string' ? (r['runtimeId'] as string) : '',
+    runId,
+  }
+  if (typeof r['status'] === 'string') receipt.status = r['status'] as string
+  const effective = r['effectiveDoor']
+  if (effective === 'steer' || effective === 'enqueue') {
+    receipt.door = { effective }
+    if (typeof r['downgradeReason'] === 'string')
+      receipt.door.downgradeReason = r['downgradeReason'] as string
+  }
+  return receipt
+}
+
 function toAttention(a: SessionAttentionWire | null | undefined): Attention | null {
   if (a === null || a === undefined) return null
   return {
@@ -744,20 +829,8 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   }
 
   /** The host call may outlive the deadline; its late settlement is not an error. */
-  async function withinDeadline<T>(call: Promise<T>, what: string): Promise<T> {
-    call.catch(() => undefined)
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`${what} did not answer within ${options.literalInputTimeoutMs}ms`)),
-        options.literalInputTimeoutMs
-      )
-    })
-    try {
-      return await Promise.race([call, deadline])
-    } finally {
-      if (timer !== undefined) clearTimeout(timer)
-    }
+  function withinDeadline<T>(call: Promise<T>, what: string): Promise<T> {
+    return boundedHrcCall(call, what, options.literalInputTimeoutMs)
   }
   function failed(error: unknown): Refusal {
     const refusal = refusalOf(error)
@@ -801,59 +874,15 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         }
       }
     }
-    let reply: Awaited<ReturnType<C2HrcClient['steer']>>
-    try {
-      reply = await withinDeadline(
-        client.steer({
-          target: target.sessionRef,
-          body: text,
-          origin: { principalRef },
-          idempotencyKey: steer.key,
-        }),
-        'HRC steer'
-      )
-    } catch (error) {
-      return failed(error)
-    }
-    const r = reply as Record<string, unknown> & {
-      disposition?: { type?: string; reason?: string }
-    }
-    const runId =
-      typeof r['runId'] === 'string' && r['runId'] !== '' ? (r['runId'] as string) : undefined
-    if (runId === undefined) {
-      const type = r.disposition?.type
-      const reason =
-        typeof r['reason'] === 'string' ? (r['reason'] as string) : r.disposition?.reason
-      if (r['admission'] === 'rejected' || type === 'rejected')
-        return {
-          code: 'not_submitted',
-          detail: { reason: reason ?? 'rejected', submissionId: r['submissionId'] },
-        }
-      return {
-        code: 'steer_uncertain',
-        detail: { disposition: type ?? null, submissionId: r['submissionId'] },
-      }
-    }
-    const receipt: Receipt = {
-      node: await node(),
-      sessionRef: target.sessionRef,
-      hostSessionId:
-        typeof r['hostSessionId'] === 'string'
-          ? (r['hostSessionId'] as string)
-          : target.hostSessionId,
-      generation:
-        typeof r['generation'] === 'number' ? (r['generation'] as number) : target.generation,
-      runtimeId: typeof r['runtimeId'] === 'string' ? (r['runtimeId'] as string) : '',
-      runId,
-    }
-    if (typeof r['status'] === 'string') receipt.status = r['status'] as string
-    const effective = r['effectiveDoor']
-    if (effective === 'steer' || effective === 'enqueue') {
-      receipt.door = { effective }
-      if (typeof r['downgradeReason'] === 'string')
-        receipt.door.downgradeReason = r['downgradeReason'] as string
-    }
-    return receipt
+    return steerC2Admission(
+      client,
+      target,
+      text,
+      principalRef,
+      steer.key,
+      node,
+      options.literalInputTimeoutMs
+    )
   }
   return {
     node() {

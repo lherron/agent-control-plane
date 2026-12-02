@@ -1,5 +1,6 @@
 import type { WorkClient } from '@wrkq/client'
 import { mapLimit } from './hrc-adapter.js'
+import { activityNote } from './thread-exchange-ledger.js'
 import { type Thread, ThreadRequestError, missingThreadRecord } from './threads.js'
 
 type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
@@ -166,11 +167,17 @@ function commentActivity(comment: ReadComment): Activity {
 }
 
 function envelopeActivity(envelope: Envelope): Activity {
+  const note =
+    envelope.from.principalRef === LANCE && envelope.obligation === 'note'
+      ? activityNote(envelope.body)
+      : undefined
+  const packet = envelope.body.lastIndexOf('\n\n--- packet (ACP, bounded) ---\n')
+  const exchange = note !== undefined || /^c2-(?:ask|answer)\/1\b/.test(envelope.body)
   return {
-    kind: /^c2-(?:ask|answer)\/1\b/.test(envelope.body) ? 'exchange' : 'system',
+    kind: exchange ? 'exchange' : 'system',
     author: envelope.from.principalRef ?? null,
     at: normalizeAt(envelope.createdAt),
-    text: envelope.body,
+    text: note ?? (exchange && packet >= 0 ? envelope.body.slice(0, packet) : envelope.body),
     ref: envelope.id,
   }
 }
@@ -735,8 +742,16 @@ export async function workspaceActivity(work: WorkClient, thread: Thread, cursor
       } catch {
         return null
       }
+      const kind =
+        change['ns'] === 'acp' && change['kind'] === 'thread'
+          ? change['id'] === 'evidence'
+            ? 'output'
+            : change['id'] === 'progress'
+              ? 'progress'
+              : 'system'
+          : 'system'
       return {
-        kind: 'system',
+        kind,
         author: event.principal_ref ?? null,
         at: normalizeAt(event.timestamp),
         text: `Extension ${event.event_type.endsWith('put') ? 'updated' : 'removed'}: ${[change['ns'], change['kind'], change['id']].filter((part) => typeof part === 'string').join('/')}`,

@@ -83,6 +83,15 @@ send an optional `X-Request-Id` with 1–128 letters, digits, underscores
 or hyphens. The structured HTTP request log records that ID separately
 from the write's replay key.
 
+The Ask Vesta endpoints are `POST :id/asks`, `GET :id/exchanges`, and
+`POST :id/proposals/accept` and `decline`. Ask keys use
+`<exchangeId>/<attempt>`. Only a recorded failed attempt permits the next
+number. Accept uses `<exchangeId>/<proposalId>`. Retrying this key reconciles
+the same owner receipt, including after an uncertain response. A proposal
+can steer a dedicated W-seat. An uncertain steer remains visible without a
+second admission. `POST :id/tasks/link` links an existing task with its own
+request ID.
+
 Options accepts `?project=<projectId>` and returns `projects`, `agents` and
 `defaultAgent` from the C2 composer catalog. Create takes
 `{requestId, project, agent, title, note?}`. The mobile adapter stores the
