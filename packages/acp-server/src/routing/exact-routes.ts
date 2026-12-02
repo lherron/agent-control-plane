@@ -46,6 +46,7 @@ import {
   handleMobileSemanticDm,
 } from '../handlers/mobile-messages.js'
 import { handleMobilePluginCatalog } from '../handlers/mobile-plugins.js'
+import { handleMobileProjects } from '../handlers/mobile-projects.js'
 import { handleCreateMobileSession } from '../handlers/mobile-sessions-create.js'
 import { handleMobileHistory } from '../handlers/mobile-timeline.js'
 import {
@@ -216,6 +217,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/dashboard')]: handleMobileDashboard,
     [exactRouteKey('GET', '/v2/mobile/dashboard')]: handleMobileDashboard,
     [exactRouteKey('GET', '/v1/mobile/history')]: handleMobileHistory,
+    [exactRouteKey('GET', '/v1/mobile/projects')]: handleMobileProjects,
     [exactRouteKey('GET', '/v1/mobile/dm/targets')]: handleMobileDmTargets,
     [exactRouteKey('POST', '/v1/mobile/messages/query')]: handleMobileMessagesQuery,
     [exactRouteKey('POST', '/v1/mobile/messages/dm')]: handleMobileSemanticDm,
