@@ -21,7 +21,7 @@ import type { MobileAuthStore } from './store.js'
  * `pair`   — the pairing code is the credential; the handler owns that check,
  *            because bearer is never demanded on the issuance path.
  * `bearer` — everything else on the surface.
- * `strict` — Jobhunt and mobile API relay: bearer rules apply even with enforcement off.
+ * `strict` — bearer rules apply even with enforcement off.
  */
 export type MobileRouteClass = 'exempt' | 'pair' | 'bearer' | 'strict'
 
@@ -45,7 +45,11 @@ export function classifyMobileRoute(pathname: string): MobileRouteClass | undefi
   if (!MOBILE_PATH_PATTERN.test(pathname)) {
     return undefined
   }
-  if (pathname.startsWith('/v1/mobile/jobhunt/') || pathname.startsWith(MOBILE_API_ROOT)) {
+  if (
+    pathname === '/v1/mobile/c2/v2/refresh-trace' ||
+    pathname.startsWith('/v1/mobile/jobhunt/') ||
+    pathname.startsWith(MOBILE_API_ROOT)
+  ) {
     return 'strict'
   }
   if (EXEMPT_PATHS.has(pathname)) {

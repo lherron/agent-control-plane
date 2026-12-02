@@ -129,6 +129,7 @@
       "POST /v1/mobile/c2/threads/:id/pins",
       "POST /v1/mobile/c2/threads/:id/thoughts",
       "POST /v1/mobile/c2/v2/actions",
+      "POST /v1/mobile/c2/v2/refresh-trace",
       "POST /v1/mobile/jobhunt/leads/:id/ask",
       "POST /v1/mobile/jobhunt/leads/:id/decision",
       "POST /v1/mobile/messages/dm",

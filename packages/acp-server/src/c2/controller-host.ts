@@ -34,6 +34,7 @@ import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js
 import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.js'
 import { threadSeats } from './thread-hrc.js'
 import { createThreads } from './threads.js'
+import type { C2WireBody } from './waiting-snapshot.js'
 
 export const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
 export const C2_PHONE_PRINCIPAL = 'agent:lance'
@@ -60,8 +61,31 @@ export const SNAPSHOT_FRESH_MS = 5_000
 /** Cold start only: how long a GET waits for the first snapshot before home_unavailable. */
 export const COLD_SNAPSHOT_WAIT_MS = 10_000
 
-type WireBody = ReturnType<typeof toWire>
-type Snapshot = { body: WireBody; revision: string; asOf: string; okAt: number; node: string }
+type Snapshot = {
+  body: C2WireBody
+  revision: string
+  asOf: string
+  okAt: number
+  node: string
+  asksReadTimes: ReadonlyMap<string, number>
+}
+type FullSnapshot = C2WireBody & {
+  ok: true
+  wire: number
+  revision: string
+  asOf: string
+  home: { node: string; reachable: boolean; ageMs: number; stale: boolean }
+  capabilities: { actions: ActionKind[]; artifacts: boolean; longPoll: boolean }
+}
+type SnapshotResult =
+  | { status: 503; body: { ok: false; code: string }; timing: C2SnapshotTiming }
+  | {
+      status: 200
+      body: FullSnapshot | { ok: true; unchanged: true; revision: string }
+      source: Snapshot
+      reachable: boolean
+      timing: C2SnapshotTiming
+    }
 export type C2HttpResult = { status: number; body: unknown }
 
 /**
@@ -84,7 +108,7 @@ export type C2Service = {
   snapshot(query: {
     after?: string | undefined
     waitMs?: number | undefined
-  }): Promise<C2HttpResult & { timing: C2SnapshotTiming }>
+  }): Promise<SnapshotResult>
   act(raw: unknown): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
   artifact(id: string): Promise<Response>
@@ -160,10 +184,22 @@ export function createC2Service(
   let refreshing: Promise<Snapshot> | null = null
 
   async function readSnapshot(): Promise<Snapshot> {
-    const [view, node] = await Promise.all([controller.read(), host.node()])
+    // The three controller-facing reads join the same host observation before yielding.
+    const [view, asksReadTimes, node] = await Promise.all([
+      controller.read(),
+      host.asksReadTimes(),
+      host.node(),
+    ])
     const body = toWire(view, mintArtifactId)
     const revision = Bun.hash(JSON.stringify(body)).toString(36)
-    const snapshot: Snapshot = { body, revision, asOf: view.asOf, okAt: Date.now(), node }
+    const snapshot: Snapshot = {
+      body,
+      revision,
+      asOf: view.asOf,
+      okAt: Date.now(),
+      node,
+      asksReadTimes,
+    }
     const changed = last?.revision !== revision
     last = snapshot
     unreachable = false
@@ -248,7 +284,7 @@ export function createC2Service(
     return undefined
   }
 
-  function full(snapshot: Snapshot, reachable: boolean) {
+  function full(snapshot: Snapshot, reachable: boolean): FullSnapshot {
     const ageMs = reachable ? 0 : Date.now() - snapshot.okAt
     return {
       ok: true as const,
@@ -322,6 +358,8 @@ export function createC2Service(
         return {
           status: 200,
           body: full(snapshot, reachable),
+          source: snapshot,
+          reachable,
           timing: { ...timing, outcome: 'full' },
         }
 
@@ -345,10 +383,18 @@ export function createC2Service(
         return {
           status: 200,
           body: { ok: true, unchanged: true, revision: after },
+          source: latest,
+          reachable: !unreachable,
           timing: { ...timing, outcome: 'unchanged' },
         }
       // Waiters wake only from a successful read, so a changed `last` is current.
-      return { status: 200, body: full(latest, true), timing: { ...timing, outcome: 'full' } }
+      return {
+        status: 200,
+        body: full(latest, true),
+        source: latest,
+        reachable: true,
+        timing: { ...timing, outcome: 'full' },
+      }
     },
 
     async act(raw) {

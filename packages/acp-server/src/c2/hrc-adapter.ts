@@ -63,6 +63,8 @@ export type C2HrcHostOptions = {
 }
 
 export type C2HrcHost = C2Host & {
+  /** Provenance from the same shared observation as seats() and annotations(). */
+  asksReadTimes(): Promise<ReadonlyMap<string, number>>
   /** This node's id: configured, else HRC's declared `status.node.nodeId`. */
   node(): Promise<string>
   /** The next read re-reads these seats from HRC and joins no earlier observation. */
@@ -83,10 +85,15 @@ const TERMINATED = 'terminated'
 const FOLLOW_BACKOFF_MIN_MS = 500
 const FOLLOW_BACKOFF_MAX_MS = 30_000
 
-type Observation = { seats: SeatRow[]; annotations: AnnotationRow[] }
+type Observation = {
+  seats: SeatRow[]
+  annotations: AnnotationRow[]
+  asksReadTimes: ReadonlyMap<string, number>
+}
 
 /** One seat's last read: its live row (absent when unobservable or unknown) and its rows. */
-type SeatObservation = { seat?: SeatRow; rows: AnnotationRow[] }
+type SeatRows = { rows: AnnotationRow[]; readAt?: number }
+type SeatObservation = SeatRows & { seat?: SeatRow }
 
 export function splitSessionRef(sessionRef: string): { scopeRef: string; laneRef: string } {
   const match = /^(.*)\/lane:([^/]*)$/.exec(sessionRef)
@@ -226,13 +233,16 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   }
 
   /** c2's rows plus the seat's `hrc.asks` record (card contract rev 4 §3). */
-  async function seatRows(scopeRef: string): Promise<AnnotationRow[] | undefined> {
+  async function seatRows(scopeRef: string): Promise<SeatRows | undefined> {
     try {
       const { annotations } = await client.listSessionAnnotations({ scopeRef, laneRef: 'main' })
-      return annotations.filter(
-        (row) =>
-          row.ns === 'c2' || (row.ns === 'hrc' && row.subject === 'seat' && row.kind === 'asks')
-      )
+      return {
+        readAt: Date.now(),
+        rows: annotations.filter(
+          (row) =>
+            row.ns === 'c2' || (row.ns === 'hrc' && row.subject === 'seat' && row.kind === 'asks')
+        ),
+      }
     } catch (error) {
       if (error instanceof HrcDomainError && error.code === 'unknown_host_session') return undefined
       throw error
@@ -324,7 +334,7 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   async function observeSeat(
     scopeRef: string,
     at: string,
-    listedRows?: AnnotationRow[]
+    listedRows?: SeatRows
   ): Promise<SeatObservation> {
     const readAttention = () =>
       client.getSessionAttention({ scopeRef, laneRef: 'main' }).catch((error: unknown) => {
@@ -333,9 +343,9 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         throw error
       })
     let attention: Awaited<ReturnType<typeof readAttention>>
-    let rows: AnnotationRow[] | undefined
+    let listing: SeatRows | undefined
     if (scopeRef === vestaSeat) {
-      ;[attention, rows] = await Promise.all([
+      ;[attention, listing] = await Promise.all([
         readAttention(),
         listedRows === undefined ? seatRows(scopeRef) : Promise.resolve(listedRows),
       ])
@@ -345,13 +355,13 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         readSeat(scopeRef, 'annotations', () => seatRows(scopeRef)),
       ])
       attention = live.ok ? live.value : undefined
-      rows = listed.ok ? listed.value : []
+      listing = listed.ok ? listed.value : { rows: [] }
     }
-    if (options.ownsUnscoped && !archivedSeats.has(scopeRef) && rows !== undefined) {
-      if (rows.some((row) => row.ns === 'c2')) rowSeats.add(scopeRef)
+    if (options.ownsUnscoped && !archivedSeats.has(scopeRef) && listing !== undefined) {
+      if (listing.rows.some((row) => row.ns === 'c2')) rowSeats.add(scopeRef)
       else rowSeats.delete(scopeRef)
     }
-    if (attention === undefined) return { rows: rows ?? [] }
+    if (attention === undefined) return listing ?? { rows: [] }
     const seat: SeatRow = {
       scopeRef: attention.scopeRef,
       sessionRef: `${attention.scopeRef}/lane:${attention.laneRef || 'main'}`,
@@ -364,7 +374,7 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       attention: toAttention(attention.attention),
       node: at,
     }
-    return { seat, rows: rows ?? [] }
+    return { ...(listing ?? { rows: [] }), seat }
   }
 
   function freshen(scopeRefs: readonly string[]): void {
@@ -536,9 +546,9 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
     try {
       const readVesta = due(vestaSeat)
       const vestaRows = readVesta
-        ? ((await seatRows(vestaSeat)) ?? [])
-        : (cache.get(vestaSeat)?.rows ?? [])
-      const scopeRow = vestaRows.find(
+        ? ((await seatRows(vestaSeat)) ?? { rows: [] })
+        : cache.get(vestaSeat)
+      const scopeRow = vestaRows?.rows.find(
         (row) =>
           row.ns === 'c2' && row.subject === 'seat' && row.kind === 'config' && row.id === 'scope'
       )
@@ -574,6 +584,7 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
 
       const seats: SeatRow[] = []
       const annotations: AnnotationRow[] = []
+      const asksReadTimes = new Map<string, number>()
       for (const scopeRef of watched) {
         const result = cache.get(scopeRef)
         if (result === undefined) continue
@@ -586,6 +597,18 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         }
         annotations.push(...result.rows)
         for (const row of result.rows) {
+          if (
+            result.readAt !== undefined &&
+            row.subject === 'seat' &&
+            row.ns === 'hrc' &&
+            row.kind === 'asks' &&
+            row.id === 'open'
+          ) {
+            asksReadTimes.set(
+              row.sessionRef ?? `${row.scopeRef}/lane:${row.laneRef ?? 'main'}`,
+              result.readAt
+            )
+          }
           if (
             row.subject === 'generation' &&
             typeof row.generation === 'number' &&
@@ -608,7 +631,7 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         }
       }
       fingerprint = next
-      return { seats, annotations }
+      return { seats, annotations, asksReadTimes }
     } catch (error) {
       // Nothing from a failed pass is kept: what it was to read stays due.
       if (full) allDirty = true
@@ -850,6 +873,9 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
     },
     async annotations() {
       return (await shared()).annotations
+    },
+    async asksReadTimes() {
+      return (await shared()).asksReadTimes
     },
     put(key: Key, body: object, expect?: Expect, as?: string) {
       return write(key, async () => {

@@ -1,11 +1,11 @@
 /**
  * `/v1/mobile/c2/v2/*` (card contract rev 4.1 §12 "Mobile wire"), behind the existing
- * mobile gate (`classifyMobileRoute` puts every `/v1/mobile/...` path in the
- * bearer tier; nothing here adds or relaxes auth). No client `scope`, home URL
- * or Vesta identity is accepted.
+ * mobile gate. No client `scope`, home URL or Vesta identity is accepted.
  */
-import type { RouteHandler } from '../routing/route-context.js'
+import type { RequestLogFields, RouteHandler } from '../routing/route-context.js'
 import { LONG_POLL_MAX_MS, ensureC2Service } from './controller-host.js'
+import { isTraceUuid } from './refresh-trace.js'
+import { snapshotFenceCounts, waitingFeed } from './waiting-snapshot.js'
 
 /** §12.1: every v1 card route answers 410 and executes nothing, so an old phone fails closed. */
 export const handleC2V1Gone: RouteHandler = async () =>
@@ -24,7 +24,7 @@ function parseInteger(raw: string | null): number | undefined {
   return Number.parseInt(raw, 10)
 }
 
-export const handleC2Snapshot: RouteHandler = async ({ url, deps, logFields }) => {
+export const handleC2Snapshot: RouteHandler = async ({ request, url, deps, logFields }) => {
   const service = ensureC2Service(deps)
   if (service === undefined) {
     logFields?.({ outcome: 'unavailable' })
@@ -40,9 +40,39 @@ export const handleC2Snapshot: RouteHandler = async ({ url, deps, logFields }) =
     }
   }
   const result = await service.snapshot({ after, waitMs })
-  const text = JSON.stringify(result.body)
+  const requestedView = url.searchParams.get('view') === 'waiting' ? 'waiting' : 'full'
+  const retained = new Set(requestedView === 'waiting' ? url.searchParams.getAll('retain') : [])
+  const overflow = retained.size > 32
+  const effectiveView = overflow ? 'full' : requestedView
+  let body = result.body
+  let snapshotLog: RequestLogFields = {}
+  if (result.status === 200) {
+    const source = result.source
+    const feed = effectiveView === 'waiting' ? waitingFeed(source.body, retained) : source.body.feed
+    const unchanged = 'unchanged' in result.body
+    if (!unchanged && effectiveView === 'waiting') body = { ...result.body, feed }
+    snapshotLog = {
+      revision: result.body.revision,
+      homeReachable: result.reachable,
+      itemCount: unchanged ? 0 : feed.length,
+      entryCount: unchanged ? 0 : source.body.entries.length,
+      ...snapshotFenceCounts(feed, source.body.entries, source.asksReadTimes, Date.now()),
+    }
+  }
+  const text = JSON.stringify(body)
+  const traceId = url.searchParams.get('traceId')
+  const headerId = request.headers.get('X-Request-Id')
+  const requestId = isTraceUuid(traceId) ? traceId : isTraceUuid(headerId) ? headerId : undefined
   // Timing fields for Foundry's request-timing check (R-00916), on the http.request line.
-  logFields?.({ ...result.timing, responseBytes: Buffer.byteLength(text) })
+  logFields?.({
+    ...result.timing,
+    responseBytes: Buffer.byteLength(text),
+    requestedView,
+    effectiveView,
+    selection: overflow ? 'overflow' : retained.size > 0 ? 'retained' : requestedView,
+    ...(requestId === undefined ? {} : { requestId }),
+    ...snapshotLog,
+  })
   return new Response(text, {
     status: result.status,
     headers: { 'content-type': 'application/json;charset=utf-8' },

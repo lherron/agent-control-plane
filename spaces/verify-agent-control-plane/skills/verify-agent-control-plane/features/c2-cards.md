@@ -11,7 +11,8 @@ ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.9.0, pinned exact
 - recovers and prunes.
 
 The transport is:
-- the v2 snapshot and long poll; the snapshot carries `feed` beside the unchanged `entries`;
+- the v2 snapshot and long poll. `view=waiting` selects waiting and answerable feed items and their live dependencies, with exact entries and the same global revision. Repeated `retain` values use the URL-encoded `<seat.sessionRef>#<itemId>` from the mobile feed. The client clears `after` when selection changes. More than 32 distinct retained identities selects full;
+- the paint trace. The snapshot logs aggregate fence readiness and actual HRC asks read ages, and `traceId` (or a UUID `X-Request-Id`) joins the applied snapshot to its paint report;
 - actions with receipts and replay. `capabilities.actions` advertises every kind c2-core accepts (`C2_ACTION_KINDS`: answer, compose, jump, delegate, rotate, elucidate, release, delete, snooze), and a typecheck fails at a pin bump that adds a kind ACP does not list. `delete` (rev 5.12, T-14844) is c2-core's: its preflight, the asks CAS put without the row, the `delete` ledger act and the item closing `deleted`;
 - read-only reconciliation;
 - row explanations (`c2.detail` HTML);
@@ -30,6 +31,7 @@ Source anchors (repo-relative): packages/acp-server/src/c2 (config, hrc-adapter,
 - Surface: `route:GET /v1/mobile/c2/v2/artifacts/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/v2/snapshot @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/v2/actions @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/v2/refresh-trace @ packages/acp-server/src/routing/exact-routes.ts`
 The four v1 routes below answer 410 `wire_version_unsupported` and execute nothing.
 
 - Surface: `route:GET /v1/mobile/c2/actions/:requestId @ packages/acp-server/src/routing/param-routes.ts`
@@ -39,7 +41,7 @@ The four v1 routes below answer 410 `wire_version_unsupported` and execute nothi
 
 ## How to get to it
 
-The routes sit under the existing mobile gate (bearer tier when enforcing; nothing C2-specific). The controller starts wherever acp-server has an HRC client. `ACP_C2_VESTA_SEAT` is the one per-instance setting. It defaults to `agent:vesta:project:c2:task:primary`, and the node id comes from HRC `status.node.nodeId`.
+The card routes use the existing mobile bearer tier. The exact paint trace POST uses the strict tier and requires an unscoped paired device off socket loopback, including when enrollment enforcement is off. It accepts up to 2 KiB of paint metadata and returns `{"ok":true}` on success. The controller starts wherever acp-server has an HRC client. `ACP_C2_VESTA_SEAT` defaults to `agent:vesta:project:c2:task:primary`, and the node id comes from HRC `status.node.nodeId`.
 
 The production-Vesta instance also observes out-of-scope seats that hold c2 rows; its one-release legacy prune reaches them. An instance with any other Vesta sees only that Vesta and its scope.
 

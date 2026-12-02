@@ -3,6 +3,7 @@ import {
   handleMobileThreadList,
   handleMobileThreadOptions,
 } from '../c2/mobile-thread-routes.js'
+import { handleC2RefreshTrace } from '../c2/refresh-trace.js'
 import { handleC2Action, handleC2Snapshot, handleC2V1Gone } from '../c2/routes.js'
 import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
 import { handleCreateAdminAgent, handleListAdminAgents } from '../handlers/admin-agents.js'
@@ -195,6 +196,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/c2/cards')]: handleC2V1Gone,
     [exactRouteKey('POST', '/v1/mobile/c2/actions')]: handleC2V1Gone,
     [exactRouteKey('GET', '/v1/mobile/c2/v2/snapshot')]: handleC2Snapshot,
+    [exactRouteKey('POST', '/v1/mobile/c2/v2/refresh-trace')]: handleC2RefreshTrace,
     [exactRouteKey('POST', '/v1/mobile/c2/v2/actions')]: handleC2Action,
     [exactRouteKey('GET', '/v1/mobile/pairing')]: handleMobilePairing,
     [exactRouteKey('POST', '/v1/mobile/pair')]: handleMobilePair,
