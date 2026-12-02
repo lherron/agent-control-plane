@@ -4,6 +4,7 @@ import { type CollaborationMessage, formatCollaborationMessage } from 'wrkq-lib'
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
 import { badRequest, json } from '../http.js'
+import { isCollaborationParticipant } from '../mobile-timeline-collaboration.js'
 import {
   MobileTimelineCursorInvalidError,
   MobileTimelineItemOversizeError,
@@ -121,9 +122,7 @@ export function projectCollaborationMessage(
   memberRef: string
 ): MobileTimelineFrame {
   const frameKind: MobileTimelineFrame['frameKind'] =
-    message.recipient?.scopeRef === memberRef || message.sender.principalRef === 'agent:lance'
-      ? 'user_prompt'
-      : 'assistant_message'
+    message.recipient?.scopeRef === memberRef ? 'user_prompt' : 'assistant_message'
 
   return {
     frameId: `msg-${message.messageId}`,
@@ -510,9 +509,9 @@ export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: 
             : 'unknown',
       }
     },
-    projectCollaboration(message) {
-      const memberRef = message.recipient?.scopeRef ?? message.sender.scopeRef ?? 'unknown'
-      const frame = immutableCollaborationFrame(message, 'agent:unknown/lane:main', memberRef)
+    projectCollaboration(message, identity) {
+      if (!isCollaborationParticipant(message, identity.memberRef)) return undefined
+      const frame = immutableCollaborationFrame(message, identity.sessionRef, identity.memberRef)
       return {
         logicalFrameId: frame.frameId,
         operation: 'append',
@@ -526,17 +525,13 @@ export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: 
         prefixState: 'complete',
       }
     },
-    collaborationMatchesHrc(event, message) {
+    collaborationMatchesHrc(event, message, identity) {
       const frame = projectPrimaryEvent(event)
       if (frame === undefined) return false
       return collaborationMatchesHrcFrame(
         {
           message,
-          frame: immutableCollaborationFrame(
-            message,
-            frame.sessionRef,
-            message.recipient?.scopeRef ?? message.sender.scopeRef ?? 'unknown'
-          ),
+          frame: immutableCollaborationFrame(message, frame.sessionRef, identity.memberRef),
         },
         frame
       )

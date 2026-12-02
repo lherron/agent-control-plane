@@ -1,8 +1,16 @@
+import { formatScopeHandle, parseScopeRef } from 'agent-scope'
 import { type HrcLifecycleEvent, splitSessionRef } from 'hrc-core'
 import type { CollaborationMessage } from 'wrkq-lib'
 import type { AcpHrcClient } from '../deps.js'
 import type { RelayedBoundedEventRecord } from '../hrc-relay-record.js'
-import type { createMobileTimelineProjector } from '../mobile-timeline-projector.js'
+import {
+  isCollaborationParticipant,
+  pageTimelineCollaboration,
+} from '../mobile-timeline-collaboration.js'
+import {
+  MobileTimelineCursorInvalidError,
+  type createMobileTimelineProjector,
+} from '../mobile-timeline-projector.js'
 import { isRecord } from '../parsers/body.js'
 import {
   type MobileReadSession,
@@ -31,7 +39,6 @@ import {
   sendMobileJsonEnvelope,
 } from './mobile-ws.js'
 import { recordDisposition } from './session-disposition.js'
-import { formatSessionIdentityHandle } from './shared.js'
 
 export async function openMobileSessionWebSocket(
   ws: MobileWebSocketLike,
@@ -55,11 +62,25 @@ export async function openMobileSessionWebSocket(
   let liveFrameSeq = 1
   let sessionRefValue: string | undefined
   let activeTimelineProjector: ReturnType<typeof createMobileTimelineProjector> | undefined
+  let expectedProjectionEpoch: string | undefined
   let timelineHrcLedgerIncarnationId: string | undefined
   let timelineWrkqLedgerIncarnationId: string | undefined
   let timelineIdentity:
     | { sessionRef: string; hostSessionId: string; generation: number; memberRef: string }
     | undefined
+
+  const closeFailedStream = (error: unknown): void => {
+    if (abortController.signal.aborted) return
+    const message = error instanceof Error ? error.message : String(error)
+    if (error instanceof MobileTimelineCursorInvalidError) {
+      sendMobileErrorEnvelope(ws, 'timeline_reset_required', message)
+      ws.close(1012, 'timeline reset required')
+    } else {
+      sendMobileErrorEnvelope(ws, 'mobile_stream_failed', message)
+      ws.close(1011, 'mobile stream failed')
+    }
+    abortController.abort()
+  }
 
   if (kind === 'timeline') {
     let resolved: MobileReadSession
@@ -131,7 +152,7 @@ export async function openMobileSessionWebSocket(
       ws.close(1011, 'timeline unavailable')
       return
     }
-    const memberRef = formatSessionIdentityHandle(record.scopeRef, record.identity)
+    const memberRef = formatScopeHandle(parseScopeRef(record.scopeRef))
     timelineIdentity = {
       sessionRef: sessionRefValue,
       hostSessionId: record.hostSessionId,
@@ -141,9 +162,13 @@ export async function openMobileSessionWebSocket(
     activeTimelineProjector = mobileTimelineProjector(deps, hrcClient)
     const projected = await activeTimelineProjector.open(timelineIdentity, { target: 50 })
     const activeProjection = await deps.stateStore.mobileTimeline.getActive(timelineIdentity)
-    if (activeProjection === undefined) {
-      throw new Error('mobile timeline projection disappeared after open')
+    if (activeProjection?.projectionEpoch !== projected.projectionEpoch) {
+      closeFailedStream(
+        new MobileTimelineCursorInvalidError('timeline epoch changed before snapshot')
+      )
+      return
     }
+    expectedProjectionEpoch = projected.projectionEpoch
     timelineHrcLedgerIncarnationId = activeProjection.hrcLedgerIncarnationId
     timelineWrkqLedgerIncarnationId = activeProjection.wrkqLedgerIncarnationId
     const frames = projected.atoms
@@ -241,7 +266,9 @@ export async function openMobileSessionWebSocket(
       handledMessageIds.add(messageId)
       if (activeTimelineProjector !== undefined && timelineIdentity !== undefined) {
         sendAtoms(
-          await activeTimelineProjector.admitLiveCollaboration(timelineIdentity, pending.message)
+          await activeTimelineProjector.admitLiveCollaboration(timelineIdentity, pending.message, {
+            expectedProjectionEpoch,
+          })
         )
       }
       sendFrame(pending.frame)
@@ -259,12 +286,16 @@ export async function openMobileSessionWebSocket(
       const messages: CollaborationMessage[] = []
       let afterMessageSeq = liveMessageFloor
       while (!abortController.signal.aborted) {
-        const page = await deps.collaborationLedger.pageMessagesByMember({
-          memberRef,
-          afterMessageSeq,
-          expectedLedgerIncarnationId: timelineWrkqLedgerIncarnationId,
-          limit: 500,
-        })
+        const page = await pageTimelineCollaboration(
+          deps.collaborationLedger,
+          {
+            memberRef,
+            afterMessageSeq,
+            expectedLedgerIncarnationId: timelineWrkqLedgerIncarnationId,
+            limit: 500,
+          },
+          abortController.signal
+        )
         messages.push(...page.messages)
         afterMessageSeq = page.messages.at(-1)?.messageSeq ?? afterMessageSeq
         if (!page.hasMoreAfter) break
@@ -284,7 +315,14 @@ export async function openMobileSessionWebSocket(
       const frame = raw ? projectFrame(event) : projectPrimaryEvent(event)
       if (raw || frame?.frameKind !== 'user_prompt') {
         if (activeTimelineProjector !== undefined && timelineIdentity !== undefined) {
-          sendAtoms(await activeTimelineProjector.admitLiveHrc(timelineIdentity, event))
+          sendAtoms(
+            await activeTimelineProjector.admitLiveHrc(
+              timelineIdentity,
+              event,
+              undefined,
+              expectedProjectionEpoch
+            )
+          )
         }
         sendFrame(frame)
         if (raw) sendMobileJsonEnvelope(ws, projectEvent(event))
@@ -302,7 +340,14 @@ export async function openMobileSessionWebSocket(
         const match = closestCollaborationMatch(frame, [...candidatesById.values()])
         if (match === undefined) {
           if (activeTimelineProjector !== undefined && timelineIdentity !== undefined) {
-            sendAtoms(await activeTimelineProjector.admitLiveHrc(timelineIdentity, event))
+            sendAtoms(
+              await activeTimelineProjector.admitLiveHrc(
+                timelineIdentity,
+                event,
+                undefined,
+                expectedProjectionEpoch
+              )
+            )
           }
           sendFrame(frame)
           return
@@ -312,9 +357,15 @@ export async function openMobileSessionWebSocket(
         if (activeTimelineProjector !== undefined && timelineIdentity !== undefined) {
           await activeTimelineProjector.admitLiveCollaboration(timelineIdentity, match.message, {
             suppressAtom: true,
+            expectedProjectionEpoch,
           })
           sendAtoms(
-            await activeTimelineProjector.admitLiveHrc(timelineIdentity, event, match.message)
+            await activeTimelineProjector.admitLiveHrc(
+              timelineIdentity,
+              event,
+              match.message,
+              expectedProjectionEpoch
+            )
           )
         }
         sendFrame(mergeCollaborationIdentity(frame, match))
@@ -322,7 +373,12 @@ export async function openMobileSessionWebSocket(
     }
 
     const processLiveMessage = async (message: CollaborationMessage): Promise<void> => {
-      if (sessionRefValue === undefined || memberRef === undefined) return
+      if (
+        sessionRefValue === undefined ||
+        memberRef === undefined ||
+        !isCollaborationParticipant(message, memberRef)
+      )
+        return
       await queueLiveMerge(async () => {
         if (handledMessageIds.has(message.messageId)) return
         const frame = projectCollaborationMessage(message, sessionRefValue, memberRef)
@@ -330,14 +386,18 @@ export async function openMobileSessionWebSocket(
           handledMessageIds.add(message.messageId)
           if (activeTimelineProjector !== undefined && timelineIdentity !== undefined) {
             sendAtoms(
-              await activeTimelineProjector.admitLiveCollaboration(timelineIdentity, message)
+              await activeTimelineProjector.admitLiveCollaboration(timelineIdentity, message, {
+                expectedProjectionEpoch,
+              })
             )
           }
           sendFrame(frame)
           return
         }
         const timer = setTimeout(() => {
-          void queueLiveMerge(() => flushPendingCollaboration(message.messageId))
+          void queueLiveMerge(() => flushPendingCollaboration(message.messageId)).catch(
+            closeFailedStream
+          )
         }, MOBILE_COLLABORATION_MATCH_WINDOW_MS)
         pendingCollaborations.set(message.messageId, { frame, message, timer })
       })
@@ -415,17 +475,21 @@ export async function openMobileSessionWebSocket(
     const pumpMessages = async (): Promise<void> => {
       if (memberRef === undefined || deps.collaborationLedger === undefined) return
       let afterMessageSeq = Number.isFinite(fromMessageSeq) ? fromMessageSeq : 0
-      let expectedLedgerIncarnationId: string | undefined
+      let expectedLedgerIncarnationId = timelineWrkqLedgerIncarnationId
       const waker = deps.commitWaker
       if (waker === undefined) throw new Error('wrkq commit waker is not configured')
       while (!abortController.signal.aborted) {
         const token = await waker.token()
-        const page = await deps.collaborationLedger.pageMessagesByMember({
-          memberRef,
-          afterMessageSeq,
-          ...(expectedLedgerIncarnationId !== undefined ? { expectedLedgerIncarnationId } : {}),
-          limit: 500,
-        })
+        const page = await pageTimelineCollaboration(
+          deps.collaborationLedger,
+          {
+            memberRef,
+            afterMessageSeq,
+            ...(expectedLedgerIncarnationId !== undefined ? { expectedLedgerIncarnationId } : {}),
+            limit: 500,
+          },
+          abortController.signal
+        )
         expectedLedgerIncarnationId = page.ledgerIncarnationId
         for (const message of page.messages) {
           if (abortController.signal.aborted) return
@@ -433,20 +497,13 @@ export async function openMobileSessionWebSocket(
           afterMessageSeq = message.messageSeq
         }
         if (page.hasMoreAfter) continue
+        afterMessageSeq = Math.max(afterMessageSeq, page.headMessageSeq)
         await waker.wait(token, { signal: abortController.signal })
       }
     }
 
     await Promise.all([pumpEvents(), pumpMessages()])
   } catch (error) {
-    if (!abortController.signal.aborted) {
-      sendMobileErrorEnvelope(
-        ws,
-        'mobile_stream_failed',
-        error instanceof Error ? error.message : String(error)
-      )
-      // T-10837: a failed stream must not stay open and silent.
-      ws.close(1011, 'mobile stream failed')
-    }
+    closeFailedStream(error)
   }
 }

@@ -7,11 +7,16 @@ import type {
   MobileTimelineProjectionRecord,
   MobileTimelineProjectionRepo,
 } from 'acp-state-store'
-import { MobileTimelineProjectionCorruptError } from 'acp-state-store'
+import {
+  MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
+  MobileTimelineProjectionCorruptError,
+} from 'acp-state-store'
 import { splitSessionRef } from 'hrc-core'
 import type { HrcLifecycleEvent } from 'hrc-core'
 import type { HrcEventTail } from 'hrc-sdk'
 import type { CollaborationLedger, CollaborationMessage, CollaborationMessagePage } from 'wrkq-lib'
+
+import { isCollaborationParticipant } from './mobile-timeline-collaboration.js'
 
 const DEFAULT_TARGET = 50
 const MAX_TARGET = 100
@@ -104,9 +109,16 @@ type ProjectorDeps = {
     event: HrcLifecycleEvent,
     matchedCollaboration?: CollaborationMessage | undefined
   ): MobileTimelineProjectionTemplate | undefined
-  projectCollaboration(message: CollaborationMessage): MobileTimelineProjectionTemplate | undefined
+  projectCollaboration(
+    message: CollaborationMessage,
+    identity: MobileTimelineProjectorIdentity
+  ): MobileTimelineProjectionTemplate | undefined
   collaborationMatchesHrc?:
-    | ((event: HrcLifecycleEvent, message: CollaborationMessage) => boolean)
+    | ((
+        event: HrcLifecycleEvent,
+        message: CollaborationMessage,
+        identity: MobileTimelineProjectorIdentity
+      ) => boolean)
     | undefined
 }
 
@@ -178,7 +190,7 @@ function compareClosedInputs(
   lhs: { source: 'hrc' | 'wrkq'; seq: number; ts: string },
   rhs: { source: 'hrc' | 'wrkq'; seq: number; ts: string }
 ): number {
-  const time = lhs.ts.localeCompare(rhs.ts)
+  const time = Date.parse(lhs.ts) - Date.parse(rhs.ts)
   if (time !== 0) return time
   const rank = (lhs.source === 'hrc' ? 0 : 1) - (rhs.source === 'hrc' ? 0 : 1)
   return rank !== 0 ? rank : lhs.seq - rhs.seq
@@ -338,6 +350,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
   }
 
   function mergeClosed(
+    identity: MobileTimelineProjectorIdentity,
     sources: Pick<ClosedSources, 'hrc' | 'wrkq' | 'hrcIncarnation' | 'wrkqIncarnation'>
   ): MergedRow[] {
     const rows: MergedRow[] = []
@@ -348,7 +361,8 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         const match = sources.wrkq.find(
           (message) =>
             !suppressedMessageIds.has(message.messageId) &&
-            deps.collaborationMatchesHrc?.(event, message) === true
+            isCollaborationParticipant(message, identity.memberRef) &&
+            deps.collaborationMatchesHrc?.(event, message, identity) === true
         )
         if (match !== undefined) {
           matchedByHrcSeq.set(event.hrcSeq, match)
@@ -376,9 +390,11 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         })
         continue
       }
-      const projected = suppressedMessageIds.has(item.value.messageId)
-        ? undefined
-        : deps.projectCollaboration(item.value)
+      const projected =
+        suppressedMessageIds.has(item.value.messageId) ||
+        !isCollaborationParticipant(item.value, identity.memberRef)
+          ? undefined
+          : deps.projectCollaboration(item.value, identity)
       rows.push({
         source: 'wrkq',
         seq: item.value.messageSeq,
@@ -405,6 +421,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
    */
   function selectNewest(
     rows: MergedRow[],
+    sources: ClosedSources,
     config: ProjectorOptions,
     budget: ScanBudget
   ): Selection {
@@ -415,6 +432,13 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     let wrkqLowestConsumedSeq: number | undefined
     let ceilingReached = false
     for (let index = rows.length - 1; index >= 0; index -= 1) {
+      // The other source may still have a newer row than the next row here.
+      // Refill the unresolved frontier before assigning any older ordinal.
+      if (
+        (sources.hrcHasMoreBefore && hrcConsumed === sources.hrc.length) ||
+        (sources.wrkqHasMoreBefore && wrkqConsumed === sources.wrkq.length)
+      )
+        break
       const row = rows[index] as MergedRow
       const atomBytes = row.atom === undefined ? 0 : encodedBytes(row.atom)
       if (atomBytes > config.maxBytes) {
@@ -527,21 +551,52 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     sources: ClosedSources,
     resetReason?: string
   ): Promise<MobileTimelinePage> {
-    const selection = selectNewest(mergeClosed(sources), config, { records: 0, bytes: 0 })
-    const replaced = deps.store.replaceEpoch({
-      identity,
+    const budget = { records: 0, bytes: 0 }
+    const atoms: MobileTimelineAtomInput[] = []
+    const refill = sources.wrkq.some(
+      (message) => !isCollaborationParticipant(message, identity.memberRef)
+    )
+    let frontier = {
       hrcLedgerIncarnationId: sources.hrcIncarnation,
       wrkqLedgerIncarnationId: sources.wrkqIncarnation,
-      hrcBeforeSeq: selection.hrcLowestConsumedSeq ?? frontierAboveHead(sources.hrcHead, 'hrc'),
+      hrcBeforeSeq: frontierAboveHead(sources.hrcHead, 'hrc'),
+      messageBeforeSeq: frontierAboveHead(sources.wrkqHead, 'wrkq'),
       hrcNewestSeq: sources.hrcHead,
-      messageBeforeSeq:
-        selection.wrkqLowestConsumedSeq ?? frontierAboveHead(sources.wrkqHead, 'wrkq'),
       messageNewestSeq: sources.wrkqHead,
-      hrcExhaustedBefore: !sources.hrcHasMoreBefore && selection.hrcConsumed === sources.hrc.length,
-      wrkqExhaustedBefore:
-        !sources.wrkqHasMoreBefore && selection.wrkqConsumed === sources.wrkq.length,
+      hrcExhaustedBefore: false,
+      wrkqExhaustedBefore: false,
+    }
+    let batch = sources
+    while (true) {
+      const selection = selectNewest(
+        mergeClosed(identity, batch),
+        batch,
+        { ...config, target: config.target - atoms.length },
+        budget
+      )
+      atoms.unshift(...selection.atoms)
+      frontier = { ...frontier, ...reverseProgress(batch, selection, frontier) }
+      if (
+        !refill ||
+        atoms.length >= config.target ||
+        (frontier.hrcExhaustedBefore && frontier.wrkqExhaustedBefore) ||
+        selection.ceilingReached ||
+        budget.records >= config.maxAtoms ||
+        budget.bytes >= config.maxBytes ||
+        selection.hrcConsumed + selection.wrkqConsumed === 0
+      )
+        break
+      batch = await olderSources(
+        identity,
+        frontier,
+        Math.min(config.target, config.maxAtoms - budget.records)
+      )
+    }
+    const replaced = deps.store.replaceEpoch({
+      identity,
+      ...frontier,
       ...(resetReason !== undefined ? { resetReason } : {}),
-      atoms: selection.atoms,
+      atoms,
     })
     return response(
       replaced.projection,
@@ -594,9 +649,9 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         expectedLedgerIncarnationId: projection.wrkqLedgerIncarnationId,
         limit: Math.min(PRODUCER_PAGE_LIMIT, max + 1 - messages.length),
       })
-      messages.push(...page.messages)
+      messages.push(...page.messages.filter((message) => message.messageSeq <= head))
       const newest = page.messages.at(-1)?.messageSeq
-      if (newest === undefined || !page.hasMoreAfter) break
+      if (newest === undefined || newest >= head || !page.hasMoreAfter) break
       after = newest
     }
     return messages
@@ -614,6 +669,9 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       throw error
     }
     if (active === undefined) return replaceFromRecent(identity, config, sources)
+    if (active.contractVersion !== MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION) {
+      return replaceFromRecent(identity, config, sources, 'projection_version_changed')
+    }
     if (
       active.hrcLedgerIncarnationId !== sources.hrcIncarnation ||
       active.wrkqLedgerIncarnationId !== sources.wrkqIncarnation
@@ -624,49 +682,28 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       hrcAfter(identity, active, sources.hrcHead, config.maxAtoms),
       wrkqAfter(identity, active, sources.wrkqHead, config.maxAtoms),
     ])
-    const staged = [
-      ...hrc.map((value) => ({ source: 'hrc' as const, value })),
-      ...wrkq.map((value) => ({ source: 'wrkq' as const, value })),
-    ]
-    const atoms: MobileTimelineAtomInput[] = []
-    for (const item of staged) {
-      if (item.source === 'hrc') {
-        const projected = deps.projectHrc(item.value)
-        if (projected !== undefined) {
-          atoms.push({
-            ...projected,
-            atomId: `hrc:${sources.hrcIncarnation}:${item.value.hrcSeq}`,
-            sourceKind: 'hrc',
-            sourceSeq: item.value.hrcSeq,
-            sourceTs: item.value.ts,
-          })
-        }
-      } else {
-        const projected = deps.projectCollaboration(item.value)
-        if (projected !== undefined) {
-          atoms.push({
-            ...projected,
-            atomId: `wrkq:${sources.wrkqIncarnation}:${item.value.messageId}:${item.value.messageSeq}`,
-            sourceKind: 'wrkq',
-            sourceSeq: item.value.messageSeq,
-            sourceTs: item.value.createdAt,
-          })
-        }
-      }
-    }
+    const staged = mergeClosed(identity, { ...sources, hrc, wrkq })
+    const atoms = staged.flatMap(({ atom }) => (atom === undefined ? [] : [atom]))
     const projectedBytes = atoms.reduce((sum, item) => {
       const size = encodedBytes(item)
       if (size > config.maxBytes)
         throw new MobileTimelineItemOversizeError('timeline atom is oversize')
       return sum + size
     }, 0)
-    const sourceBytes = staged.reduce((sum, item) => sum + encodedBytes(item.value), 0)
+    const sourceBytes = staged.reduce((sum, item) => sum + item.rawBytes, 0)
     if (
       hrc.length + wrkq.length > config.maxAtoms ||
       atoms.length > config.maxAtoms ||
       sourceBytes + projectedBytes > config.maxBytes
     ) {
       return replaceFromRecent(identity, config, sources, 'catch_up_limit_exceeded')
+    }
+    const earliestCollaboration = atoms.find((atom) => atom.sourceKind === 'wrkq')
+    if (
+      earliestCollaboration !== undefined &&
+      deps.store.hasHrcAtomAfter(active.projectionEpoch, earliestCollaboration.sourceTs)
+    ) {
+      return replaceFromRecent(identity, config, sources, 'late_collaboration')
     }
     // Forward admission moves only the producer high-waters; a reverse frontier
     // and the epoch origin are untouched, so a pending historical head stays
@@ -684,9 +721,33 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     )
   }
 
+  function reverseProgress(
+    sources: ClosedSources,
+    selection: Selection,
+    frontier: Pick<MobileTimelineProjectionRecord, 'hrcBeforeSeq' | 'messageBeforeSeq'>
+  ) {
+    return {
+      hrcBeforeSeq: selection.hrcLowestConsumedSeq ?? frontier.hrcBeforeSeq,
+      messageBeforeSeq: selection.wrkqLowestConsumedSeq ?? frontier.messageBeforeSeq,
+      hrcExhaustedBefore: !sources.hrcHasMoreBefore && selection.hrcConsumed === sources.hrc.length,
+      wrkqExhaustedBefore:
+        !sources.wrkqHasMoreBefore && selection.wrkqConsumed === sources.wrkq.length,
+    }
+  }
+
   async function olderSources(
     identity: MobileTimelineProjectorIdentity,
-    projection: MobileTimelineProjectionRecord,
+    projection: Pick<
+      MobileTimelineProjectionRecord,
+      | 'hrcLedgerIncarnationId'
+      | 'wrkqLedgerIncarnationId'
+      | 'hrcBeforeSeq'
+      | 'hrcNewestSeq'
+      | 'messageBeforeSeq'
+      | 'messageNewestSeq'
+      | 'hrcExhaustedBefore'
+      | 'wrkqExhaustedBefore'
+    >,
     limit: number
   ): Promise<ClosedSources> {
     const [hrc, wrkq] = await Promise.all([
@@ -751,6 +812,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       payload.hostSessionId !== identity.hostSessionId ||
       payload.generation !== identity.generation ||
       active === undefined ||
+      active.contractVersion !== MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION ||
       payload.projectionEpoch !== active.projectionEpoch ||
       payload.hrcLedgerIncarnationId !== active.hrcLedgerIncarnationId ||
       payload.wrkqLedgerIncarnationId !== active.wrkqLedgerIncarnationId ||
@@ -830,24 +892,18 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       budget.records < config.maxAtoms &&
       budget.bytes < config.maxBytes
     ) {
-      const readLimit = Math.min(PRODUCER_PAGE_LIMIT, config.target)
+      const readLimit = Math.min(config.target, config.maxAtoms - budget.records)
       const sources = await olderSources(identity, projection, readLimit)
       const selection = selectNewest(
-        mergeClosed(sources),
+        mergeClosed(identity, sources),
+        sources,
         { ...config, target: config.target - atoms.length },
         budget
       )
       const prepended = deps.store.prependAtoms({
         projectionEpoch: projection.projectionEpoch,
         atoms: selection.atoms,
-        hrcBeforeSeq: selection.hrcLowestConsumedSeq ?? projection.hrcBeforeSeq,
-        messageBeforeSeq: selection.wrkqLowestConsumedSeq ?? projection.messageBeforeSeq,
-        // Exhaustion follows raw-row consumption, never selected-atom counts:
-        // a producer that returned rows nobody projected is not exhausted.
-        hrcExhaustedBefore:
-          !sources.hrcHasMoreBefore && selection.hrcConsumed === sources.hrc.length,
-        wrkqExhaustedBefore:
-          !sources.wrkqHasMoreBefore && selection.wrkqConsumed === sources.wrkq.length,
+        ...reverseProgress(sources, selection, projection),
       })
       projection = prepended.projection
       atoms = deps.store.listBefore(projection.projectionEpoch, boundary, config.target)
@@ -872,16 +928,37 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     return page
   }
 
+  function requireLiveProjection(
+    identity: MobileTimelineProjectorIdentity,
+    expectedProjectionEpoch: string | undefined
+  ): MobileTimelineProjectionRecord {
+    const projection = deps.store.getActive(identity)
+    if (
+      projection === undefined ||
+      projection.contractVersion !== MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION ||
+      (expectedProjectionEpoch !== undefined &&
+        projection.projectionEpoch !== expectedProjectionEpoch)
+    ) {
+      throw new MobileTimelineCursorInvalidError(
+        'live timeline projection epoch is no longer current'
+      )
+    }
+    return projection
+  }
+
   async function admitLiveHrcUnlocked(
     identity: MobileTimelineProjectorIdentity,
     event: HrcLifecycleEvent,
-    matchedCollaboration?: CollaborationMessage | undefined
+    matchedCollaboration: CollaborationMessage | undefined,
+    expectedProjectionEpoch: string | undefined
   ): Promise<MobileTimelineAtomRecord[]> {
-    const projection = deps.store.getActive(identity)
-    if (projection === undefined) {
-      throw new MobileTimelineCursorInvalidError('timeline projection is not open')
-    }
-    const projected = deps.projectHrc(event, matchedCollaboration)
+    const projection = requireLiveProjection(identity, expectedProjectionEpoch)
+    const matched =
+      matchedCollaboration !== undefined &&
+      isCollaborationParticipant(matchedCollaboration, identity.memberRef)
+        ? matchedCollaboration
+        : undefined
+    const projected = deps.projectHrc(event, matched)
     const atoms: MobileTimelineAtomInput[] =
       projected === undefined
         ? []
@@ -905,13 +982,12 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
   async function admitLiveCollaborationUnlocked(
     identity: MobileTimelineProjectorIdentity,
     message: CollaborationMessage,
-    suppressAtom: boolean
+    suppressAtom: boolean,
+    expectedProjectionEpoch: string | undefined
   ): Promise<MobileTimelineAtomRecord[]> {
-    const projection = deps.store.getActive(identity)
-    if (projection === undefined) {
-      throw new MobileTimelineCursorInvalidError('timeline projection is not open')
-    }
-    const projected = suppressAtom ? undefined : deps.projectCollaboration(message)
+    const projection = requireLiveProjection(identity, expectedProjectionEpoch)
+    if (!isCollaborationParticipant(message, identity.memberRef)) return []
+    const projected = suppressAtom ? undefined : deps.projectCollaboration(message, identity)
     const atoms: MobileTimelineAtomInput[] =
       projected === undefined
         ? []
@@ -924,6 +1000,23 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
               sourceTs: message.createdAt,
             },
           ]
+    const atom = atoms[0]
+    if (
+      atom !== undefined &&
+      deps.store.hasHrcAtomAfter(projection.projectionEpoch, atom.sourceTs) &&
+      deps.store.listByAtomIds(projection.projectionEpoch, [atom.atomId]).length === 0
+    ) {
+      const config = options()
+      await replaceFromRecent(
+        identity,
+        config,
+        await recentSources(identity, config),
+        'late_collaboration'
+      )
+      throw new MobileTimelineCursorInvalidError(
+        'late collaboration rebuilt the live timeline epoch'
+      )
+    }
     return deps.store.appendAtoms({
       projectionEpoch: projection.projectionEpoch,
       atoms,
@@ -952,18 +1045,29 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     admitLiveHrc(
       identity: MobileTimelineProjectorIdentity,
       event: HrcLifecycleEvent,
-      matchedCollaboration?: CollaborationMessage | undefined
+      matchedCollaboration?: CollaborationMessage | undefined,
+      expectedProjectionEpoch?: string | undefined
     ) {
-      return serialize(identity, () => admitLiveHrcUnlocked(identity, event, matchedCollaboration))
+      return serialize(identity, () =>
+        admitLiveHrcUnlocked(identity, event, matchedCollaboration, expectedProjectionEpoch)
+      )
     },
 
     admitLiveCollaboration(
       identity: MobileTimelineProjectorIdentity,
       message: CollaborationMessage,
-      input: { suppressAtom?: boolean | undefined } = {}
+      input: {
+        suppressAtom?: boolean | undefined
+        expectedProjectionEpoch?: string | undefined
+      } = {}
     ) {
       return serialize(identity, () =>
-        admitLiveCollaborationUnlocked(identity, message, input.suppressAtom === true)
+        admitLiveCollaborationUnlocked(
+          identity,
+          message,
+          input.suppressAtom === true,
+          input.expectedProjectionEpoch
+        )
       )
     },
   }

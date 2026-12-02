@@ -164,6 +164,59 @@ async function walkOlder(
 }
 
 describe('mobile timeline projector', () => {
+  test('admits direct envelopes through sparse reverse and forward room pages', async () => {
+    const fx = fixture()
+    const bystander = {
+      ...IDENTITY,
+      sessionRef: 'agent:stella:project:agent-control-plane:task:T-07718/lane:main',
+      hostSessionId: 'hsid-bystander',
+      memberRef: 'stella@agent-control-plane:T-07718',
+    }
+    const unrelated = (seq: number): CollaborationMessage => ({
+      ...message(seq, 'room traffic', '2026-08-30T01:00:05Z'),
+      recipient: { principalRef: 'agent:mable', scopeRef: 'mable@agent-control-plane:primary' },
+    })
+    try {
+      const direct = message(1, 'direct recipient', '2026-08-30T01:00:01Z')
+      fx.messages.push(direct, unrelated(2), unrelated(3))
+      const recipient = await fx.projector.open(IDENTITY, { target: 1 })
+      expect(recipient.atoms.map((atom) => atom.sourceSeq)).toEqual([1])
+      expect(recipient.highWater.messageSeq).toBe(3)
+      expect((await fx.projector.open(bystander, { target: 1 })).atoms).toEqual([])
+      expect(await fx.projector.admitLiveCollaboration(bystander, direct)).toEqual([])
+
+      const sent = {
+        ...unrelated(5),
+        sender: { principalRef: 'agent:cody', scopeRef: IDENTITY.memberRef },
+      }
+      fx.messages.push(unrelated(4), sent, unrelated(6))
+      const caughtUp = await fx.projector.open(IDENTITY, { target: 2, maxAtoms: 3 })
+      expect(caughtUp.atoms.map((atom) => atom.sourceSeq)).toEqual([1, 5])
+      expect(caughtUp.projectionEpoch).toBe(recipient.projectionEpoch)
+      expect(caughtUp.highWater.messageSeq).toBe(6)
+    } finally {
+      fx.state.close()
+    }
+  })
+
+  test('orders whole-second envelopes before later fractional HRC timestamps on catch-up', async () => {
+    const fx = fixture()
+    try {
+      fx.events.push(event(1, 'seed', '2026-08-30T01:00:00.000Z'))
+      await fx.projector.open(IDENTITY)
+      fx.events.push(event(2, 'later', '2026-08-30T01:00:01.100Z'))
+      fx.messages.push(message(5, 'earlier', '2026-08-30T01:00:01Z'))
+      const caughtUp = await fx.projector.open(IDENTITY)
+      expect(caughtUp.atoms.map((atom) => [atom.sourceKind, atom.sourceSeq])).toEqual([
+        ['hrc', 1],
+        ['wrkq', 5],
+        ['hrc', 2],
+      ])
+    } finally {
+      fx.state.close()
+    }
+  })
+
   test('admits one closed recent cohort with distinct A1/tool/A2 atom ordinals', async () => {
     const fx = fixture()
     try {

@@ -7,8 +7,9 @@ const MAX_SIGNED_64 = (1n << 63n) - 1n
 /**
  * T-07728 source-frontier contract. v1 rows carried admitted-atom positions in
  * place of reverse frontiers and are retired by migration rather than read.
+ * v3 admits and reorders exact-participant collaboration atoms on rebuild.
  */
-export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 2
+export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 3
 
 export type MobileTimelineProjectionIdentity = {
   sessionRef: string
@@ -450,6 +451,18 @@ export class MobileTimelineProjectionRepo {
         ),
       }
     })()
+  }
+
+  hasHrcAtomAfter(projectionEpoch: string, timestamp: string): boolean {
+    return (
+      this.context.sqlite
+        .prepare(
+          `SELECT 1 FROM mobile_timeline_atoms
+          WHERE projection_epoch = ? AND source_kind = 'hrc'
+            AND julianday(source_ts) > julianday(?) LIMIT 1`
+        )
+        .get(projectionEpoch, timestamp) != null
+    )
   }
 
   listNewest(projectionEpoch: string, limit: number): MobileTimelineAtomRecord[] {

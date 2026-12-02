@@ -186,16 +186,40 @@ describe('mobile collaboration ledger', () => {
     expect(history.newestCursor).toEqual({ hrcSeq: 41, messageSeq: 5 })
   })
 
-  test('history retains a collaboration prompt that has no delivered HRC prompt', async () => {
-    const history = await readHistory({ events: [], messages: [ledgerMessage()] })
+  test("history gives only the participant's unmatched envelopes the exact session identity", async () => {
+    const unrelated = ledgerMessage({
+      messageId: 'EN-00006',
+      messageSeq: 6,
+      recipient: { principalRef: 'agent:mable', scopeRef: 'mable@agent-control-plane:primary' },
+    })
+    const outgoing = ledgerMessage({
+      ...unrelated,
+      messageId: 'EN-00007',
+      messageSeq: 7,
+      sender: { principalRef: 'agent:cody', scopeRef: MEMBER_REF },
+    })
+    const history = await readHistory({
+      events: [],
+      messages: [ledgerMessage(), unrelated, outgoing],
+    })
 
-    expect(history.frames).toHaveLength(1)
+    expect(history.frames).toHaveLength(2)
     expect(history.frames[0]).toMatchObject({
       frameId: 'msg-EN-00005',
       frameKind: 'user_prompt',
+      sessionRef: SESSION_REF,
       lastHrcSeq: 0,
       lastMessageSeq: 5,
     })
+    expect(history.frames[1]).toMatchObject({
+      frameId: 'msg-EN-00007',
+      frameKind: 'assistant_message',
+      sessionRef: SESSION_REF,
+    })
+    expect(history.atoms.map((atom) => atom.payload.frame)).toMatchObject([
+      { frameId: 'msg-EN-00005', sessionRef: SESSION_REF, frameKind: 'user_prompt' },
+      { frameId: 'msg-EN-00007', sessionRef: SESSION_REF, frameKind: 'assistant_message' },
+    ])
     expect(JSON.stringify(history.atoms)).not.toContain('reply_required')
     expect(JSON.stringify(history.atoms)).not.toContain('pending')
     expect(history.frames[0]?.blocks[0]?.text).toBe('ledger-backed mobile prompt')
