@@ -23,6 +23,7 @@ export type ProjectedThreadSeat = {
   lastActivityAt?: string | undefined
   disposition?: string | null | undefined
   attention?: boolean | undefined
+  remote?: boolean | undefined
   workstreamId?: string | undefined
   session?: ThreadSession | undefined
 }
@@ -32,6 +33,7 @@ export function standingThreadSeat(scope: string): boolean {
 }
 
 export function threadSeatState(seat: ProjectedThreadSeat): string {
+  if (seat.remote) return 'Remote seat'
   if (seat.disposition === 'parked') return 'Parked'
   if (seat.attention) return 'Waiting on you'
   if (!seat.session) return 'No runtime'
@@ -39,7 +41,14 @@ export function threadSeatState(seat: ProjectedThreadSeat): string {
   return 'Seat idle'
 }
 
-const STATE_ORDER = ['Waiting on you', 'Working', 'Seat idle', 'Parked', 'No runtime']
+const STATE_ORDER = [
+  'Waiting on you',
+  'Working',
+  'Seat idle',
+  'Parked',
+  'Remote seat',
+  'No runtime',
+]
 
 export function rankedThreadSeats(seats: ProjectedThreadSeat[]): ProjectedThreadSeat[] {
   return [...seats].sort(
@@ -88,12 +97,16 @@ export async function projectThreadSeats(
       const work = ownScopes.has(scopeRef) ? undefined : (await getWork(scopeRef)).work
       if (work && (work.kind !== 'workstream' || !threadIds.has(work.workstreamId))) return null
       const target = { scopeRef, laneRef: 'main' }
-      const [record, attention] = await Promise.all([
-        getContinuity(target),
-        hrc.getSessionAttention(target),
-      ])
+      const record = await getContinuity(target)
       const { hostSessionId, generation } = record.generation
       const runtime = runtimes.get(hostSessionId)
+      // Missing local runtime facts say nothing about a remote seat's runtime.
+      const location =
+        !runtime && typeof hrc.locateScope === 'function'
+          ? await hrc.locateScope(scopeRef)
+          : undefined
+      const remote = location?.authority.state === 'bound' && !location.authority.isLocal
+      const attention = remote ? undefined : await hrc.getSessionAttention(target)
       const { laneRef } = record.continuity
       const session =
         runtime && runtime.generation === generation
@@ -118,7 +131,8 @@ export async function projectThreadSeats(
           runtime?.lastActivityAt && Date.parse(runtime.lastActivityAt) > Date.parse(lastActivityAt)
             ? runtime.lastActivityAt
             : lastActivityAt,
-        attention: attention.hostSessionId === hostSessionId && Boolean(attention.attention),
+        attention: attention?.hostSessionId === hostSessionId && Boolean(attention.attention),
+        remote,
         session,
         workstreamId: work?.kind === 'workstream' ? work.workstreamId : undefined,
       } satisfies ProjectedThreadSeat

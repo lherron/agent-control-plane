@@ -4,11 +4,13 @@ import type { CollaborationMessage } from 'wrkq-lib'
 import type { AcpHrcClient } from '../deps.js'
 import type { RelayedBoundedEventRecord } from '../hrc-relay-record.js'
 import {
+  MOBILE_COLLABORATION_MATCH_WINDOW_MS,
   isCollaborationParticipant,
   pageTimelineCollaboration,
 } from '../mobile-timeline-collaboration.js'
 import {
   MobileTimelineCursorInvalidError,
+  type MobileTimelineProjectorIdentity,
   type createMobileTimelineProjector,
 } from '../mobile-timeline-projector.js'
 import { isRecord } from '../parsers/body.js'
@@ -17,9 +19,9 @@ import {
   resolveMobileSessionForRead,
   sessionHomeRefusal,
 } from './mobile-session-access.js'
+import { readHistoryLifetime, remoteCurrentLifetime } from './mobile-session-generations.js'
 import { projectEvent, projectSession, sessionRef } from './mobile-session-projection.js'
 import {
-  MOBILE_COLLABORATION_MATCH_WINDOW_MS,
   type MobileTimelineFrame,
   type ProjectedCollaborationFrame,
   closestCollaborationMatch,
@@ -65,9 +67,7 @@ export async function openMobileSessionWebSocket(
   let expectedProjectionEpoch: string | undefined
   let timelineHrcLedgerIncarnationId: string | undefined
   let timelineWrkqLedgerIncarnationId: string | undefined
-  let timelineIdentity:
-    | { sessionRef: string; hostSessionId: string; generation: number; memberRef: string }
-    | undefined
+  let timelineIdentity: MobileTimelineProjectorIdentity | undefined
 
   const closeFailedStream = (error: unknown): void => {
     if (abortController.signal.aborted) return
@@ -153,11 +153,26 @@ export async function openMobileSessionWebSocket(
       return
     }
     const memberRef = formatScopeHandle(parseScopeRef(record.scopeRef))
-    timelineIdentity = {
+    const timelineExact = {
       sessionRef: sessionRefValue,
       hostSessionId: record.hostSessionId,
       generation: record.generation,
+    }
+    timelineIdentity = {
+      ...timelineExact,
       memberRef,
+      async readCollaborationLifetime() {
+        if (!resolved.remote) return readHistoryLifetime(hrcClient, timelineExact, false)
+        const target = { scopeRef: record.scopeRef, laneRef: record.laneRef }
+        const current = await hrcClient.getSessionByContinuity?.(target)
+        if (
+          current?.generation.hostSessionId !== record.hostSessionId ||
+          current.generation.generation !== record.generation
+        ) {
+          throw new MobileTimelineCursorInvalidError('remote timeline generation rolled')
+        }
+        return remoteCurrentLifetime(hrcClient, target, current.generation)
+      },
     }
     activeTimelineProjector = mobileTimelineProjector(deps, hrcClient)
     const projected = await activeTimelineProjector.open(timelineIdentity, { target: 50 })
@@ -259,19 +274,23 @@ export async function openMobileSessionWebSocket(
       pendingCollaborations.delete(messageId)
     }
 
+    const admitStandaloneCollaboration = async (projected: ProjectedCollaborationFrame) => {
+      if (activeTimelineProjector === undefined || timelineIdentity === undefined) return
+      const atoms = await activeTimelineProjector.admitLiveCollaboration(
+        timelineIdentity,
+        projected.message,
+        { expectedProjectionEpoch }
+      )
+      sendAtoms(atoms)
+      if (atoms.length > 0) sendFrame(projected.frame)
+    }
+
     const flushPendingCollaboration = async (messageId: string): Promise<void> => {
       const pending = pendingCollaborations.get(messageId)
       if (pending === undefined || handledMessageIds.has(messageId)) return
       pendingCollaborations.delete(messageId)
       handledMessageIds.add(messageId)
-      if (activeTimelineProjector !== undefined && timelineIdentity !== undefined) {
-        sendAtoms(
-          await activeTimelineProjector.admitLiveCollaboration(timelineIdentity, pending.message, {
-            expectedProjectionEpoch,
-          })
-        )
-      }
-      sendFrame(pending.frame)
+      await admitStandaloneCollaboration(pending)
     }
 
     const recentLiveCollaborations = async (): Promise<ProjectedCollaborationFrame[]> => {
@@ -384,14 +403,7 @@ export async function openMobileSessionWebSocket(
         const frame = projectCollaborationMessage(message, sessionRefValue, memberRef)
         if (raw || frame.frameKind !== 'user_prompt') {
           handledMessageIds.add(message.messageId)
-          if (activeTimelineProjector !== undefined && timelineIdentity !== undefined) {
-            sendAtoms(
-              await activeTimelineProjector.admitLiveCollaboration(timelineIdentity, message, {
-                expectedProjectionEpoch,
-              })
-            )
-          }
-          sendFrame(frame)
+          await admitStandaloneCollaboration({ message, frame })
           return
         }
         const timer = setTimeout(() => {

@@ -4,7 +4,10 @@ import { type CollaborationMessage, formatCollaborationMessage } from 'wrkq-lib'
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
 import { badRequest, json } from '../http.js'
-import { isCollaborationParticipant } from '../mobile-timeline-collaboration.js'
+import {
+  MOBILE_COLLABORATION_MATCH_WINDOW_MS,
+  isCollaborationParticipant,
+} from '../mobile-timeline-collaboration.js'
 import {
   MobileTimelineCursorInvalidError,
   MobileTimelineItemOversizeError,
@@ -19,9 +22,9 @@ import {
   federatedSessionReadDeclared,
   isRemoteProjectionSource,
   remoteControlUnavailable,
-  resolveMobileSessionForRead,
   sessionHomeRefusal,
 } from './mobile-session-access.js'
+import { readHistoryLifetime } from './mobile-session-generations.js'
 import { type MobileSessionMode, sessionRef } from './mobile-session-projection.js'
 
 export type MobileTimelineFrame = {
@@ -345,8 +348,6 @@ export function projectPrimaryEvent(
   }
 }
 
-export const MOBILE_COLLABORATION_MATCH_WINDOW_MS = 120_000
-
 export type ProjectedCollaborationFrame = {
   frame: MobileTimelineFrame
   message: CollaborationMessage
@@ -572,18 +573,13 @@ export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
       503
     )
   }
-  if (remoteSource) {
-    // T-10418 §5.4: the home must still hold this host session for that scope.
-    try {
-      await resolveMobileSessionForRead(hrcClient, { hostSessionId, sessionRef: sessionRefValue })
-    } catch (error) {
-      const refusal = sessionHomeRefusal(error)
-      if (refusal !== undefined) return json({ ok: false, retryable: true, ...refusal }, 503)
-      throw error
-    }
-  }
   const memberRef = formatScopeHandle(parseScopeRef(splitSessionRef(sessionRefValue).scopeRef))
-  const identity = { sessionRef: sessionRefValue, hostSessionId, generation, memberRef }
+  const exact = { sessionRef: sessionRefValue, hostSessionId, generation }
+  const identity = {
+    ...exact,
+    memberRef,
+    readCollaborationLifetime: () => readHistoryLifetime(hrcClient, exact, remoteSource),
+  }
   try {
     const projector = mobileTimelineProjector(deps, hrcClient)
     const cursor = url.searchParams.get('cursor')
@@ -612,6 +608,8 @@ export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
       newestCursor: page.highWater,
     })
   } catch (error) {
+    const refusal = sessionHomeRefusal(error)
+    if (refusal !== undefined) return json({ ok: false, retryable: true, ...refusal }, 503)
     if (
       error instanceof MobileTimelineMalformedCursorError ||
       error instanceof MobileTimelineCursorInvalidError ||

@@ -361,6 +361,121 @@ describe('POST /v1/mobile/sessions/:hostSessionId/interrupt', () => {
   })
 })
 
+describe('GET /v1/mobile/session-generations', () => {
+  const sessionRef = `${SESSION.scopeRef}/lane:main`
+  const path = `/v1/mobile/session-generations?sessionRef=${encodeURIComponent(sessionRef)}`
+  const older = {
+    ...SESSION,
+    hostSessionId: 'hsid-older',
+    generation: 1,
+    status: 'archived',
+    createdAt: '2026-05-17T17:00:00.000Z',
+  } satisfies HrcSessionRecord
+
+  test('uses an exact scoped read and keeps successor boundaries across pages', async () => {
+    const hrcClient = makeHrcClient({ sessions: [] })
+    hrcClient.listSessions = async (filter) => {
+      expect(filter).toEqual({ scopeRef: SESSION.scopeRef, laneRef: 'main' })
+      return [older, SESSION]
+    }
+    await withWiredServer(
+      async ({ request, json }) => {
+        const newest = await request({ method: 'GET', path: `${path}&limit=1` })
+        expect(newest.status).toBe(200)
+        expect(await json(newest)).toEqual({
+          ok: true,
+          sessionRef,
+          nextBefore: 2,
+          generations: [
+            {
+              hostSessionId: HOST_SESSION_ID,
+              generation: 2,
+              startedAt: NOW,
+              endedAt: null,
+              status: 'active',
+              current: true,
+            },
+          ],
+        })
+        const archived = await request({ method: 'GET', path: `${path}&before=2&limit=1` })
+        expect(archived.status).toBe(200)
+        expect(await json(archived)).toEqual({
+          ok: true,
+          sessionRef,
+          nextBefore: null,
+          generations: [
+            {
+              hostSessionId: older.hostSessionId,
+              generation: 1,
+              startedAt: older.createdAt,
+              endedAt: NOW,
+              status: 'archived',
+              current: false,
+            },
+          ],
+        })
+      },
+      { hrcClient }
+    )
+  })
+
+  test('rejects malformed selectors and limits and returns an empty local scope', async () => {
+    const hrcClient = makeHrcClient({ sessions: [] })
+    hrcClient.listSessions = async () => []
+    await withWiredServer(
+      async ({ request, json }) => {
+        for (const invalid of [
+          '/v1/mobile/session-generations?sessionRef=bad',
+          `${path}&limit=51`,
+          `${path}&limit=0`,
+          `${path}&limit=1.5`,
+          `${path}&before=NaN`,
+        ]) {
+          expect((await request({ method: 'GET', path: invalid })).status).toBe(400)
+        }
+        const unknown = await request({ method: 'GET', path })
+        expect(await json(unknown)).toEqual({
+          ok: true,
+          sessionRef,
+          generations: [],
+          nextBefore: null,
+        })
+      },
+      { hrcClient }
+    )
+  })
+
+  test('remote reads are capability gated and an unavailable home list refuses', async () => {
+    for (const capability of [false, true]) {
+      const calls: unknown[] = []
+      const hrcClient = {
+        getStatus: async () => ({ capabilities: { federatedSessionRead: capability } }),
+        listSessions: async (filter: unknown) => {
+          calls.push(filter)
+          return []
+        },
+      } as unknown as AcpHrcClient
+      await withWiredServer(
+        async ({ request, json }) => {
+          const response = await request({
+            method: 'GET',
+            path: `${path}&sourceKind=remote_runtime_projection`,
+          })
+          expect(response.status).toBe(422)
+          expect(await json(response)).toMatchObject({
+            ok: false,
+            code: 'remote_control_unavailable',
+          })
+        },
+        { hrcClient }
+      )
+      expect(calls).toEqual(
+        capability ? [{ scopeRef: SESSION.scopeRef, laneRef: 'main', all: true }] : []
+      )
+    }
+  })
+})
+
 describe('GET /v1/mobile/history', () => {
   test('remote-projection history without HRC federated capability is refused remote_control_unavailable before any HRC read', async () => {
     let watchCalls = 0

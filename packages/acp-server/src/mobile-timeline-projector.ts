@@ -16,7 +16,12 @@ import type { HrcLifecycleEvent } from 'hrc-core'
 import type { HrcEventTail } from 'hrc-sdk'
 import type { CollaborationLedger, CollaborationMessage, CollaborationMessagePage } from 'wrkq-lib'
 
-import { isCollaborationParticipant } from './mobile-timeline-collaboration.js'
+import {
+  type CollaborationLifetime,
+  MOBILE_COLLABORATION_MATCH_WINDOW_MS,
+  isCollaborationInLifetime,
+  isCollaborationParticipant,
+} from './mobile-timeline-collaboration.js'
 
 const DEFAULT_TARGET = 50
 const MAX_TARGET = 100
@@ -35,6 +40,8 @@ export const MOBILE_HISTORY_RESPONSE_CONTRACT_VERSION = 2
 
 export type MobileTimelineProjectorIdentity = MobileTimelineProjectionIdentity & {
   memberRef: string
+  readCollaborationLifetime?: (() => Promise<CollaborationLifetime | null>) | undefined
+  collaborationLifetime?: CollaborationLifetime | null | undefined
 }
 
 export type MobileTimelineProjectionTemplate = Omit<
@@ -360,10 +367,76 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     })
   }
 
-  function mergeClosed(
+  async function refreshLifetime(identity: MobileTimelineProjectorIdentity) {
+    return identity.readCollaborationLifetime === undefined
+      ? identity
+      : { ...identity, collaborationLifetime: await identity.readCollaborationLifetime() }
+  }
+
+  function crossedLifetime(
+    identity: MobileTimelineProjectorIdentity,
+    projection: MobileTimelineProjectionRecord
+  ): boolean {
+    const endedAt = identity.collaborationLifetime?.endedAt
+    return (
+      endedAt !== undefined &&
+      deps.store.hasCollaborationAtomAtOrAfter(projection.projectionEpoch, endedAt)
+    )
+  }
+
+  async function predecessorMatches(
+    identity: MobileTimelineProjectorIdentity,
+    messages: CollaborationMessage[]
+  ): Promise<Set<string>> {
+    const lifetime = identity.collaborationLifetime
+    const matches = new Set<string>()
+    const matchPrompt = deps.collaborationMatchesHrc
+    if (!lifetime || !matchPrompt || (!lifetime.predecessor && !lifetime.readPredecessor))
+      return matches
+    const boundarySecond = Math.floor(Date.parse(lifetime.startedAt) / 1_000)
+    const candidates = messages.filter(
+      (message) =>
+        Math.floor(Date.parse(message.createdAt) / 1_000) === boundarySecond &&
+        isCollaborationInLifetime(message.createdAt, lifetime) &&
+        isCollaborationParticipant(message, identity.memberRef)
+    )
+    if (candidates.length === 0) return matches
+    const predecessor = lifetime.predecessor ?? (await lifetime.readPredecessor?.())
+    if (predecessor === undefined) return matches
+    const earliest =
+      Math.min(...candidates.map(({ createdAt }) => Date.parse(createdAt))) -
+      MOBILE_COLLABORATION_MATCH_WINDOW_MS
+    let beforeHrcSeq: number | undefined
+    let ledgerIncarnationId: string | undefined
+    const prompts: HrcLifecycleEvent[] = []
+    while (true) {
+      const tail = await deps.hrcClient.tailEvents({
+        ...scopeFilter(identity),
+        ...predecessor,
+        eventKind: 'turn.user_prompt',
+        limit: PRODUCER_PAGE_LIMIT,
+        beforeHrcSeq,
+        ledgerIncarnationId,
+      })
+      prompts.unshift(...tail.events.filter((event) => Date.parse(event.ts) >= earliest))
+      const oldest = tail.events[0]
+      if (!tail.truncated || oldest === undefined || Date.parse(oldest.ts) < earliest) break
+      beforeHrcSeq = oldest.hrcSeq
+      ledgerIncarnationId = tail.ledgerIncarnationId
+    }
+    for (const event of prompts) {
+      const matched = candidates.find(
+        (message) => !matches.has(message.messageId) && matchPrompt(event, message, identity)
+      )
+      if (matched !== undefined) matches.add(matched.messageId)
+    }
+    return matches
+  }
+
+  async function mergeClosed(
     identity: MobileTimelineProjectorIdentity,
     sources: Pick<ClosedSources, 'hrc' | 'wrkq' | 'hrcIncarnation' | 'wrkqIncarnation'>
-  ): MergedRow[] {
+  ): Promise<MergedRow[]> {
     const rows: MergedRow[] = []
     const matchedByHrcSeq = new Map<number, CollaborationMessage>()
     const suppressedMessageIds = new Set<string>()
@@ -381,6 +454,10 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         }
       }
     }
+    const previousMatches = await predecessorMatches(
+      identity,
+      sources.wrkq.filter((message) => !suppressedMessageIds.has(message.messageId))
+    )
     for (const item of stableClosedMerge(sources.hrc, sources.wrkq)) {
       if (item.source === 'hrc') {
         const projected = deps.projectHrc(item.value, matchedByHrcSeq.get(item.value.hrcSeq))
@@ -403,7 +480,9 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       }
       const projected =
         suppressedMessageIds.has(item.value.messageId) ||
-        !isCollaborationParticipant(item.value, identity.memberRef)
+        previousMatches.has(item.value.messageId) ||
+        !isCollaborationParticipant(item.value, identity.memberRef) ||
+        !isCollaborationInLifetime(item.value.createdAt, identity.collaborationLifetime)
           ? undefined
           : deps.projectCollaboration(item.value, identity)
       rows.push({
@@ -565,7 +644,9 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     const budget = { records: 0, bytes: 0 }
     const atoms: MobileTimelineAtomInput[] = []
     const refill = sources.wrkq.some(
-      (message) => !isCollaborationParticipant(message, identity.memberRef)
+      (message) =>
+        !isCollaborationParticipant(message, identity.memberRef) ||
+        !isCollaborationInLifetime(message.createdAt, identity.collaborationLifetime)
     )
     let frontier = {
       hrcLedgerIncarnationId: sources.hrcIncarnation,
@@ -580,7 +661,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     let batch = sources
     while (true) {
       const selection = selectNewest(
-        mergeClosed(identity, batch),
+        await mergeClosed(identity, batch),
         batch,
         { ...config, target: config.target - atoms.length },
         budget
@@ -668,8 +749,10 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     return messages
   }
 
-  async function openUnlocked(identity: MobileTimelineProjectorIdentity, config: ProjectorOptions) {
-    const sources = await recentSources(identity, config)
+  async function openUnlocked(request: MobileTimelineProjectorIdentity, config: ProjectorOptions) {
+    const sources = await recentSources(request, config)
+    // Fetch bounds after capturing the WRKQ head that caps all reads below.
+    const identity = await refreshLifetime(request)
     let active: MobileTimelineProjectionRecord | undefined
     try {
       active = deps.store.getActive(identity)
@@ -683,6 +766,9 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     if (active.contractVersion !== MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION) {
       return replaceFromRecent(identity, config, sources, 'projection_version_changed')
     }
+    if (crossedLifetime(identity, active)) {
+      return replaceFromRecent(identity, config, sources, 'generation_lifetime_changed')
+    }
     if (
       active.hrcLedgerIncarnationId !== sources.hrcIncarnation ||
       active.wrkqLedgerIncarnationId !== sources.wrkqIncarnation
@@ -693,7 +779,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       hrcAfter(identity, active, sources.hrcHead, config.maxAtoms),
       wrkqAfter(identity, active, sources.wrkqHead, config.maxAtoms),
     ])
-    const staged = mergeClosed(identity, { ...sources, hrc, wrkq })
+    const staged = await mergeClosed(identity, { ...sources, hrc, wrkq })
     const atoms = staged.flatMap(({ atom }) => (atom === undefined ? [] : [atom]))
     const projectedBytes = atoms.reduce((sum, item) => {
       const size = encodedBytes(item)
@@ -882,12 +968,18 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
   }
 
   async function pageUnlocked(
-    identity: MobileTimelineProjectorIdentity,
+    request: MobileTimelineProjectorIdentity,
     token: string,
     config: ProjectorOptions
   ): Promise<MobileTimelinePage> {
-    const cursor = decodeAndValidateCursor(token, identity)
+    const cursor = decodeAndValidateCursor(token, request)
+    const identity = await refreshLifetime(request)
     let projection = deps.store.getActive(identity) as MobileTimelineProjectionRecord
+    if (crossedLifetime(identity, projection)) {
+      throw new MobileTimelineCursorInvalidError(
+        'history generation lifetime changed; reopen history'
+      )
+    }
     const receiptKey = {
       projectionEpoch: projection.projectionEpoch,
       requestDigest: cursorDigest(token),
@@ -909,7 +1001,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       const readLimit = Math.min(config.target, config.maxAtoms - budget.records)
       const sources = await olderSources(identity, projection, readLimit)
       const selection = selectNewest(
-        mergeClosed(identity, sources),
+        await mergeClosed(identity, sources),
         sources,
         { ...config, target: config.target - atoms.length },
         budget
@@ -994,14 +1086,23 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
   }
 
   async function admitLiveCollaborationUnlocked(
-    identity: MobileTimelineProjectorIdentity,
+    request: MobileTimelineProjectorIdentity,
     message: CollaborationMessage,
     suppressAtom: boolean,
     expectedProjectionEpoch: string | undefined
   ): Promise<MobileTimelineAtomRecord[]> {
+    if (!isCollaborationParticipant(message, request.memberRef)) return []
+    const identity = suppressAtom ? request : await refreshLifetime(request)
     const projection = requireLiveProjection(identity, expectedProjectionEpoch)
-    if (!isCollaborationParticipant(message, identity.memberRef)) return []
-    const projected = suppressAtom ? undefined : deps.projectCollaboration(message, identity)
+    if (crossedLifetime(identity, projection)) {
+      throw new MobileTimelineCursorInvalidError('live timeline generation lifetime changed')
+    }
+    const projected =
+      suppressAtom ||
+      !isCollaborationInLifetime(message.createdAt, identity.collaborationLifetime) ||
+      (await predecessorMatches(identity, [message])).has(message.messageId)
+        ? undefined
+        : deps.projectCollaboration(message, identity)
     const atoms: MobileTimelineAtomInput[] =
       projected === undefined
         ? []
@@ -1024,10 +1125,11 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       !deps.store.hasAtom(projection.projectionEpoch, atom.atomId)
     ) {
       const config = options()
+      const sources = await recentSources(identity, config)
       await replaceFromRecent(
-        identity,
+        await refreshLifetime(identity),
         config,
-        await recentSources(identity, config),
+        sources,
         'late_collaboration'
       )
       throw new MobileTimelineCursorInvalidError(

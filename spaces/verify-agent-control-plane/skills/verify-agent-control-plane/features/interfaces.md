@@ -63,6 +63,7 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `route:GET /v1/mobile/dm/targets @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/health @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/history @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/session-generations @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/messages/watch @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/pairing @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/projects @ packages/acp-server/src/routing/exact-routes.ts`

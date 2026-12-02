@@ -173,7 +173,10 @@ describe('T-10418 remote timeline', () => {
 
     // F13/F24: resolved by scope + lane through the home, never runtime inventory.
     expect(calls.forbidden).toEqual([])
-    expect(calls.continuity).toEqual([{ scopeRef: SCOPE_REF, laneRef: 'main' }])
+    expect(calls.continuity).toEqual([
+      { scopeRef: SCOPE_REF, laneRef: 'main' },
+      { scopeRef: SCOPE_REF, laneRef: 'main' },
+    ])
     const snapshot = sent.find((e) => e['type'] === 'snapshot')
     expect(snapshot).toBeDefined()
     // Snapshot reads use the exact home filters.
@@ -272,6 +275,57 @@ describe('T-10418 remote history, health and control isolation', () => {
     for (const options of calls.tail) {
       expect(options).toMatchObject({ scopeRef: SCOPE_REF, laneRef: 'main' })
     }
+  })
+
+  test('read-only history verifies the archived host and generation against the home list', async () => {
+    const { client, calls } = remoteHomeClient({
+      capability: true,
+      homeHostSessionId: 'hsid-successor',
+    })
+    const older = {
+      hostSessionId: HOST_SESSION_ID,
+      scopeRef: SCOPE_REF,
+      laneRef: 'main',
+      generation: 1,
+      status: 'archived',
+      createdAt: '2026-10-06T17:13:05.382Z',
+      updatedAt: '2026-10-07T03:00:00.000Z',
+    } as const
+    let available = false
+    client.listSessions = async (filter) => {
+      expect(filter).toEqual({ scopeRef: SCOPE_REF, laneRef: 'main', all: true })
+      return available
+        ? [
+            older,
+            {
+              ...older,
+              hostSessionId: 'hsid-successor',
+              generation: 2,
+              status: 'active',
+              createdAt: older.updatedAt,
+            },
+          ]
+        : []
+    }
+    await withWiredServer(
+      async ({ request, json }) => {
+        const path = `/v1/mobile/history?${REMOTE_QUERY}&hostSessionId=${HOST_SESSION_ID}`
+        const unavailable = await request({ method: 'GET', path: `${path}&generation=1` })
+        expect(unavailable.status).toBe(503)
+        expect(await json(unavailable)).toMatchObject({
+          ok: false,
+          code: 'session_home_unreachable',
+          retryable: true,
+        })
+        available = true
+        const archived = await request({ method: 'GET', path: `${path}&generation=1` })
+        expect(archived.status).toBe(200)
+        const mismatch = await request({ method: 'GET', path: `${path}&generation=2` })
+        expect(mismatch.status).toBe(400)
+      },
+      { hrcClient: client, collaborationLedger: emptyLedger }
+    )
+    expect(calls.forbidden).toEqual([])
   })
 
   test('health advertises remote timeline/history only when HRC declares it', async () => {

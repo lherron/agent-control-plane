@@ -6,6 +6,35 @@ export function isCollaborationParticipant(message: CollaborationMessage, member
   return message.sender.scopeRef === memberRef || message.recipient?.scopeRef === memberRef
 }
 
+export const MOBILE_COLLABORATION_MATCH_WINDOW_MS = 120_000
+
+type PreviousGeneration = { hostSessionId: string; generation: number }
+
+export type CollaborationLifetime = {
+  startedAt: string
+  endedAt?: string | undefined
+  predecessor?: PreviousGeneration | undefined
+  readPredecessor?: (() => Promise<PreviousGeneration | undefined>) | undefined
+}
+
+/** WRKQ exports whole seconds, so that entire boundary second goes to the successor. */
+export function isCollaborationInLifetime(
+  timestamp: string,
+  lifetime: CollaborationLifetime | null | undefined
+): boolean {
+  if (lifetime === undefined) return true
+  if (lifetime === null) return false
+  const time = Date.parse(timestamp)
+  const start = Date.parse(lifetime.startedAt)
+  const end =
+    lifetime.endedAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(lifetime.endedAt)
+  const precision = /:[0-9]{2}Z$/.test(timestamp) ? 1_000 : 1
+  return (
+    time >= Math.floor(start / precision) * precision &&
+    time < Math.floor(end / precision) * precision
+  )
+}
+
 /** Refill an exact participant page over wrkq's broader room membership pages. */
 export async function pageTimelineCollaboration(
   ledger: Pick<CollaborationLedger, 'pageMessagesByMember'>,

@@ -110,13 +110,29 @@ function hrcPrompt(
   }
 }
 
-function historyClient(events: HrcLifecycleEvent[]): AcpHrcClient {
+function historyClient(
+  events: HrcLifecycleEvent[],
+  sessions: HrcSessionRecord[] = [
+    {
+      scopeRef: 'agent:cody:project:agent-control-plane:task:T-07614',
+      laneRef: 'main',
+      hostSessionId: HOST_SESSION_ID,
+      generation: 1,
+      status: 'active',
+      createdAt: '2026-08-27T16:00:00.000Z',
+      updatedAt: '2026-08-27T16:00:00.000Z',
+    },
+  ]
+): AcpHrcClient {
   return {
-    tailEvents: async (options) => {
+    listSessions: async (filter: Parameters<AcpHrcClient['listSessions']>[0]) =>
+      sessions.filter((s) => s.scopeRef === filter?.scopeRef && s.laneRef === filter?.laneRef),
+    tailEvents: async (options: Parameters<AcpHrcClient['tailEvents']>[0]) => {
       const matching = events.filter(
         (event) =>
           (options.hostSessionId === undefined || event.hostSessionId === options.hostSessionId) &&
           (options.generation === undefined || event.generation === options.generation) &&
+          (options.eventKind === undefined || event.eventKind === options.eventKind) &&
           (options.beforeHrcSeq === undefined || event.hrcSeq < options.beforeHrcSeq)
       )
       const selected = matching.slice(-options.limit)
@@ -184,6 +200,81 @@ describe('mobile collaboration ledger', () => {
       ],
     })
     expect(history.newestCursor).toEqual({ hrcSeq: 41, messageSeq: 5 })
+  })
+
+  test('exact history admits room envelopes only within the generation and keeps a matched boundary prompt', async () => {
+    const scopeRef = hrcPrompt(41, '', '').scopeRef
+    const nextHost = 'hsid-mobile-collaboration-next'
+    const startedAt = '2026-08-27T17:00:00.700Z'
+    const nextStartedAt = '2026-08-27T17:01:00.700Z'
+    const older: HrcSessionRecord = {
+      scopeRef,
+      laneRef: 'main',
+      hostSessionId: HOST_SESSION_ID,
+      generation: 1,
+      status: 'archived',
+      createdAt: startedAt,
+      updatedAt: nextStartedAt,
+    }
+    const newer: HrcSessionRecord = {
+      ...older,
+      hostSessionId: nextHost,
+      generation: 2,
+      status: 'active',
+      createdAt: nextStartedAt,
+    }
+    const messages = [
+      ledgerMessage({
+        messageId: 'EN-00001',
+        messageSeq: 1,
+        createdAt: '2026-08-27T16:59:59Z',
+        body: 'before start',
+      }),
+      ledgerMessage({
+        messageId: 'EN-00002',
+        messageSeq: 2,
+        createdAt: '2026-08-27T17:00:00Z',
+        body: 'in start second',
+      }),
+      ledgerMessage({
+        messageId: 'EN-00003',
+        messageSeq: 3,
+        createdAt: '2026-08-27T17:00:15Z',
+        body: 'inside',
+      }),
+      ledgerMessage({
+        messageId: 'EN-00004',
+        messageSeq: 4,
+        createdAt: '2026-08-27T17:01:00Z',
+        body: 'unmatched boundary',
+      }),
+      ledgerMessage({ createdAt: '2026-08-27T17:01:00Z', body: 'matched boundary' }),
+    ]
+    const client = historyClient(
+      [hrcPrompt(41, 'kicker header\nmatched boundary', '2026-08-27T17:01:00.400Z')],
+      [older, newer]
+    )
+    await withWiredServer(
+      async ({ request, json }) => {
+        const oldPage = await request({
+          method: 'GET',
+          path: `/v1/mobile/history?sessionRef=${encodeURIComponent(SESSION_REF)}&hostSessionId=${HOST_SESSION_ID}&generation=1`,
+        })
+        expect(oldPage.status).toBe(200)
+        const old = await json<Awaited<ReturnType<typeof readHistory>>>(oldPage)
+        expect(old.frames.map((f) => f.frameId)).toEqual(['msg-EN-00002', 'msg-EN-00003', 'hrc-41'])
+        expect(old.frames.at(-1)?.blocks[0]?.payload?.['envelopeId']).toBe('EN-00005')
+
+        const newPage = await request({
+          method: 'GET',
+          path: `/v1/mobile/history?sessionRef=${encodeURIComponent(SESSION_REF)}&hostSessionId=${nextHost}&generation=2`,
+        })
+        expect(newPage.status).toBe(200)
+        const current = await json<Awaited<ReturnType<typeof readHistory>>>(newPage)
+        expect(current.frames.map((f) => f.frameId)).toEqual(['msg-EN-00004'])
+      },
+      { hrcClient: client, collaborationLedger: ledger({ messages }) }
+    )
   })
 
   test("history gives only the participant's unmatched envelopes the exact session identity", async () => {
@@ -288,6 +379,7 @@ describe('mobile collaboration ledger', () => {
     }
     const hrcClient = {
       getSession: async () => session,
+      listSessions: async () => [session],
       listRuntimes: async () => [],
       listLatestEventBySession: async () => [],
       getLatestRunForSession: async () => undefined,
@@ -550,6 +642,7 @@ describe('mobile collaboration with an unknown future envelope state', () => {
     const liveEvent = hrcPrompt(42, 'a live healthy prompt', '2026-10-03T13:01:00.000Z')
     const hrcClient = {
       getSession: async () => session,
+      listSessions: async () => [session],
       listRuntimes: async () => [],
       listLatestEventBySession: async () => [],
       getLatestRunForSession: async () => undefined,

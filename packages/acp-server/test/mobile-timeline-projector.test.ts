@@ -199,6 +199,51 @@ describe('mobile timeline projector', () => {
     }
   })
 
+  test('checks lifetime after the captured WRKQ head and fences existing receipts on rollover', async () => {
+    const fx = fixture()
+    const startedAt = '2026-08-30T01:00:00.000Z'
+    const boundary = '2026-08-30T01:00:02.123Z'
+    let endedAt: string | undefined
+    const readCountAtLifetime: number[] = []
+    const identity = {
+      ...IDENTITY,
+      async readCollaborationLifetime() {
+        readCountAtLifetime.push(fx.reads.wrkq)
+        return { startedAt, endedAt }
+      },
+    }
+    try {
+      fx.messages.push(
+        message(1, 'inside', '2026-08-30T01:00:01Z'),
+        message(2, 'in the rollover second', '2026-08-30T01:00:02Z')
+      )
+      const open = await fx.projector.open(identity, { target: 1 })
+      expect(readCountAtLifetime).toEqual([1])
+      expect(open.atoms.map((atom) => atom.sourceSeq)).toEqual([2])
+      const cursor = open.olderCursor
+      if (cursor === null) throw new Error('expected older history')
+      const receipt = await fx.projector.page(identity, cursor, { target: 1 })
+      expect(receipt.atoms.map((atom) => atom.sourceSeq)).toEqual([1])
+
+      endedAt = boundary
+      const readsBeforeReplay = { ...fx.reads }
+      await expect(fx.projector.page(identity, cursor, { target: 1 })).rejects.toBeInstanceOf(
+        MobileTimelineCursorInvalidError
+      )
+      expect(fx.reads).toEqual(readsBeforeReplay)
+      const postRollover = message(3, 'after rollover', '2026-08-30T01:00:03Z')
+      fx.messages.push(postRollover)
+      const rebuilt = await fx.projector.open(identity)
+      expect(rebuilt.resetReason).toBe('generation_lifetime_changed')
+      expect(rebuilt.atoms.map((atom) => atom.sourceSeq)).toEqual([1])
+      expect(rebuilt.highWater.messageSeq).toBe(3)
+      expect(await fx.projector.admitLiveCollaboration(identity, postRollover)).toEqual([])
+      expect((await fx.projector.open(identity)).projectionEpoch).toBe(rebuilt.projectionEpoch)
+    } finally {
+      fx.state.close()
+    }
+  })
+
   test('orders whole-second envelopes before later fractional HRC timestamps on catch-up', async () => {
     const fx = fixture()
     try {

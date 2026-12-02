@@ -7,9 +7,9 @@ const MAX_SIGNED_64 = (1n << 63n) - 1n
 /**
  * T-07728 source-frontier contract. v1 rows carried admitted-atom positions in
  * place of reverse frontiers and are retired by migration rather than read.
- * v3 admits and reorders exact-participant collaboration atoms on rebuild.
+ * v4 bounds standalone collaboration atoms to the exact generation lifetime.
  */
-export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 3
+export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 4
 
 export type MobileTimelineProjectionIdentity = {
   sessionRef: string
@@ -470,6 +470,21 @@ export class MobileTimelineProjectionRepo {
             AND julianday(source_ts) > julianday(?) LIMIT 1`
         )
         .get(projectionEpoch, timestamp) != null
+    )
+  }
+
+  hasCollaborationAtomAtOrAfter(projectionEpoch: string, timestamp: string): boolean {
+    const second = new Date(Math.floor(Date.parse(timestamp) / 1_000) * 1_000).toISOString()
+    return (
+      this.context.sqlite
+        .prepare(
+          `SELECT 1 FROM mobile_timeline_atoms
+          WHERE projection_epoch = ? AND source_kind = 'wrkq'
+            AND julianday(source_ts) >=
+              julianday(CASE WHEN source_ts GLOB '*:[0-9][0-9]Z' THEN ? ELSE ? END)
+          LIMIT 1`
+        )
+        .get(projectionEpoch, second, timestamp) != null
     )
   }
 
