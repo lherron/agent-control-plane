@@ -33,7 +33,6 @@
     "acp-conversation": "*",
     "acp-core": "*",
     "acp-interface-store": "*",
-    "acp-jobs-store": "*",
     "acp-state-store": "*",
     "agent-scope": "0.1.1-dev.20261202144758",
     "ajv": "8.20.0",

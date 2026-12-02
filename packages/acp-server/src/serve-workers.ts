@@ -1,39 +1,23 @@
-import { writeLogLine } from 'acp-core'
-import { createJobsScheduler } from 'acp-jobs-store'
 import type { AcpStateStore } from 'acp-state-store'
 import { normalizeSessionRef } from 'agent-scope'
 import type { ResolvedAcpServerDeps } from './deps.js'
-import { dispatchJobRunThroughInputs } from './handlers/admin-jobs.js'
 import { resolveHrcRoutes } from './hrc-client.js'
 import { InputAdmissionService } from './input-admission/input-admission-service.js'
 import { createInputQueueDispatcher } from './integration/input-queue-dispatcher.js'
 import { createInterfaceRunDispatcher } from './integration/interface-run-dispatcher.js'
 import { createStaleOrphanReaper } from './integration/stale-orphan-reaper.js'
-import { inputQueueDelayMs, jobsDelayMs } from './integration/store-scan-deadlines.js'
-import { createStoreScanLoop } from './integration/store-scan-loop.js'
+import { inputQueueDelayMs } from './integration/store-scan-deadlines.js'
 import { createWakeDispatcher } from './integration/wake-dispatcher.js'
-import {
-  DEFAULT_CAUSATION_DEPTH_LIMIT,
-  createEventJobEvaluator,
-} from './jobs/event-job-evaluator.js'
-import { advanceJobFlow } from './jobs/flow-engine.js'
-import { createJobLifecycleEmitter } from './jobs/lifecycle-events.js'
-import { createJobOutputReconciler } from './jobs/output-reconciler.js'
-import { getRunFinalAssistantText } from './jobs/run-final-output.js'
 import {
   DEFAULT_INPUT_QUEUE_LEASE_TIMEOUT_MS,
   DEFAULT_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS,
   DEFAULT_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS,
-  isEnabledEnvFlag,
-  readPositiveIntegerEnv,
 } from './server-config.js'
 import type { StoreCommitBus } from './store-commit-bus.js'
 
-const DEFAULT_JOBS_SCHEDULER_INTERVAL_MS = 5_000
 const DEFAULT_INTERFACE_DISPATCHER_INTERVAL_MS = 2_000
 const DEFAULT_INTERFACE_DISPATCHER_STALE_TIMEOUT_MS = 600_000 // 10 minutes
 const DEFAULT_INPUT_QUEUE_DISPATCHER_INTERVAL_MS = 2_000
-const EVENT_CAUSATION_DEPTH_LIMIT_ENV = 'ACP_EVENT_CAUSATION_DEPTH_LIMIT'
 
 /** Start background consumers after listeners bind; the runtime owns ordered shutdown. */
 export function startServeWorkers(input: {
@@ -42,8 +26,7 @@ export function startServeWorkers(input: {
   commitBus: StoreCommitBus
 }) {
   const { resolvedDeps, stateStore, commitBus } = input
-  const { coordStore, interfaceStore, jobsStore, conversationStore, jobNodeIdentityAuthority } =
-    resolvedDeps
+  const { coordStore, interfaceStore, conversationStore } = resolvedDeps
 
   const wakeDispatcher =
     resolvedDeps.launchRoleScopedRun !== undefined && resolvedDeps.runtimeResolver !== undefined
@@ -144,11 +127,6 @@ export function startServeWorkers(input: {
             inputApplicationStore: resolvedDeps.inputApplicationStore,
             hrcClient: resolvedDeps.hrcClient,
             hrc: hrcRoutes,
-            jobsStore,
-            verifyJobNode: async () => {
-              const verified = await jobNodeIdentityAuthority?.verifyFresh('scheduler_tick')
-              return verified?.ok === true ? verified.identity.nodeId : undefined
-            },
           }).runOnce,
           nextDeadlineMs: () =>
             inputQueueDelayMs(stateStore.sqlite, {
@@ -178,130 +156,5 @@ export function startServeWorkers(input: {
     inputQueueDispatcher.start()
   }
 
-  const schedulerEnabled = isEnabledEnvFlag(process.env['ACP_SCHEDULER_ENABLED'])
-  const eventCausationDepthLimit =
-    readPositiveIntegerEnv(EVENT_CAUSATION_DEPTH_LIMIT_ENV) ?? DEFAULT_CAUSATION_DEPTH_LIMIT
-  const jobsScheduler =
-    jobsStore !== undefined && schedulerEnabled
-      ? createJobsScheduler({
-          store: jobsStore,
-          dispatchThroughInputs: (input) => dispatchJobRunThroughInputs(resolvedDeps, input),
-          advanceFlowJobRun: (entry) =>
-            advanceJobFlow({
-              deps: resolvedDeps,
-              job: entry.job,
-              jobRun: entry.jobRun,
-            }),
-          evaluateEventJob: createEventJobEvaluator({
-            causationDepthLimit: eventCausationDepthLimit,
-          }),
-        })
-      : undefined
-  const jobLifecycleEmitter =
-    jobsStore !== undefined
-      ? createJobLifecycleEmitter({
-          systemEvents: resolvedDeps.adminStore.systemEvents,
-          jobsStore,
-          resolveFinalText: (runId) =>
-            getRunFinalAssistantText(
-              {
-                getRun: (id) => resolvedDeps.runStore.getRun(id),
-                hrc: hrcRoutes,
-              },
-              runId
-            ),
-        })
-      : undefined
-  const jobOutputReconciler =
-    jobsStore !== undefined && schedulerEnabled
-      ? createJobOutputReconciler({
-          jobsStore,
-          runStore: resolvedDeps.runStore,
-          interfaceStore: resolvedDeps.interfaceStore,
-          ...(jobLifecycleEmitter !== undefined
-            ? {
-                onJobRunSettled: (run, job) => jobLifecycleEmitter.reconcile(run, job),
-              }
-            : {}),
-        })
-      : undefined
-  let schedulerNextDelayMs = 60_000
-  const schedulerLoop =
-    jobsScheduler !== undefined || jobOutputReconciler !== undefined
-      ? createStoreScanLoop({
-          name: 'jobs-scheduler',
-          retryDelayMs: DEFAULT_JOBS_SCHEDULER_INTERVAL_MS,
-          bus: commitBus,
-          topics: ['jobs', 'runs'],
-          nextDelayMs: () => schedulerNextDelayMs,
-          scan: async () => {
-            await Promise.resolve()
-              .then(async () => {
-                // The startup identity is only a negative readiness hint. Work still
-                // requires verifyFresh below; refused/foreign jobs cannot re-arm
-                // an otherwise empty tick forever.
-                const diagnostics = jobNodeIdentityAuthority?.getDiagnostics()
-                const baseline =
-                  diagnostics?.baseline !== undefined && diagnostics.lastVerifiedAt !== undefined
-                    ? { ...diagnostics.baseline, verifiedAt: diagnostics.lastVerifiedAt }
-                    : undefined
-                const jobsReady =
-                  jobsStore?.hasSchedulerWork(new Date().toISOString(), baseline) === true
-                const verification =
-                  jobsReady && (jobsScheduler !== undefined || jobOutputReconciler !== undefined)
-                    ? await jobNodeIdentityAuthority?.verifyFresh('scheduler_tick')
-                    : undefined
-                if (verification !== undefined && !verification.ok) {
-                  writeLogLine({
-                    level: 'error',
-                    component: 'jobs',
-                    event: 'jobs.identity_missed_tick',
-                    data: { code: verification.code, message: verification.message },
-                  })
-                  return
-                }
-                if (jobsScheduler !== undefined && verification?.ok === true) {
-                  // tick() returns every job-run it touched this tick (event
-                  // dispatch, dispatch_failed, flow advance, flow_advance_failed,
-                  // inflight flow re-advance). Project lifecycle telemetry from the
-                  // committed results — idempotent, so re-seen inflight runs no-op.
-                  const touched = await jobsScheduler.tick(new Date(), verification.identity)
-                  if (jobLifecycleEmitter !== undefined) {
-                    for (const run of touched) {
-                      await jobLifecycleEmitter.reconcile(run)
-                    }
-                  }
-                }
-                if (jobOutputReconciler !== undefined && verification?.ok === true) {
-                  await jobOutputReconciler.runOnce(verification.identity)
-                }
-              })
-              .catch((error) => {
-                writeLogLine({
-                  level: 'error',
-                  component: 'jobs',
-                  event: 'jobs.scheduler_tick_failed',
-                  err: error,
-                })
-              })
-            const now = Date.now()
-            const diagnostics = jobNodeIdentityAuthority?.getDiagnostics()
-            const identity =
-              diagnostics?.baseline !== undefined && diagnostics.lastVerifiedAt !== undefined
-                ? { ...diagnostics.baseline, verifiedAt: diagnostics.lastVerifiedAt }
-                : undefined
-            schedulerNextDelayMs =
-              jobsStore === undefined
-                ? 60_000
-                : jobsDelayMs(jobsStore.sqlite, {
-                    now,
-                    cadenceMs: DEFAULT_JOBS_SCHEDULER_INTERVAL_MS,
-                    nodeId: identity?.nodeId,
-                  })
-          },
-        })
-      : undefined
-  schedulerLoop?.start()
-
-  return { wakeDispatcher, interfaceRunDispatcher, inputQueueDispatcher, schedulerLoop }
+  return { wakeDispatcher, interfaceRunDispatcher, inputQueueDispatcher }
 }

@@ -18,14 +18,6 @@
 		<string>127.0.0.1,100.73.60.81</string>
 		<key>ACP_INTERFACE_DB_PATH</key>
 		<string>/Users/lherron/praesidium/var/db/acp-interface.db</string>
-		<key>ACP_JOB_FLOW_EXEC_ALLOWED_CWD_ROOTS</key>
-		<string>/Users/lherron/praesidium/agent-control-plane,/Users/lherron/praesidium/agent-loop</string>
-		<key>ACP_JOB_FLOW_EXEC_ENABLED</key>
-		<string>1</string>
-		<key>ACP_JOB_FLOW_EXEC_MAX_TIMEOUT_MS</key>
-		<string>2700000</string>
-		<key>ACP_JOBS_DB_PATH</key>
-		<string></string>
 		<key>ACP_LOG_PATH</key>
 		<string>/Users/lherron/praesidium/var/logs/agent-control-plane/acp-server.log</string>
 		<key>ACP_PORT</key>
@@ -34,8 +26,6 @@
 		<string>1</string>
 		<key>ACP_RUNTIME_DIR</key>
 		<string>/Users/lherron/praesidium/var/run/acp</string>
-		<key>ACP_SCHEDULER_ENABLED</key>
-		<string>1</string>
 		<key>ACP_STATE_DB_PATH</key>
 		<string>/Users/lherron/praesidium/var/db/acp-state.db</string>
 		<key>ACP_TRIAGE_COMMAND_TARGET_ID</key>

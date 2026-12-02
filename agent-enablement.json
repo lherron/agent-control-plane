@@ -125,7 +125,7 @@
         "TB": {
           "status": "required",
           "minimumRung": "process-carrier",
-          "rationale": "Gateway, server, Discord, workflow, managed-resource, and validation work relies on procedures agents must invoke without re-explanation."
+          "rationale": "Gateway, server, Discord, workflow, and validation work relies on procedures agents must invoke without re-explanation."
         },
         "TC": {
           "status": "required",
@@ -150,7 +150,7 @@
         "TF": {
           "status": "required",
           "minimumRung": "work-state-control-plane-adopted",
-          "rationale": "ACP is explicitly a control plane over sessions, inputs, jobs, wrkf task facades, runs, effects, and gateway deliveries."
+          "rationale": "ACP is explicitly a control plane over sessions, inputs, wrkf task facades, runs, effects, and gateway deliveries."
         }
       }
     }

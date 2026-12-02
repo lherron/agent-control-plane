@@ -544,49 +544,6 @@ describe('acp CLI smoke fixtures', () => {
     expect(result.stdout).not.toMatch(/\bapplied\b/i)
   })
 
-  test('job create --trigger/--input flags POST /v1/admin/jobs with parsed event trigger and input JSON', async () => {
-    const fetchQueue = createFetchQueue([
-      {
-        body: {
-          job: { jobId: 'job-1', projectId: 'agent-spaces', agentId: 'larry' },
-        },
-        assert(request) {
-          expect(request.method).toBe('POST')
-          expect(new URL(request.url).pathname).toBe('/v1/admin/jobs')
-          expect(request.body).toMatchObject({
-            projectId: 'agent-spaces',
-            agentId: 'larry',
-            scopeRef: 'agent:larry:project:agent-spaces',
-            trigger: { kind: 'event', source: 'wrkq', match: { event: 'created' } },
-            input: { content: 'status' },
-          })
-        },
-      },
-    ])
-
-    const result = await runCli(
-      [
-        'job',
-        'create',
-        '--project',
-        'agent-spaces',
-        '--agent',
-        'larry',
-        '--scope-ref',
-        'agent:larry:project:agent-spaces',
-        '--trigger',
-        '{"kind":"event","source":"wrkq","match":{"event":"created"}}',
-        '--input',
-        '{"content":"status"}',
-        '--json',
-      ],
-      { fetchImpl: fetchQueue.fetchImpl }
-    )
-
-    expect(result.exitCode).toBe(0)
-    expect(JSON.parse(result.stdout)).toMatchObject({ job: { jobId: 'job-1' } })
-  })
-
   test('send without --text exits 2 naming --text and sends nothing', async () => {
     const fetchQueue = createFetchQueue([])
     const result = await runCli(

@@ -4,12 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { Database } from 'bun:sqlite'
-import {
-  type InterfaceBinding,
-  parseDurationToMs,
-  resolveBinding,
-  validateJobTrigger,
-} from 'acp-core'
+import { type InterfaceBinding, resolveBinding } from 'acp-core'
 import {
   buildScopeRef,
   normalizeLaneRef,
@@ -22,21 +17,14 @@ type Verdict = 'PASS' | 'FAIL'
 type CheckStatus = Verdict | 'SKIP'
 
 type AuditCheck = {
-  name:
-    | 'scope_ref parse'
-    | 'lane_ref parse'
-    | 'session_ref canonical'
-    | 'trigger_json parse'
-    | 'trigger validation'
-    | 'cooldown parse'
-    | 'binding routing'
+  name: 'scope_ref parse' | 'lane_ref parse' | 'session_ref canonical' | 'binding routing'
   status: CheckStatus
   detail?: string | undefined
   error?: string | undefined
 }
 
 type AuditRow = {
-  table: 'jobs' | 'interface_bindings'
+  table: 'interface_bindings'
   id: string
   slugOrLookup: string
   agent: string
@@ -45,17 +33,6 @@ type AuditRow = {
   verdict: Verdict
   failures: Array<{ check: AuditCheck['name']; error: string }>
   checks: AuditCheck[]
-}
-
-type JobRow = {
-  job_id: string
-  slug: string | null
-  project_id: string
-  agent_id: string
-  scope_ref: string
-  lane_ref: string
-  trigger_kind: string
-  trigger_json: string
 }
 
 type InterfaceBindingRow = {
@@ -75,7 +52,6 @@ type InterfaceBindingRow = {
 }
 
 export type LegacyShapeAuditOptions = {
-  jobsDbPath?: string | undefined
   interfaceDbPath?: string | undefined
 }
 
@@ -83,7 +59,6 @@ export type LegacyShapeAuditReport = {
   generatedAt: string
   readOnly: true
   databases: {
-    jobs: string
     interface: string
   }
   parserExports: Array<{
@@ -93,27 +68,14 @@ export type LegacyShapeAuditReport = {
   }>
   summary: {
     verdict: Verdict
-    jobs: { total: number; pass: number; fail: number }
     interfaceBindings: { total: number; pass: number; fail: number }
   }
-  jobs: AuditRow[]
   interfaceBindings: AuditRow[]
 }
 
-const DEFAULT_JOBS_DB = join(homedir(), 'praesidium/var/db/acp-jobs.db')
 const DEFAULT_INTERFACE_DB = join(homedir(), 'praesidium/var/db/acp-interface.db')
 
 const PARSER_EXPORTS = [
-  {
-    module: 'acp-core',
-    exportName: 'validateJobTrigger',
-    purpose: 'Validate stored jobs.trigger_json shape and discriminant.',
-  },
-  {
-    module: 'acp-core',
-    exportName: 'parseDurationToMs',
-    purpose: 'Parse stored event trigger cooldown strings.',
-  },
   {
     module: 'acp-core',
     exportName: 'resolveBinding',
@@ -177,14 +139,6 @@ function queryRows<T>(database: Database, sql: string): T[] {
   return database.query(sql).all() as T[]
 }
 
-function parseJson(value: string): { ok: true; value: unknown } | { ok: false; error: string } {
-  try {
-    return { ok: true, value: JSON.parse(value) as unknown }
-  } catch (error) {
-    return { ok: false, error: errorMessage(error) }
-  }
-}
-
 function sessionChecks(scopeRef: string, laneRef: string): AuditCheck[] {
   const checks: AuditCheck[] = []
 
@@ -230,58 +184,6 @@ function sessionChecks(scopeRef: string, laneRef: string): AuditCheck[] {
   }
 
   return checks
-}
-
-function auditJob(row: JobRow): AuditRow {
-  const checks = sessionChecks(row.scope_ref, row.lane_ref)
-
-  const parsedTrigger = parseJson(row.trigger_json)
-  if (!parsedTrigger.ok) {
-    checks.push(fail('trigger_json parse', parsedTrigger.error))
-    checks.push(skip('trigger validation', 'trigger_json parse failed'))
-    checks.push(skip('cooldown parse', 'trigger_json parse failed'))
-  } else {
-    checks.push(pass('trigger_json parse'))
-    const triggerValidation = validateJobTrigger(parsedTrigger.value)
-    if (!triggerValidation.valid) {
-      checks.push(fail('trigger validation', triggerValidation.errors.join('; ')))
-    } else {
-      checks.push(pass('trigger validation'))
-    }
-
-    if (
-      parsedTrigger.value !== null &&
-      typeof parsedTrigger.value === 'object' &&
-      !Array.isArray(parsedTrigger.value) &&
-      (parsedTrigger.value as Record<string, unknown>)['kind'] === 'event'
-    ) {
-      const cooldown = (parsedTrigger.value as Record<string, unknown>)['cooldown']
-      if (cooldown === undefined) {
-        checks.push(skip('cooldown parse', 'event trigger has no cooldown'))
-      } else if (typeof cooldown !== 'string') {
-        checks.push(fail('cooldown parse', 'trigger.cooldown must be a string'))
-      } else {
-        const parsedMs = parseDurationToMs(cooldown)
-        if (parsedMs === undefined) {
-          checks.push(fail('cooldown parse', `unparseable cooldown: ${cooldown}`))
-        } else {
-          checks.push(pass('cooldown parse', `${parsedMs}ms`))
-        }
-      }
-    } else {
-      checks.push(skip('cooldown parse', 'not an event trigger'))
-    }
-  }
-
-  return finalizeRow({
-    table: 'jobs',
-    id: row.job_id,
-    slugOrLookup: row.slug ?? row.job_id,
-    agent: row.agent_id,
-    project: row.project_id,
-    kind: row.trigger_kind,
-    checks,
-  })
 }
 
 function optionalString(value: string | null): string | undefined {
@@ -379,27 +281,11 @@ function summarize(rows: AuditRow[]): { total: number; pass: number; fail: numbe
 }
 
 export function runLegacyShapeAudit(options: LegacyShapeAuditOptions = {}): LegacyShapeAuditReport {
-  const jobsDbPath = options.jobsDbPath ?? process.env['ACP_JOBS_DB'] ?? DEFAULT_JOBS_DB
   const interfaceDbPath =
     options.interfaceDbPath ?? process.env['ACP_INTERFACE_DB'] ?? DEFAULT_INTERFACE_DB
 
-  const jobsDb = openReadOnlyDatabase(jobsDbPath)
   const interfaceDb = openReadOnlyDatabase(interfaceDbPath)
   try {
-    const jobRows = queryRows<JobRow>(
-      jobsDb,
-      `SELECT job_id,
-              slug,
-              project_id,
-              agent_id,
-              scope_ref,
-              lane_ref,
-              trigger_kind,
-              trigger_json
-         FROM jobs
-        WHERE archived_at IS NULL
-        ORDER BY project_id, slug, job_id`
-    )
     const bindingRows = queryRows<InterfaceBindingRow>(
       interfaceDb,
       `SELECT binding_id,
@@ -420,30 +306,24 @@ export function runLegacyShapeAudit(options: LegacyShapeAuditOptions = {}): Lega
     )
 
     const allBindings = bindingRows.map(toCoreBinding)
-    const jobs = jobRows.map(auditJob)
     const interfaceBindings = bindingRows.map((row) => auditBinding(row, allBindings))
-    const jobsSummary = summarize(jobs)
     const interfaceSummary = summarize(interfaceBindings)
-    const verdict = jobsSummary.fail === 0 && interfaceSummary.fail === 0 ? 'PASS' : 'FAIL'
+    const verdict = interfaceSummary.fail === 0 ? 'PASS' : 'FAIL'
 
     return {
       generatedAt: new Date().toISOString(),
       readOnly: true,
       databases: {
-        jobs: jobsDbPath,
         interface: interfaceDbPath,
       },
       parserExports: [...PARSER_EXPORTS],
       summary: {
         verdict,
-        jobs: jobsSummary,
         interfaceBindings: interfaceSummary,
       },
-      jobs,
       interfaceBindings,
     }
   } finally {
-    jobsDb.close()
     interfaceDb.close()
   }
 }
@@ -479,7 +359,6 @@ export function renderHumanReport(report: LegacyShapeAuditReport): string {
     'ACP legacy-shape audit',
     `generated_at: ${report.generatedAt}`,
     `read_only: ${String(report.readOnly)}`,
-    `jobs_db: ${report.databases.jobs}`,
     `interface_db: ${report.databases.interface}`,
     '',
     'parser_exports:',
@@ -488,10 +367,8 @@ export function renderHumanReport(report: LegacyShapeAuditReport): string {
     ),
     '',
     `summary: ${report.summary.verdict}`,
-    `  jobs: total=${report.summary.jobs.total} pass=${report.summary.jobs.pass} fail=${report.summary.jobs.fail}`,
     `  interface_bindings: total=${report.summary.interfaceBindings.total} pass=${report.summary.interfaceBindings.pass} fail=${report.summary.interfaceBindings.fail}`,
     '',
-    ...renderRows('jobs', report.jobs),
     '',
     ...renderRows('interface_bindings', report.interfaceBindings),
   ]

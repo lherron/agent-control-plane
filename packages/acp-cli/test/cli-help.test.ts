@@ -16,7 +16,6 @@ describe('acp CLI help', () => {
     expect(result.stdout).toContain('tail')
     expect(result.stdout).toContain('render')
     expect(result.stdout).toContain('message')
-    expect(result.stdout).toContain('job-run')
     expect(result.stdout).toContain('delivery')
   })
 

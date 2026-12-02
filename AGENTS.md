@@ -57,9 +57,9 @@ the ACP plist are **runtime contracts; do not rename them as part of
 repo-ownership tidying.**
 
 State DB, log, config/secret and viewer details live in the
-[operations runbook](docs/operations-runbook.md). Scheduled jobs are authored
-as `var/agents/<agent>/schedules/*.toml` and applied through ACP managed
-resources: [jobs usage guide](docs/ACP_JOBS_TASKS_USAGE.md).
+[operations runbook](docs/operations-runbook.md). The kernel owns schedules
+and event hooks. See the [ACP job history guide](docs/ACP_JOBS_TASKS_USAGE.md)
+for archived runs.
 
 ## Discord Gateway Validation
 

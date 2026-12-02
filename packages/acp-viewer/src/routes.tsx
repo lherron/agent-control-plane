@@ -1,5 +1,4 @@
 import { agentRoutes } from '@/features/agents/routes'
-import { jobRoutes } from '@/features/jobs/routes'
 import { projectRoutes } from '@/features/projects/routes'
 import { sessionRoutes } from '@/features/sessions/routes'
 import type { RouteObject } from 'react-router-dom'
@@ -13,5 +12,4 @@ export const appRoutes: RouteObject[] = [
   ...sessionRoutes,
   ...projectRoutes,
   ...agentRoutes,
-  ...jobRoutes,
 ]

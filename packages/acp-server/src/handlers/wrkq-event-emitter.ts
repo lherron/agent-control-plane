@@ -7,15 +7,14 @@ import type { AcpWebhookEvent } from 'acp-core'
  * INVARIANT (per daedalus ruling msg #10844): wrkq/wrkf own authoritative task
  * and workflow state, and the wrkq webhook ingest commits BEFORE ACP observes
  * it. `systemEvents` is an IMMUTABLE OBSERVER PROJECTION — emission never mutates
- * wrkq state, jobs-inbox state, or the webhook response contract. A failed,
+ * wrkq state or the webhook response contract. A failed,
  * duplicate, or slow append is dropped (optionally logged via `onError`); it can
  * never roll anything back. Exactly-once is enforced against the systemEvents
  * store itself (`existsWithPayloadField` on the canonical source-qualified id),
  * so webhook replays and double-delivery cannot double-append.
  *
  * Only the explicit allowlist below produces a system-event / Discord card.
- * Unknown wrkq event names stay ingested for the jobs inbox but emit nothing
- * here, until the table and a renderer are extended.
+ * Unknown wrkq event names emit nothing until the table and a renderer are extended.
  */
 
 /**

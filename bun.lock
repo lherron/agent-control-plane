@@ -105,7 +105,6 @@
         "acp-cli": "*",
         "acp-core": "*",
         "acp-interface-store": "*",
-        "acp-jobs-store": "*",
         "acp-server": "*",
         "acp-state-store": "*",
         "agent-scope": "0.1.1-dev.20261202144758",
@@ -125,19 +124,6 @@
       "dependencies": {
         "acp-core": "*",
         "agent-scope": "0.1.1-dev.20261202144758",
-        "better-sqlite3": "^11.10.0",
-      },
-      "devDependencies": {
-        "@types/better-sqlite3": "^7.6.12",
-        "@types/bun": "1.4.5",
-        "typescript": "^5.8.3",
-      },
-    },
-    "packages/acp-jobs-store": {
-      "name": "acp-jobs-store",
-      "version": "0.1.0",
-      "dependencies": {
-        "acp-core": "*",
         "better-sqlite3": "^11.10.0",
       },
       "devDependencies": {
@@ -183,7 +169,6 @@
         "acp-conversation": "*",
         "acp-core": "*",
         "acp-interface-store": "*",
-        "acp-jobs-store": "*",
         "acp-state-store": "*",
         "agent-scope": "0.1.1-dev.20261202144758",
         "ajv": "8.20.0",
@@ -808,8 +793,6 @@
     "acp-e2e": ["acp-e2e@workspace:packages/acp-e2e"],
 
     "acp-interface-store": ["acp-interface-store@workspace:packages/acp-interface-store"],
-
-    "acp-jobs-store": ["acp-jobs-store@workspace:packages/acp-jobs-store"],
 
     "acp-ops-projection": ["acp-ops-projection@workspace:packages/acp-ops-projection"],
 

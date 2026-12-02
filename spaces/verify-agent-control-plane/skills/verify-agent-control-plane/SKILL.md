@@ -25,7 +25,7 @@ Run `just verify-feature-map` for structural coverage and `bun scripts/verify-fe
 
 Use `ACP_DEV_ENV_ROOT=/tmp/acpv-<unique-id> bash scripts/dev-env.sh run -- bun scripts/verify-acp-scratch.ts` for the narrow real HTTP/CLI/admin SQLite drive. The helper refuses absent/non-scratch state and production port; it records project create/read/conflict/missing plus HTTP health/unknown route. It uses source CLI and explicit scratch actor/project. Keep all fixtures and generated evidence outside this skill directory. The helper writes evidence under the scratch root; copy the report to an artifact directory outside the checkout before wrapper teardown, for example by running a small shell command that invokes the helper then copies `$ACP_DEV_ENV_ROOT/verify-evidence.json` to a preselected artifact path.
 
-Run `ASP_PROJECT=agent-control-plane just verify` for the canonical owned gate. Do not weaken or reorder gates, put verify back in hooks, or bypass normal hooks. Other family drives and failure cases are documented in [features](features/README.md). Discord/mobile/auth/jobs/mail/viewers require their own real-path evidence; the helper's health response cannot stand in for it.
+Run `ASP_PROJECT=agent-control-plane just verify` for the canonical owned gate. Do not weaken or reorder gates, put verify back in hooks, or bypass normal hooks. Other family drives and failure cases are documented in [features](features/README.md). Discord/mobile/auth/mail/viewers require their own real-path evidence; the helper's health response cannot stand in for it.
 
 ## Evidence
 

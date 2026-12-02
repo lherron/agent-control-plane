@@ -513,7 +513,6 @@ start_acp() {
     ACP_INTERFACE_DB_PATH="${DB_DIR}/acp-interface.db" \
     ACP_STATE_DB_PATH="${DB_DIR}/acp-state.db" \
     ACP_ADMIN_DB_PATH="${DB_DIR}/acp-admin.db" \
-    ACP_JOBS_DB_PATH="${DB_DIR}/acp-jobs.db" \
     ACP_CONVERSATION_DB_PATH="${DB_DIR}/acp-conversation.db" \
     ACP_RUNTIME_DIR="${ACP_RUN_DIR}" \
     ACP_CAP_CATALOG_STATE_DIR="${ROOT}/cap-catalog" \

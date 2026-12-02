@@ -4,7 +4,6 @@ import type { InputAttemptStore, LaunchRoleScopedRun, RunStore } from './deps.js
 import type { DispatchFence, UpdateRunInput } from './domain/run-store.js'
 import { AcpHrcSdkClient } from './hrc-client.js'
 import type { HrcRouteReader } from './hrc-route-reader.js'
-import type { JobFirstBirthAuthority } from './jobs/first-birth-authority.js'
 import { readLatestAssistantMessageSeq } from './launcher-assistant-evidence.js'
 import {
   RAW_EVENT_POLL_GRACE_MS,
@@ -15,7 +14,6 @@ import {
   waitForTmuxAssistantMessage,
 } from './launcher-completion.js'
 import {
-  readVerifiedJobLaunchKind,
   resolveFirstTurnTimeoutOverrideMs,
   resolveHrcDispatchOrigin,
   withAcpLaunchContextEnv,
@@ -54,7 +52,6 @@ type RealLauncherOptions = {
   createClient?: ((socketPath: string) => RealLauncherClient) | undefined
   inputAttemptStore?: InputAttemptStore | undefined
   /** Without it, no launch may first-birth an unbound scope. */
-  jobFirstBirthAuthority?: JobFirstBirthAuthority | undefined
 }
 
 export function createRealLauncher(options: RealLauncherOptions = {}): LaunchRoleScopedRun {
@@ -103,32 +100,8 @@ export function createRealLauncher(options: RealLauncherOptions = {}): LaunchRol
     const acpCorrelationId = acpRunId ?? inputAttemptId
     const shouldWaitForCompletion = onEvent !== undefined && waitForCompletion !== false
     const prompt = normalizedIntent.initialPrompt?.trim()
-    // Human prompt delivery moved to the collaboration ledger in rooms wave 4.
-    // Admission returns before this launcher for those envelopes, while this
-    // placement gate prevents stale callers from locally first-birthing an
-    // unbound scope or launching against a remote authority. The one exception
-    // is a verified ACP job run (T-09993): it births its own unbound target
-    // through HRC's native ensure-target door, where HRC's summon authority
-    // still decides placement, then dispatches like any bound-local launch.
-    const placement = await assertPromptLaunchOwnedLocally({
-      client,
-      sessionRef,
-      prompt,
-      jobKind: readVerifiedJobLaunchKind({
-        inputAttemptStore,
-        inputAttemptId,
-        acpRunId,
-        runStore,
-        sessionRef,
-        authority: options.jobFirstBirthAuthority,
-      }),
-    })
-    if (placement === 'job-first-birth' && queueFence === undefined) {
-      await client.ensureTarget({
-        sessionRef: toHrcSessionRef(sessionRef),
-        runtimeIntent: normalizedIntent,
-      })
-    }
+    // HRC owns first birth and prompt delivery for unbound or remote seats.
+    await assertPromptLaunchOwnedLocally({ client, sessionRef, prompt })
 
     // Broker cutover (T-01691): create:true mints the host session for a fresh
     // scope (cold-launch). dispatchTurn below then provisions the runtime via

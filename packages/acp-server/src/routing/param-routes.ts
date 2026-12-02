@@ -27,12 +27,6 @@ import { handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js
 import { handleGetAdminAgentSystemPrompt } from '../handlers/admin-agent-system-prompt.js'
 import { handleGetAdminAgentDetail } from '../handlers/admin-agents-detail.js'
 import { handleGetAdminAgent, handlePatchAdminAgent } from '../handlers/admin-agents.js'
-import { handleGetAdminJobDetail } from '../handlers/admin-jobs-detail.js'
-import {
-  handleGetAdminJob,
-  handlePatchAdminJob,
-  handleRunAdminJob,
-} from '../handlers/admin-jobs.js'
 import { handleListProjectMemberships } from '../handlers/admin-memberships.js'
 import { handleGetAdminProjectDetail } from '../handlers/admin-projects-detail.js'
 import { handleGetAdminProject, handleSetProjectDefaultAgent } from '../handlers/admin-projects.js'
@@ -43,7 +37,6 @@ import { handleFailGatewayDelivery } from '../handlers/gateway-deliveries-fail.j
 import { handleGetGatewayDelivery } from '../handlers/gateway-deliveries-get.js'
 import { handleStreamGatewayDeliveries } from '../handlers/gateway-deliveries-stream.js'
 import { handleGetInputAttempt } from '../handlers/input-attempts-get.js'
-import { handleGetJobRun, handleListJobRuns } from '../handlers/job-runs.js'
 import { handleCancelLedgerInput } from '../handlers/ledger-input-cancel.js'
 import { handleGetMediaAttachment } from '../handlers/media-attachments.js'
 import { handleMobileApi } from '../handlers/mobile-apis.js'
@@ -221,20 +214,6 @@ export function buildParamRoutes(): ParamRoute[] {
       '/v1/admin/projects/:projectId/memberships',
       handleListProjectMemberships
     ),
-    createParamRoute('GET', '/v1/admin/jobs/:jobId', handleGetAdminJob),
-    createParamRoute('GET', '/v1/admin/jobs/:jobId/detail', handleGetAdminJobDetail),
-    createParamRoute(
-      'PATCH',
-      '/v1/admin/jobs/:jobId',
-      withSpec('PATCH', '/v1/admin/jobs/:jobId', handlePatchAdminJob)
-    ),
-    createParamRoute(
-      'POST',
-      '/v1/admin/jobs/:jobId/run',
-      withSpec('POST', '/v1/admin/jobs/:jobId/run', handleRunAdminJob)
-    ),
-    createParamRoute('GET', '/v1/jobs/:jobId/runs', handleListJobRuns),
-    createParamRoute('GET', '/v1/job-runs/:jobRunId', handleGetJobRun),
     createParamRoute('GET', '/v1/input-attempts/:inputAttemptId', handleGetInputAttempt),
     createParamRoute(
       'POST',

@@ -263,7 +263,6 @@ describe('acp-server cli helpers', () => {
         coordDbPath: '/tmp/coord.db',
         interfaceDbPath: '/tmp/interface.db',
         stateDbPath: '/tmp/state.db',
-        jobsDbPath: '/tmp/jobs.db',
         host: '127.0.0.1,100.73.60.81',
         port: 18470,
         actor: 'acp-server',
@@ -274,7 +273,6 @@ describe('acp-server cli helpers', () => {
       coordDb: '/tmp/coord.db',
       interfaceDb: '/tmp/interface.db',
       stateDb: '/tmp/state.db',
-      jobsDb: '/tmp/jobs.db',
     })
     expect(renderHelp()).toContain('acp-server')
     expect(renderHelp()).toContain('--wrkq-db <locator>')
@@ -286,7 +284,6 @@ describe('acp-server cli helpers', () => {
     expect(renderHelp()).not.toContain('WRKF_DB_PATH')
     expect(renderHelp()).toContain('ACP_INTERFACE_DB_PATH')
     expect(renderHelp()).toContain('ACP_STATE_DB_PATH')
-    expect(renderHelp()).toContain('ACP_SCHEDULER_ENABLED')
     expect(renderHelp()).toContain('Comma-separated bind host list')
   })
 

@@ -31,7 +31,7 @@ describe('acp-capability-host', () => {
     })
     hosts.push(host)
 
-    expect(host.registeredProviders).toEqual([{ id: 'acp', capabilityCount: 31 }])
+    expect(host.registeredProviders).toEqual([{ id: 'acp', capabilityCount: 25 }])
     const response = await host.handleHttpJsonRpc(
       new Request('http://127.0.0.1/v1/cap/rpc', {
         method: 'POST',

@@ -25,7 +25,7 @@ test('idle waits do not rescan, deadline and abort release waiters', async () =>
   await waiting
   expect(scans).toBe(2)
   const start = performance.now()
-  await bus.wait('jobs', 0, { timeoutMs: 20 })
+  await bus.wait('runs', 0, { timeoutMs: 20 })
   expect(performance.now() - start).toBeGreaterThanOrEqual(15)
 })
 

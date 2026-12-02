@@ -33,7 +33,6 @@ export interface AcpServerCliOptions {
   interfaceDbPath: string
   stateDbPath: string
   adminDbPath?: string | undefined
-  jobsDbPath?: string | undefined
   conversationDbPath?: string | undefined
   host: string
   port: number
@@ -87,9 +86,6 @@ export function parseCliArgs(args: readonly string[]): ParsedCliArgs {
         break
       case '--admin-db-path':
         options.adminDbPath = requireValue(arg)
-        break
-      case '--jobs-db-path':
-        options.jobsDbPath = requireValue(arg)
         break
       case '--conversation-db-path':
         options.conversationDbPath = requireValue(arg)
@@ -184,11 +180,6 @@ export function resolveCliOptions(
     interfaceDbPath,
     'acp-admin.db'
   )
-  const jobsDbPath = resolveOptionalSiblingDbPath(
-    parsed.options.jobsDbPath ?? env['ACP_JOBS_DB_PATH'],
-    interfaceDbPath,
-    'acp-jobs.db'
-  )
   const conversationDbPath = resolveOptionalSiblingDbPath(
     parsed.options.conversationDbPath ?? env['ACP_CONVERSATION_DB_PATH'],
     interfaceDbPath,
@@ -203,7 +194,6 @@ export function resolveCliOptions(
       interfaceDbPath,
       stateDbPath: parsed.options.stateDbPath ?? env['ACP_STATE_DB_PATH'] ?? DEFAULT_STATE_DB_PATH,
       ...(adminDbPath !== undefined ? { adminDbPath } : {}),
-      ...(jobsDbPath !== undefined ? { jobsDbPath } : {}),
       ...(conversationDbPath !== undefined ? { conversationDbPath } : {}),
       ...resolveListenerOptions(parsed, env),
       actor: parsed.options.actor ?? env['ACP_ACTOR'] ?? env['WRKQ_ACTOR'] ?? DEFAULT_ACTOR,
@@ -271,7 +261,6 @@ export function formatStartupConfig(options: AcpServerCliOptions): Record<string
     interfaceDb: options.interfaceDbPath,
     stateDb: options.stateDbPath,
     ...(options.adminDbPath !== undefined ? { adminDb: options.adminDbPath } : {}),
-    ...(options.jobsDbPath !== undefined ? { jobsDb: options.jobsDbPath } : {}),
     ...(options.conversationDbPath !== undefined
       ? { conversationDb: options.conversationDbPath }
       : {}),
@@ -283,7 +272,7 @@ export function renderHelp(): string {
     'acp-server — Bun.serve wrapper around packages/acp-server',
     '',
     'Usage:',
-    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--coord-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--jobs-db-path <path>] [--conversation-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
+    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--coord-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--conversation-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
     '',
     'Environment:',
     '  ACP_SERVER_PROFILE Defaults to full; mobile-gateway serves pairing, mobile auth and API relay',
@@ -295,8 +284,6 @@ export function renderHelp(): string {
     `  ACP_INTERFACE_DB_PATH Defaults to ${DEFAULT_INTERFACE_DB_PATH}`,
     `  ACP_STATE_DB_PATH Defaults to ${DEFAULT_STATE_DB_PATH}`,
     '  ACP_ADMIN_DB_PATH Opens optional admin store when set; blank uses sibling acp-admin.db',
-    '  ACP_JOBS_DB_PATH Opens optional jobs store when set; blank uses sibling acp-jobs.db',
-    '  ACP_SCHEDULER_ENABLED Set to 1 or true to enable the in-process jobs scheduler',
     '  ACP_CONVERSATION_DB_PATH Opens optional conversation store when set; blank uses sibling acp-conversation.db',
     `  ACP_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS Defaults to ${DEFAULT_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS}`,
     `  ACP_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS}`,

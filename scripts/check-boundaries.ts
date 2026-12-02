@@ -66,7 +66,6 @@ const acpPackages = [
   'acp-admin-store',
   'acp-interface-store',
   'acp-conversation',
-  'acp-jobs-store',
   'acp-server',
   'acp-cli',
   'acp-e2e',

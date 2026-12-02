@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -236,72 +236,6 @@ describe('acp-cli integration', () => {
       updatedAt: disabled.binding['updatedAt'],
     })
     expect(disabled.binding['gatewayType']).toBe('discord')
-  })
-
-  test('job validate exits non-zero on an invalid job and still prints the errors', async () => {
-    const { fetchImpl } = createWiredServer()
-    const dir = mkdtempSync(join(tmpdir(), 'acp-cli-job-'))
-    const jobFile = join(dir, 'job.json')
-    writeFileSync(jobFile, JSON.stringify({ flow: { sequence: [] } }))
-    try {
-      const jsonResult = await runCli(['job', 'validate', '--in', jobFile, '--json'], {
-        fetchImpl,
-      })
-      expect(jsonResult.exitCode).toBe(1)
-      expect(JSON.parse(jsonResult.stdout)).toMatchObject({
-        valid: false,
-        errors: expect.arrayContaining([expect.objectContaining({ code: 'empty_sequence' })]),
-      })
-
-      const tableResult = await runCli(['job', 'validate', '--in', jobFile], { fetchImpl })
-      expect(tableResult.exitCode).toBe(1)
-      expect(tableResult.stdout).toContain('empty_sequence')
-
-      const goodFile = join(dir, 'good.json')
-      writeFileSync(
-        goodFile,
-        JSON.stringify({
-          trigger: { kind: 'event', source: 'wrkq', match: { event: 'created' } },
-          flow: { sequence: [{ id: 'step-1', input: 'noop' }] },
-        })
-      )
-      const goodResult = await runCli(['job', 'validate', '--in', goodFile, '--json'], {
-        fetchImpl,
-      })
-      expect(goodResult.exitCode).toBe(0)
-      expect(JSON.parse(goodResult.stdout)).toEqual({ valid: true })
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  test('job create rejects --job because the server mints job ids', async () => {
-    const { fetchImpl, requests } = createWiredServer()
-
-    const result = await runCli(
-      [
-        'job',
-        'create',
-        '--job',
-        'my-job',
-        '--project',
-        'agent-spaces',
-        '--agent',
-        'cody',
-        '--scope-ref',
-        'agent:cody:project:agent-spaces',
-        '--trigger',
-        '{"kind":"event","source":"wrkq","match":{"event":"created"}}',
-        '--input',
-        '{"content":"noop"}',
-        '--disabled',
-      ],
-      { fetchImpl }
-    )
-
-    expect(result.exitCode).toBe(2)
-    expect(result.stderr).toContain('--job')
-    expect(requests).toHaveLength(0)
   })
 
   test('governance commands accept --actor and send it as the actor header', async () => {

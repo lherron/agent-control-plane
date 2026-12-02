@@ -9,7 +9,7 @@ for a new event kind. First shipped by T-05245 (`job.dispatched` /
 The **system-events store is an immutable observer projection**, not authority.
 
 - Emit **only after** the authoritative transition has committed.
-- **Never** append from a store that owns authority (e.g. `acp-jobs-store`) —
+- **Never** append from a store that owns authority.
   emit from the ACP-server layer that already observes the committed transition.
 - A failed, duplicate, or slow emit/render/post must **never** change the
   authoritative state. Discord delivery failure is logged and dropped.
@@ -18,32 +18,15 @@ The **system-events store is an immutable observer projection**, not authority.
 
 ### 1. Emit (acp-server only)
 
-`packages/acp-server/src/jobs/lifecycle-events.ts` —
-`createJobLifecycleEmitter` appends to `deps.adminStore.systemEvents`.
+The former ACP jobs engine no longer emits lifecycle events. Its historical
+`job.*` events remain readable and the gateway keeps their renderer.
 
-- Idempotency: `systemEvents.existsWithPayloadField({ kind, field, value })`
-  before append (keyed on a stable payload id, e.g. `jobRunId`). Safe across
-  repeated reconciler ticks and process restarts.
-- Wired in `serve-workers.ts`: consumes `jobsScheduler.tick()` return (every
-  touched run) and the output-reconciler `onJobRunSettled` callback, both only
-  when `ACP_SCHEDULER_ENABLED=1`; the manual run handler
-  (`handlers/admin-jobs.ts`) creates its own emitter. Synchronous-flow terminals backfill the start
-  event before the completion event.
-- Optional captured agent output via
-  `getRunFinalAssistantText({ getRun, hrc }, runId)` (HRC routes, T-13243)
-  (`jobs/run-final-output.ts`), carried as `finalResponse` (truncated).
-- `job.dispatched` and `job.completed` carry available run timing fields
-  (`triggeredAt`, `claimedAt`, `dispatchedAt`, `completedAt`). `durationMs` is
-  emitted only on terminal events when trigger and completion timestamps are
-  valid and non-negative.
-
-`packages/acp-server/src/jobs/wrkq-event-emitter.ts` observes committed wrkq v2
+`packages/acp-server/src/handlers/wrkq-event-emitter.ts` observes committed wrkq v2
 webhooks from `POST /v1/webhooks/wrkq` and appends recognized `wrkq.*` /
 `wrkf.*` lifecycle events. It is also observer-only: malformed recognized
-enrichment objects are rejected by the webhook parser before both system-events
-and jobs-inbox writes, duplicate system-events are suppressed by
+enrichment objects are rejected by the webhook parser before writes to system-events, duplicate system-events are suppressed by
 `canonicalEventId`, and append failure never changes the webhook response or
-wrkq/wrkf/jobs authority.
+wrkq/wrkf authority.
 
 The wrkq/wrkf system-event payload is a bounded renderer contract, not the raw
 producer blob. It preserves existing identity/context fields and may include:
@@ -61,8 +44,7 @@ strings are capped at 240 characters, compact labels at 80 characters, and
 compact arrays at five items. Raw comment bodies, descriptions/specifications,
 workflow payloads, evidence, check output, and arbitrary nested producer data do
 not leave the system-events projection. Gateway-discord consumes only this
-system-event payload and must not read wrkq/wrkf authority stores, job stores, or
-interface bindings to enrich cards.
+system-event payload and must not read wrkq/wrkf authority stores, or interface bindings to enrich cards.
 
 ### 2. Store + HTTP (generic, reusable)
 

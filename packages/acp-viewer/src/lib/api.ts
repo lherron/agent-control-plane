@@ -1,12 +1,4 @@
-import type {
-  AgentDetailResponse,
-  AgentSystemPromptResponse,
-  ContextRunMode,
-  JobDetailResponse,
-  JobRecord,
-  JobsListResponse,
-  ProjectDetailResponse,
-} from '@/types/api'
+import type { AgentSystemPromptResponse, ContextRunMode, ProjectDetailResponse } from '@/types/api'
 
 const BASE_URL =
   import.meta.env.VITE_ACP_VIEWER_API_BASE_URL ??
@@ -30,10 +22,6 @@ export function getProjectDetail(projectId: string): Promise<ProjectDetailRespon
 
 // --- Agents ---
 
-export function getAgentDetail(agentId: string): Promise<AgentDetailResponse> {
-  return fetchJson<AgentDetailResponse>(`/v1/admin/agents/${encodeURIComponent(agentId)}/detail`)
-}
-
 export function getAgentSystemPrompt(
   agentId: string,
   options: { runMode?: ContextRunMode | undefined; projectId?: string | undefined } = {}
@@ -50,15 +38,4 @@ export function getAgentSystemPrompt(
   return fetchJson<AgentSystemPromptResponse>(
     `/v1/admin/agents/${encodeURIComponent(agentId)}/system-prompt${query}`
   )
-}
-
-// --- Jobs ---
-
-export async function listJobs(): Promise<JobRecord[]> {
-  const data = await fetchJson<JobsListResponse>('/v1/admin/jobs')
-  return data.jobs
-}
-
-export function getJobDetail(jobId: string): Promise<JobDetailResponse> {
-  return fetchJson<JobDetailResponse>(`/v1/admin/jobs/${encodeURIComponent(jobId)}/detail`)
 }

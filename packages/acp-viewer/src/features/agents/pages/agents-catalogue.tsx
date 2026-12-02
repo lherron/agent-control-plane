@@ -4,44 +4,40 @@ import { useQuery } from '@tanstack/react-query'
 import { Cpu } from 'lucide-react'
 import { useMemo } from 'react'
 import { AgentEntry, AgentEntryStub } from '../components/agent-entry'
-import { fetchAgentDetail, fetchAgents } from '../data'
+import { fetchAgents, useAgentMemberships } from '../data'
 import { hasPersonality } from '../personality'
 
 interface AgentRow extends AgentSummary {
   displayName: string
   membershipsCount: number | undefined
   defaultProjectCount: number | undefined
-  assignedJobsCount: number | undefined
-}
-
-async function fetchAgentsWithRollups(): Promise<AgentRow[]> {
-  const agents = await fetchAgents()
-  const details = await Promise.all(
-    agents.map((a) => fetchAgentDetail(a.agentId).catch(() => undefined))
-  )
-  return agents.map((agent, i) => {
-    const detail = details[i]
-    return {
-      ...agent,
-      displayName: agent.displayName ?? agent.agentId,
-      membershipsCount: detail?.memberships.length,
-      defaultProjectCount: detail?.memberships.filter((m) => m.isDefaultAgent).length,
-      assignedJobsCount: detail?.jobs.length,
-    }
-  })
 }
 
 export function AgentsCataloguePage() {
-  const query = useQuery({ queryKey: ['agents', 'catalogue'], queryFn: fetchAgentsWithRollups })
+  const query = useQuery({ queryKey: ['agents', 'catalogue'], queryFn: fetchAgents })
+  const memberships = useAgentMemberships()
   const rows = useMemo<AgentRow[]>(
     () =>
-      (query.data ?? []).slice().sort((a, b) => {
-        const aReg = hasPersonality(a.agentId, a.profile)
-        const bReg = hasPersonality(b.agentId, b.profile)
-        if (aReg !== bReg) return aReg ? -1 : 1
-        return a.displayName.localeCompare(b.displayName)
-      }),
-    [query.data]
+      (query.data ?? [])
+        .map((agent) => {
+          const projects = memberships.data?.get(agent.agentId) ?? []
+          return {
+            ...agent,
+            displayName: agent.displayName ?? agent.agentId,
+            membershipsCount: memberships.data === undefined ? undefined : projects.length,
+            defaultProjectCount:
+              memberships.data === undefined
+                ? undefined
+                : projects.filter((project) => project.isDefaultAgent).length,
+          }
+        })
+        .sort((a, b) => {
+          const aReg = hasPersonality(a.agentId, a.profile)
+          const bReg = hasPersonality(b.agentId, b.profile)
+          if (aReg !== bReg) return aReg ? -1 : 1
+          return a.displayName.localeCompare(b.displayName)
+        }),
+    [query.data, memberships.data]
   )
 
   if (query.isLoading) return <PageLoading label="Loading" />

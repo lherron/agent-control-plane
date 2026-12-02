@@ -5,18 +5,16 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ProjectAgentsTab } from '../components/project-agents-tab'
 import { ProjectInterfacesTab } from '../components/project-interfaces-tab'
-import { ProjectJobsTab } from '../components/project-jobs-tab'
 import { ProjectOverviewTab } from '../components/project-overview-tab'
 import { ProjectRawTab } from '../components/project-raw-tab'
 import { ProjectSystemEventsTab } from '../components/project-system-events-tab'
 import { fetchProjectDetail } from '../data'
 
-type ProjectTab = 'overview' | 'agents' | 'jobs' | 'interfaces' | 'events' | 'raw'
+type ProjectTab = 'overview' | 'agents' | 'interfaces' | 'events' | 'raw'
 
 const TABS: ReadonlyArray<{ id: ProjectTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'agents', label: 'Agents' },
-  { id: 'jobs', label: 'Jobs' },
   { id: 'interfaces', label: 'Interfaces' },
   { id: 'events', label: 'Events' },
   { id: 'raw', label: 'Raw' },
@@ -52,7 +50,6 @@ export function ProjectDetailPage() {
           { label: 'ID', value: project.projectId },
           { label: 'Default agent', value: project.defaultAgentId ?? '—' },
           { label: 'Memberships', value: detail.memberships.length },
-          { label: 'Jobs', value: detail.jobs.length },
         ]}
       />
 
@@ -62,7 +59,6 @@ export function ProjectDetailPage() {
         <div className="px-10 py-10 rise rise-2">
           {activeTab === 'overview' && <ProjectOverviewTab detail={detail} />}
           {activeTab === 'agents' && <ProjectAgentsTab detail={detail} />}
-          {activeTab === 'jobs' && <ProjectJobsTab detail={detail} />}
           {activeTab === 'interfaces' && <ProjectInterfacesTab detail={detail} />}
           {activeTab === 'events' && <ProjectSystemEventsTab detail={detail} />}
           {activeTab === 'raw' && <ProjectRawTab detail={detail} />}

@@ -1,5 +1,5 @@
 // Shared formatters for actor refs and long-form date/time presentation.
-// The compact jobs date format (month/day/hour/minute, '—' fallback) is
+// The compact date format (month/day/hour/minute, '—' fallback) is
 // deliberately different and lives with its call sites.
 
 export function formatActor(value: unknown): string {

@@ -6,20 +6,12 @@ import type {
   InterfaceBinding,
   SystemEvent,
 } from 'acp-core'
-import type { JobRecord } from 'acp-jobs-store'
-
-import type { CompactJobSummary, ProvenanceEntry } from './admin-detail-shared.js'
-
-export type AdminDetailJobSummary = {
-  job: JobRecord
-  summary: CompactJobSummary
-}
+import type { ProvenanceEntry } from './admin-detail-shared.js'
 
 export type AdminProjectDetailResponse = {
   project: AdminProject
   defaultAgent?: AdminAgent | undefined
   memberships: Array<AdminMembership & { agent?: AdminAgent | undefined }>
-  jobs: AdminDetailJobSummary[]
   interfaceBindings: InterfaceBinding[]
   recentSystemEvents: SystemEvent[]
   provenance: ProvenanceEntry[]
@@ -30,8 +22,8 @@ export type AdminAgentDetailResponse = {
   memberships: Array<
     AdminMembership & { project?: AdminProject | undefined; isDefaultAgent: boolean }
   >
-  jobs: AdminDetailJobSummary[]
   heartbeat?: AgentHeartbeat | undefined
-  scopeTargets: Array<{ scopeRef: string; laneRef: string; source: 'membership' | 'job' }>
+  jobs: []
+  scopeTargets: Array<{ scopeRef: string; laneRef: string; source: 'membership' }>
   provenance: ProvenanceEntry[]
 }

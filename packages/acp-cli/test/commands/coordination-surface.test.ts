@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
 import { runDeliveryCommand } from '../../src/commands/delivery.js'
-import { runJobRunCommand } from '../../src/commands/job-run.js'
-import { runJobCommand } from '../../src/commands/job.js'
 import { runMessageCommand } from '../../src/commands/message.js'
 import { runRenderCommand } from '../../src/commands/render.js'
 import { runTailCommand } from '../../src/commands/tail.js'
@@ -83,33 +81,8 @@ describe('coordination and observability CLI commands', () => {
     })
   })
 
-  test('job, job-run, and delivery commands hit the expected routes', async () => {
+  test('delivery commands hit the expected routes', async () => {
     const queue = createFetchQueue([
-      {
-        body: { job: { jobId: 'job_daily', projectId: 'agent-spaces' } },
-        assert(request) {
-          expect(request.method).toBe('POST')
-          expect(new URL(request.url).pathname).toBe('/v1/admin/jobs')
-        },
-      },
-      {
-        body: { jobs: [{ jobId: 'job_daily', projectId: 'agent-spaces' }] },
-        assert(request) {
-          expect(new URL(request.url).pathname).toBe('/v1/admin/jobs')
-        },
-      },
-      {
-        body: { jobRun: { jobRunId: 'jr_123', jobId: 'job_daily' } },
-        assert(request) {
-          expect(new URL(request.url).pathname).toBe('/v1/admin/jobs/job_daily/run')
-        },
-      },
-      {
-        body: { jobRuns: [{ jobRunId: 'jr_123', jobId: 'job_daily' }] },
-        assert(request) {
-          expect(new URL(request.url).pathname).toBe('/v1/jobs/job_daily/runs')
-        },
-      },
       {
         body: { deliveries: [{ deliveryRequestId: 'dr_123' }], nextCursor: null },
         assert(request) {
@@ -124,39 +97,6 @@ describe('coordination and observability CLI commands', () => {
         },
       },
     ])
-
-    const createOutput = await runJobCommand(
-      [
-        'create',
-        '--project',
-        'agent-spaces',
-        '--agent',
-        'larry',
-        '--scope-ref',
-        'agent:larry:project:agent-spaces',
-        '--trigger',
-        '{"kind":"event","source":"wrkq","match":{"event":"created"}}',
-        '--input',
-        '{"content":"status"}',
-      ],
-      { fetchImpl: queue.fetchImpl }
-    )
-    expect(createOutput).toMatchObject({ body: { job: { jobId: 'job_daily' } } })
-
-    const listOutput = await runJobCommand(['list', '--project', 'agent-spaces'], {
-      fetchImpl: queue.fetchImpl,
-    })
-    expect(listOutput).toMatchObject({ body: { jobs: [{ jobId: 'job_daily' }] } })
-
-    const runOutput = await runJobCommand(['run', '--job', 'job_daily'], {
-      fetchImpl: queue.fetchImpl,
-    })
-    expect(runOutput).toMatchObject({ body: { jobRun: { jobRunId: 'jr_123' } } })
-
-    const jobRunsOutput = await runJobRunCommand(['list', '--job', 'job_daily'], {
-      fetchImpl: queue.fetchImpl,
-    })
-    expect(jobRunsOutput).toMatchObject({ body: { jobRuns: [{ jobRunId: 'jr_123' }] } })
 
     const failedOutput = await runDeliveryCommand(['list-failed'], { fetchImpl: queue.fetchImpl })
     expect(failedOutput).toMatchObject({ body: { deliveries: [{ deliveryRequestId: 'dr_123' }] } })

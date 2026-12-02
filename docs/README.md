@@ -8,7 +8,7 @@ for local operations and validation.
 
 | Document | Kind | Code | Grader |
 | --- | --- | --- | --- |
-| [Current implementation spec](agent-control-plane-current-spec.md) | spec | `packages/acp-server/src/**`, `packages/acp-cli/src/**`, `packages/acp-core/src/**` | `packages/acp-server/test/wrkq-tasks-list.test.ts`, `packages/acp-server/test/mobile-sessions-create.test.ts`, `packages/acp-server/test/admin-jobs.test.ts`, `tests/conformance/acp-workflow/flow-presets-scenarios.test.ts` |
+| [Current implementation spec](agent-control-plane-current-spec.md) | spec | `packages/acp-server/src/**`, `packages/acp-cli/src/**`, `packages/acp-core/src/**` | `packages/acp-server/test/wrkq-tasks-list.test.ts`, `packages/acp-server/test/mobile-sessions-create.test.ts`, `tests/conformance/acp-workflow/flow-presets-scenarios.test.ts` |
 | [Durable architecture records](../architecture/README.md) | guide | | |
 | [ADR 0001 — Adopt durable architecture records](../architecture/adr/0001-adopt-durable-architecture-records.md) | decisions | | |
 | [Active invariants](../architecture/INVARIANTS.md) | guide | | |
@@ -24,7 +24,7 @@ for local operations and validation.
 | Document | Kind | Code | Grader |
 | --- | --- | --- | --- |
 | [Operations runbook](operations-runbook.md) | guide | | |
-| [Scheduled jobs and flows](ACP_JOBS_TASKS_USAGE.md) | guide | | |
+| [Retained ACP job history](ACP_JOBS_TASKS_USAGE.md) | guide | | |
 | [Advancing producer tuples](producer-advance.md) | guide | | |
 | [Suppression guard](SUPPRESSION_GUARD.md) | guide | | |
 | [Agent enablement changelog](agent-enablement-changelog.md) | record | | |

@@ -1,216 +1,35 @@
-# ACP Event Jobs & Flows — Usage Guide
+# Retained ACP job history
 
-ACP runs event-triggered jobs and keeps their definitions, run history, and
-flow state in the jobs store. The Praesidium kernel schedule module runs
-recurring schedules.
+Praesidium kernel schedules and event hooks own automation. Use
+`prae agent schedule status` on the execution node to inspect current
+definitions and recent runs. The kernel's `var/state/schedule/runs-24h.json`
+contains the rolling run projection.
 
-- **Engine:** `packages/acp-jobs-store` (event inbox, run recovery and flow
-  validation) and `packages/acp-server/src/jobs` (flow execution).
-- **Worker:** `ACP_SCHEDULER_ENABLED=1` enables event processing and run
-  recovery. Store commits wake the worker. Pending work uses a 5-second scan
-  cadence.
+## Read historical ACP runs
 
----
+The former ACP jobs database remains on disk under
+`~/praesidium/var/db/acp-jobs.db`. It contains job definitions, runs, steps,
+event inbox and match records, sink attempts, and managed resource provenance.
+The historical records can contain private application data. Inspect a
+restricted archive copy. Existing interface bindings and their provenance live
+in the separate ACP interface database.
 
-## 1. Anatomy of a job
-
-An event job pairs an event trigger with a single agent input or a **flow**
-(an ordered `sequence` of steps with an optional `onFailure` sequence).
-Matching webhook events mint job runs. The flow engine advances each run
-step by step and persists the results to `job_step_runs`.
-
-### Step kinds (`flow.sequence[].kind`)
-
-| kind | what it does | branch on |
-|------|--------------|-----------|
-| `exec` | spawn a sandboxed subprocess (argv-only, no shell) | `branches.exitCode` |
-| `probe` | run a **built-in named** probe (idle/work decision) | `branches.outcome` |
-| `wrkq-task` | idempotent create-or-find a wrkq task | continue/fail |
-| `pulpit-message` | deliver a message to an interface binding (Discord, etc.) | continue/fail |
-| `agent-dispatch` | prompt an agent seat through the collaboration ledger: a reply-required wrkq room say from the ACP principal to the seat handle (lane `main` only) | continue/fail |
-| *(omitted)* / `agent` | legacy agent step — dispatch the step `input` as an agent turn | continue/fail |
-
-`probe.name` must be in the built-in registry (`knownProbeNames`:
-`hrc-stale-tty-reap.v1`, `wrkq-refactor-eligible.v1`,
-`hrc-event-local-node.v1`). You cannot invent a probe
-in a flow file — for custom "only-run-when-there-is-work" gating, use an `exec`
-step and branch on its exit code.
-
-### Flow control
-
-Every step resolves a **transition**: a terminal token (`continue`, `succeed`,
-`fail`) or the `id` of another step in the same phase.
-
-- `exec` → `branches.exitCode["<n>"]`, else `branches.default`. **Independent of
-  pass/fail:** an unmapped or "failed" exit code still follows the branch map, so
-  an error code can be routed to an alarm step rather than aborting the flow.
-- `probe` → `branches.outcome.idle` / `branches.outcome.work`.
-- a step that failed (no branch matched) → `fail`, which skips the rest of
-  the sequence and runs `onFailure`. This holds even when the step names
-  `next`.
-- a step that succeeded → explicit `next: "<stepId>" | "succeed" | "fail"` if
-  present, otherwise `continue` (next step).
-
-`next` is the success transition only. To route a failure somewhere other than
-`onFailure`, use an `exec` or `probe` step's `branches`.
-
-### `exec` step
-
-```jsonc
-{
-  "id": "poll",
-  "kind": "exec",
-  "exec": {
-    "argv": ["/abs/path/python", "/abs/path/script.py"],  // argv-only, no shell, no interpolation
-    "cwd": "/allowed/root",                                 // MUST be inside an allowlisted root
-    "env": { "FOO": "bar" },                                // string→string, merged over baseline
-    "successExitCodes": [0, 10],                            // which codes count as "succeeded" (default [0])
-    "timeout": "PT4M"                                       // ISO-8601 duration
-  },
-  "branches": { "exitCode": { "0": "done", "10": "work" }, "default": "alarm" }
-}
-```
-
-`exec` is **policy-gated** (`packages/acp-server/src/jobs/exec-policy.ts`), via
-env on the acp-server process:
-
-| env | meaning |
-|-----|---------|
-| `ACP_JOB_FLOW_EXEC_ENABLED=1` | master switch (off by default) |
-| `ACP_JOB_FLOW_EXEC_ALLOWED_CWD_ROOTS` | comma-list of roots a step `cwd` may resolve inside |
-| `ACP_JOB_FLOW_EXEC_INHERIT_ENV_ALLOWLIST` | extra process-env keys to pass through (e.g. `XAI_API_KEY`) |
-| `ACP_JOB_FLOW_EXEC_*_TIMEOUT_MS`, `*_MAX_OUTPUT_BYTES` | caps |
-
-Only the step **cwd** is checked against the allowlist — `argv[0]` (the binary)
-and script paths may live anywhere. So a watcher can live in `~/tools/...` while
-the step `cwd` is set to an already-allowlisted repo root. Baseline env is
-`PATH`/`HOME`/`TMPDIR` only; anything else must be in the allowlist or `exec.env`.
-The result (`exitCode`, `stdout`, `stderr`, `timedOut`, …) is persisted and
-readable downstream (see §2).
-
-### Step-output refs & templates (thread data between steps)
-
-Native steps (`wrkq-task`, `pulpit-message`, `agent-dispatch`) resolve two forms
-in their **content/input** fields against **prior succeeded steps in the same
-phase**:
-
-- structured ref: `{ "$step": "poll", "field": "stdout" }`
-- handlebars template: `"...text {{poll.stdout}} more..."`
-
-Only **top-level string** fields resolve (`stdout`, `stderr` on an exec result;
-numbers like `exitCode` do not). The source step must be `succeeded` — so if you
-want an exec's stdout downstream, include its "signal" exit code in
-`successExitCodes`. Authority fields (argv, cwd, binding, scopeRef) reject
-interpolation by design.
-
-There is one narrow exception for diagnostic content. When a terminal failed
-`exec` explicitly selects the current native step through its recorded
-`branches.exitCode` or `branches.default` transition, that target's content
-template may read string result fields and the persisted error projections
-`errorCode` / `errorMessage`. Eligible missing fields render as empty strings,
-which lets one notification cover both process exits and pre-spawn failures:
-
-```toml
-content = "exec error\ncode={{poll.errorCode}}\nmessage={{poll.errorMessage}}\nstderr={{poll.stderr}}"
-```
-
-This exception is content-only, same-run, and same-phase. It does not authorize
-an unrelated or implicit successor, and structured refs remain
-succeeded-source-only.
-
-> Legacy `agent` steps take a static `input` (no interpolation) but support
-> `fresh: true` for a clean per-run context. To hand a payload to a fresh agent
-> turn, either use `agent-dispatch` with `{{...}}` in `input.content`, or have an
-> earlier `exec` step write the payload to a file the agent reads.
-
----
-
-## 2. Two ways to create a job
-
-### A. Agent-authored event hook
-
-Author the hook in `var/agents/<agent>/event-hooks/<name>.toml`, then compile
-and apply it.
+Run this query against an archive to list run metadata. The same query with
+`-csv` exports a CSV file.
 
 ```bash
-asp resources plan <agent> --project <project> --include event-hooks/<name>.toml > /tmp/plan.json
-acp admin managed-resource apply --in /tmp/plan.json
+sqlite3 -readonly -header -column /path/to/archived/acp-jobs.db <<'SQL'
+SELECT j.project_id, j.agent_id, j.slug, r.job_run_id, r.status,
+       r.triggered_at, r.completed_at, r.error_code
+FROM job_runs AS r JOIN jobs AS j USING (job_id)
+ORDER BY r.triggered_at DESC, r.job_run_id;
+SQL
 ```
 
-Use `reconcile` to also disable hooks and interface bindings whose source was
-removed. A plan can still contain schedules. ACP returns
-`schedule_module_owned` for each schedule and applies the other resources.
-
-### B. Direct job file (one-offs / non-agent jobs)
-
-```bash
-acp job validate --in job.json
-acp job create   --in job.json
-```
-
----
-
-## 3. Notifying / side effects
-
-- **Discord (pulpit):** a `pulpit-message` step with `binding = "<binding-id>"`
-  (e.g. `agent-mneme.discord-primary`). Binding ids live in the interface store
-  (`interface_bindings`) and are compiled from `var/agents/<agent>/channels/*.toml`.
-- **wrkq task:** a `wrkq-task` step (`container`, `title`, `description`).
-- **Agent turn:** `agent-dispatch` (explicit scopeRef) or a legacy `agent` step
-  (dispatches to the job's configured scope).
-- **Email:** run `gog send ...` from inside an `exec` step or an agent turn.
-
-**Cold targets.** A job's agent turn may target a scope that has no session yet,
-such as an event hook's `task = "{{ ticket_id }}"`. ACP's launcher otherwise
-refuses to first-birth an unbound scope, because the collaboration ledger owns
-that. A job run is the exception: when the jobs store confirms the run is live
-and its own target is exactly this session, ACP births the scope through HRC's
-native `ensureTarget` door (`session.born cause=summon`) and then dispatches the
-turn as for any bound-local scope. HRC's summon authority still decides
-placement, so a target placed on another node fails `dispatch_failed`. An input-only job targeting
-a scope already bound to another node fails with `job_target_remote`. Use an
-`agent-dispatch` step for cross-node prompt delivery. Caller-supplied
-`/v1/inputs` `meta.source` never qualifies on its own.
-
-**Output sinks (non-flow jobs, e.g. event hooks).** `[[output.sinks]]` POSTs the
-run's final markdown to a loopback webhook. A failed POST retries with backoff
-(60s doubling, capped at 15 min), but delivery is bounded. After
-`output.delivery.maxAttempts` failed attempts (default 24, about 5 hours of
-retrying) or `output.delivery.maxAgeSeconds` since the first attempt (default
-86400), the job run settles `failed` with `output_delivery_exhausted`. The error
-names the sink, the attempt count and the last error. A non-loopback sink
-(`output_sink_invalid`) or an oversized payload (`output_payload_too_large`)
-fails at once. Any other key under `output` or `output.delivery` is refused.
-
-```toml
-[output.delivery]
-maxAttempts = 6        # 1..1000
-maxAgeSeconds = 3600   # 60..604800
-```
-
-A failed run posts its normal `#job-runs` card. Each job gets at most 3 failure
-cards per 10 minutes. Further failures in that window are summarised in one
-card when the window ends.
-
----
-
-## 4. Operate & validate
-
-```bash
-acp job list                         # all jobs
-acp job show   --job <jobId>         # one job and its run health
-acp job run    --job <jobId> --wait  # trigger a run NOW, wait for terminal status (each call = one run)
-acp job patch  --job <jobId> --in job-patch.json
-acp admin managed-resource status --in /tmp/plan.json   # drift vs desired
-```
-
-`acp job run --wait --json` returns the full run with per-step `status`,
-`result` (exec stdout/stderr, exitCode), and `branchTaken` — the fastest way to
-validate a flow on demand. Delivery of a `pulpit-message` can be
-confirmed in the interface store:
-
-```bash
-sqlite3 ~/praesidium/var/db/acp-interface.db \
-  "SELECT delivery_request_id, status, created_at FROM delivery_requests \
-   WHERE binding_id='<binding>' ORDER BY created_at DESC LIMIT 3;"
-```
+Before ACP activation, its operator takes a consistent archive using SQLite's
+online backup API, checks it with `PRAGMA quick_check`, and records run counts.
+The tested helper and filterable export query are in the T-15190 task
+artifacts. Keep the source database and existing backups until the owners
+approve retention changes. Recover history into a separate scratch location
+for investigation. Any prior-runtime redeployment requires ACP and kernel
+owners to coordinate execution ownership and producer routing.

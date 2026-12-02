@@ -2,13 +2,6 @@
 
 # agent-control-plane — Accepted Risks
 
-## acp.jobs.static-owner-set-no-peer-makeup.v1
-
-- Severity: medium
-- Accepted by: Lance
-- Blast radius: When one member of a schedule's static owner set is down, healthy members do not execute that member's occurrences. A multi-member set is independent per-node fan-out and provides neither failover nor cross-node exactly-once.
-- Mitigation: Use each node's configured catch-up policy where recovery is acceptable, monitor ownership and capability status, and use the documented break-before-make relocation procedure for planned moves.
-
 ## agent-control-plane.discord-room-egress-bounded-loss-duplication.v1
 
 - Severity: medium

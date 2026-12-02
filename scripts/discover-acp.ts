@@ -32,7 +32,7 @@ type PackageRecord = {
   rootValues: string[]
 }
 
-type StoreKind = 'jobs' | 'state' | 'interface'
+type StoreKind = 'state' | 'interface'
 
 type StoreProbe = {
   kind: StoreKind
@@ -56,8 +56,6 @@ type AdoptionProbeReport = {
   readOnly: true
   stores: Record<StoreKind, StoreProbe>
   predicates: {
-    jobs: AdoptionPredicate
-    jobRuns: AdoptionPredicate
     runs: AdoptionPredicate
     inputAttempts: AdoptionPredicate
     workflowEvents: AdoptionPredicate
@@ -70,7 +68,6 @@ type AdoptionProbeReport = {
 export type AdoptionProbeOptions = {
   now?: string | undefined
   env?: NodeJS.ProcessEnv | undefined
-  jobsDbPath?: string | undefined
   stateDbPath?: string | undefined
   interfaceDbPath?: string | undefined
 }
@@ -78,7 +75,6 @@ export type AdoptionProbeOptions = {
 const DEFAULT_DB_ROOT = join(homedir(), 'praesidium/var/db')
 
 const ADOPTION_TABLES = {
-  jobs: ['jobs', 'job_runs'],
   state: ['runs', 'input_attempts', 'workflow_events'],
   interface: ['interface_bindings', 'delivery_requests', 'interface_message_sources'],
 } as const satisfies Record<StoreKind, readonly string[]>
@@ -300,12 +296,6 @@ function probePredicate(store: StoreProbe, table: string): AdoptionPredicate {
 
 export function runAdoptionProbe(options: AdoptionProbeOptions = {}): AdoptionProbeReport {
   const env = options.env ?? process.env
-  const jobsPath = resolvePath(
-    options.jobsDbPath,
-    env,
-    ['ACP_JOBS_DB_PATH', 'ACP_JOBS_DB'],
-    join(DEFAULT_DB_ROOT, 'acp-jobs.db')
-  )
   const statePath = resolvePath(
     options.stateDbPath,
     env,
@@ -320,7 +310,6 @@ export function runAdoptionProbe(options: AdoptionProbeOptions = {}): AdoptionPr
   )
 
   const stores = {
-    jobs: probeStore('jobs', jobsPath.path, jobsPath.source),
     state: probeStore('state', statePath.path, statePath.source),
     interface: probeStore('interface', interfacePath.path, interfacePath.source),
   }
@@ -330,8 +319,6 @@ export function runAdoptionProbe(options: AdoptionProbeOptions = {}): AdoptionPr
     readOnly: true,
     stores,
     predicates: {
-      jobs: probePredicate(stores.jobs, 'jobs'),
-      jobRuns: probePredicate(stores.jobs, 'job_runs'),
       runs: probePredicate(stores.state, 'runs'),
       inputAttempts: probePredicate(stores.state, 'input_attempts'),
       workflowEvents: probePredicate(stores.state, 'workflow_events'),

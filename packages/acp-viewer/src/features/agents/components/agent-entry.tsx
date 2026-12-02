@@ -12,7 +12,6 @@ interface AgentEntryData {
   status: string
   membershipsCount: number | undefined
   defaultProjectCount: number | undefined
-  assignedJobsCount: number | undefined
   profile?: AgentSummaryProfile | undefined
 }
 
@@ -170,7 +169,7 @@ function SpecBlock({
         )}
         <SpecRow label="Ops">
           <span className="mono text-[12.5px] tabular text-ink">
-            {row.assignedJobsCount ?? '—'} jobs · {row.membershipsCount ?? '—'} memberships
+            {row.membershipsCount ?? '—'} memberships
             {row.defaultProjectCount && row.defaultProjectCount > 0 ? (
               <span className="text-accent"> · default · {row.defaultProjectCount}</span>
             ) : null}

@@ -1,41 +1,21 @@
-# Workflow, effects and jobs
+# Workflow and effects
 
 ## Sub-features
 
-Task transitions, participant runs, evidence/obligations, actions, effects, event jobs and job runs. Recurring schedules moved to the Praesidium kernel schedule module (T-14267); ACP's cron scheduler, `--cron` flags and `GET /v1/admin/jobs/scheduler` are gone. `ACP_SCHEDULER_ENABLED=1` now only enables the event worker and run recovery.
+Task transitions, participant runs, evidence, obligations, actions and effects.
 
-Source anchors (repo-relative): packages/acp-core/src/index.ts; packages/acp-server/src/jobs; tests/conformance/acp-workflow. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
+Source anchors (repo-relative): packages/acp-core/src/index.ts; tests/conformance/acp-workflow. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
 - Surface: `cli:acp action []`
 - Surface: `cli:acp action triage [--actor --force --json --server]`
-- Surface: `cli:acp job []`
-- Surface: `cli:acp job create [--actor --agent --disabled --in --input --json --lane-ref --project --scope-ref --server --table --trigger]`
-- Surface: `cli:acp job list [--actor --json --project --server --table]`
-- Surface: `cli:acp job patch [--actor --disabled --enabled --in --input --job --json --server --table --trigger]`
-- Surface: `cli:acp job run [--actor --job --json --poll-interval --server --table --timeout --wait]`
-- Surface: `cli:acp job show [--actor --job --json --server --table]`
-- Surface: `cli:acp job validate [--actor --in --json --server --table]`
-- Surface: `cli:acp job-run []`
-- Surface: `cli:acp job-run list [--actor --job --json --project --server --table]`
-- Surface: `cli:acp job-run show [--actor --job-run --json --project --results --server --steps --table]`
-- Surface: `cli:acp job-run wait [--actor --job-run --json --poll-interval --project --server --table --timeout]`
 - Surface: `cli:acp task []`
 - Surface: `cli:acp task run [--actor --agent --as --generation --harness --host-session-id --hrc-run-id --idempotency-key --json --lane-ref --launch-id --launch-runtime --resume --role --runtime-id --scope-ref --server --task]`
 - Surface: `cli:acp task run-complete [--actor --as --evidence-ref --idempotency-key --json --outcome --run --server --summary]`
 - Surface: `package:acp-core`
 - Surface: `package:acp-e2e`
-- Surface: `route:GET /v1/admin/jobs @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/admin/jobs/:jobId @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/admin/jobs/:jobId/detail @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/job-runs/:jobRunId @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/jobs/:jobId/runs @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/wrkf/ping @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/wrkq/tasks @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/wrkq/tasks/:taskId @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:PATCH /v1/admin/jobs/:jobId @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/admin/jobs @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/admin/jobs/:jobId/run @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/admin/jobs/validate @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/workflow-participant-runs @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/workflow-participant-runs/:runId/complete @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/workflow-participant-runs/:runId/fail @ packages/acp-server/src/routing/param-routes.ts`
@@ -43,16 +23,20 @@ Source anchors (repo-relative): packages/acp-core/src/index.ts; packages/acp-ser
 
 ## How to get to it
 
-Discover `bun scripts/discover-acp.ts routes workflow` and `acp task --help`, `acp job --help`, `acp job-run --help`. Consult docs/ACP_JOBS_TASKS_USAGE.md for authoring; do not apply its live examples.
+Discover `bun scripts/discover-acp.ts routes workflow` and `acp task --help`. Kernel automation is inspected with `prae agent schedule status`.
 
 ## Driving it
 
-Run `bun test tests/conformance/acp-workflow` for source conformance. The full owned `just verify` runs package integration suites with ephemeral state. A manual end-to-end transition or job drive additionally needs scratch wrkf ledger, explicit actor/project/task and inert effects; until configured, report undriven. A dev-env drive without `ACP_SCHEDULER_ENABLED` covers definitions only: validate, create (disabled, event trigger), list, show, patch, missing and an empty run list (T-14448).
+Run `bun test tests/conformance/acp-workflow` for source conformance. Run
+`just verify` for the owned ephemeral gate. For a manual transition drive,
+use a scratch workflow ledger with explicit actor, project and task, and
+keep effects inert.
 
 ## Gotchas
 
-Source conformance includes state-machine failure cases but is not installed job dispatch proof. Never load production schedules, managed resources, hooks, or job recipients into scratch. Never substitute the live event worker or the schedule module. A job with a `schedule` trigger is refused 400 `malformed_request` "schedule jobs are owned by the schedule module" by both `job validate` and `job create`; `job create --cron` is a usage error (exit 2). `GET /v1/admin/jobs/scheduler` now falls through to the `:jobId` route and answers 404 `job not found: scheduler`. `job create` takes no `--job` (usage error, exit 2): the server mints `job_<hex>`, so read it from the create response. `job validate` exits 1 when the body reports `valid: false` and still prints the errors (T-11922). An input-only job aimed at a seat bound to another node fails with `job_target_remote` and names the bound node. Use an `agent-dispatch` step for cross-node delivery. A fresh scratch jobs DB starts without built-in event jobs.
+Use the workflow ledger for transition truth. ACP run rows record execution
+correlation and cannot prove that a transition committed.
 
 ## Proven when
 
-For a future drive, capture transition before/after plus rejected invalid transition, durable event ids and isolated job run/step outcomes. Current manual coverage is source-only, with no scheduler or real-agent execution claim.
+Capture transition before and after, the rejected invalid transition, and durable event IDs.

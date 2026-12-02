@@ -4,7 +4,6 @@ export type StoreCommitTopic =
   | 'coordination'
   | 'runs'
   | 'admissions'
-  | 'jobs'
 export const STORE_COMMIT_BACKSTOP_MS = 60_000
 
 /** A process-local wake hint. Durable state always comes from a fresh store scan. */

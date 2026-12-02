@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-Commander commands, actors, projects, memberships, managed resources, identities, heartbeats and system events.
+Commander commands, actors, projects, memberships, identities, heartbeats and system events.
 
 Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server/src/handlers/admin-projects.ts. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
@@ -10,10 +10,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `cli:acp admin []`
 - Surface: `cli:acp admin contributions []`
 - Surface: `cli:acp admin contributions reconcile [--actor --all-pending --input-application-id --json --server]`
-- Surface: `cli:acp admin managed-resource []`
-- Surface: `cli:acp admin managed-resource apply [--actor --in --json --server]`
-- Surface: `cli:acp admin managed-resource reconcile [--actor --in --json --server --source-deletion]`
-- Surface: `cli:acp admin managed-resource status [--actor --in --json --server]`
 - Surface: `cli:acp agent []`
 - Surface: `cli:acp agent create [--actor --agent --display-name --home-dir --json --server --status]`
 - Surface: `cli:acp agent list [--actor --json --server]`
@@ -75,9 +71,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:POST /admin/agents/:agentId/inspect @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/admin/agents @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/admin/contributions/reconcile @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/admin/managed-resources/apply @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/admin/managed-resources/reconcile @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/admin/managed-resources/status @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/admin/memberships @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/admin/projects @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/admin/projects/:projectId/default-agent @ packages/acp-server/src/routing/param-routes.ts`
@@ -90,7 +83,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:POST /v1/sessions/:sessionId/interrupt @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/sessions/reset @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/sessions/resolve @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/webhooks/events @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/webhooks/wrkq @ packages/acp-server/src/routing/exact-routes.ts`
 
 ## How to get to it
@@ -105,7 +97,9 @@ The one-shot request-marker backfill and its hosted plan/apply routes were retir
 
 ## Gotchas
 
-Every governance command, reads included, accepts `--actor` (fixed T-11922); pass it and `--server` on each call. `membership add --role` accepts only coordinator, implementer, tester or observer; `system-event push` requires `--occurred-at`. Managed-resource apply, heartbeat wake, pulpit/message and send can start real work; they remain undriven unless isolated authority is demonstrated.
+Use explicit scratch bootstrap and route settings for write probes. An
+installed help listing establishes command availability only.
+
 
 ## Proven when
 

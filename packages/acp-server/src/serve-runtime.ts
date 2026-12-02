@@ -5,7 +5,6 @@ import { startAcpCapabilityHost } from 'acp-capability-host'
 import { openSqliteConversationStore } from 'acp-conversation'
 import { writeLogLine } from 'acp-core'
 import { openInterfaceStore } from 'acp-interface-store'
-import { openSqliteJobsStore } from 'acp-jobs-store'
 import { openAcpStateStore } from 'acp-state-store'
 import { openCoordinationStore } from 'coordination-substrate'
 import { createAspcService } from 'spaces-aspc'
@@ -19,10 +18,6 @@ import {
   createAgentInspectionProjectRootResolver,
   loadWrkqProjectRegistry,
 } from './handlers/agent-inspection.js'
-import {
-  createJobNodeIdentityAuthority,
-  stampLegacyJobRunsAfterIdentity,
-} from './jobs/node-identity.js'
 import { resolveLauncherDeps } from './launcher-deps.js'
 import { resolveMobileAuthStore } from './mobile-auth/store.js'
 import { MobileImageInputStore } from './mobile-image-input-store.js'
@@ -69,9 +64,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   if (options.adminDbPath !== undefined) {
     await mkdir(dirname(options.adminDbPath), { recursive: true })
   }
-  if (options.jobsDbPath !== undefined) {
-    await mkdir(dirname(options.jobsDbPath), { recursive: true })
-  }
   if (options.conversationDbPath !== undefined) {
     await mkdir(dirname(options.conversationDbPath), { recursive: true })
   }
@@ -113,47 +105,13 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
           },
         })
       : undefined
-  const jobsStore =
-    options.jobsDbPath !== undefined
-      ? openSqliteJobsStore({
-          dbPath: options.jobsDbPath,
-          onCommit: () => commitBus.notify('jobs'),
-        })
-      : undefined
   const conversationStore =
     options.conversationDbPath !== undefined
       ? openSqliteConversationStore({ dbPath: options.conversationDbPath })
       : undefined
   const launcherDeps = resolveLauncherDeps(process.env, process.cwd(), {
     inputAttemptStore: stateStore.inputAttempts,
-    ...(jobsStore !== undefined ? { jobsStore } : {}),
   })
-  const jobNodeIdentityAuthority =
-    jobsStore !== undefined ? createJobNodeIdentityAuthority(launcherDeps.hrcClient) : undefined
-  const jobIdentityStartup =
-    jobNodeIdentityAuthority !== undefined ? await jobNodeIdentityAuthority.initialize() : undefined
-  if (jobIdentityStartup !== undefined && !jobIdentityStartup.ok) {
-    writeLogLine({
-      level: 'error',
-      component: 'jobs',
-      event: 'jobs.identity_baseline_unavailable',
-      data: { code: jobIdentityStartup.code, message: jobIdentityStartup.message },
-    })
-  }
-  if (jobsStore !== undefined && jobIdentityStartup !== undefined) {
-    const migration = stampLegacyJobRunsAfterIdentity(jobsStore, jobIdentityStartup)
-    if (migration.stamped > 0) {
-      writeLogLine({
-        level: 'info',
-        component: 'jobs',
-        event: 'jobs.legacy_runs_stamped',
-        data: {
-          stamped: migration.stamped,
-          nodeId: jobIdentityStartup.ok ? jobIdentityStartup.identity.nodeId : 'unavailable',
-        },
-      })
-    }
-  }
   const wrkfLifecycle = await createWrkfClientLifecycle({
     ...(process.env['WRKF_BIN'] !== undefined ? { command: process.env['WRKF_BIN'] } : {}),
     // Principal-only caller attribution (T-05381): ACP-server is a single wrkq
@@ -187,7 +145,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     coordStore,
     commitBus,
     ...(adminStore !== undefined ? { adminStore } : {}),
-    ...(jobsStore !== undefined ? { jobsStore } : {}),
     ...(conversationStore !== undefined ? { conversationStore } : {}),
     agentInspectionAuthority,
     interfaceStore,
@@ -195,7 +152,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     ...launcherDeps,
     // T-12207: the C2 cards host is always on where this instance has HRC.
     ...(launcherDeps.hrcClient !== undefined ? { c2: c2ConfigFromEnv() } : {}),
-    ...(jobNodeIdentityAuthority !== undefined ? { jobNodeIdentityAuthority } : {}),
     ...(inputQueueMaxDepth !== undefined || inputQueueTtlMs !== undefined
       ? {
           inputQueuePolicy: {
@@ -268,8 +224,11 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       }),
     options.port
   )
-  const { wakeDispatcher, interfaceRunDispatcher, inputQueueDispatcher, schedulerLoop } =
-    startServeWorkers({ resolvedDeps, stateStore, commitBus })
+  const { wakeDispatcher, interfaceRunDispatcher, inputQueueDispatcher } = startServeWorkers({
+    resolvedDeps,
+    stateStore,
+    commitBus,
+  })
 
   let closed = false
   return {
@@ -290,7 +249,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       if (inputQueueDispatcher !== undefined) {
         await inputQueueDispatcher.stop()
       }
-      await schedulerLoop?.stop()
       commitBus.close()
       for (const bunServer of bunServers) {
         bunServer.stop(true)
@@ -299,7 +257,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       // WorkClient is closed by wrkfLifecycle.close() below.
       coordStore.close()
       adminStore?.close()
-      jobsStore?.close()
       conversationStore?.close()
       interfaceStore.close()
       stateStore.close()

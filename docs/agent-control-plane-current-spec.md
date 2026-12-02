@@ -14,11 +14,11 @@ authority and local SQLite-backed projections.
 
 ACP owns:
 
-- HTTP and CLI facades for agents, projects, sessions, jobs, gateways, mobile,
+- HTTP and CLI facades for agents, projects, sessions, gateways, mobile,
   deliveries, and workflow execution helpers.
 - HRC launch, session resolution, input admission, run records, dispatch
   fencing, delivery targets, and dashboard projections.
-- Local admin/interface/conversation/jobs/coordination/state stores needed for
+- Local admin/interface/conversation/coordination/state stores needed for
   ACP operation and projections.
 
 Canonical task and workflow operations go through `prae` and wrkq. The
@@ -43,11 +43,10 @@ the canonical event stream. ACP reads them through HRC's client surfaces.
 - `acp-interface-store`: interface bindings, identities, message sources, and
   delivery-related records.
 - `acp-conversation`: conversation threads and turns.
-- `acp-jobs-store`: event job definitions, job runs, inbox and flow records.
 - `acp-server`: Bun HTTP server, route handlers, dispatchers, wrkf lifecycle,
   HRC launch bridge, and reconcilers.
 - `acp-cli`: installed `acp` operator CLI for server, admin, sessions, runs,
-  tasks, jobs, delivery, and conversation inspection.
+  tasks, delivery, and conversation inspection.
 - `gateway-discord`: Discord gateway embedded through `acp server restart` in
   the dev stack.
 - `gateway-ios`: mobile gateway surface.
@@ -102,7 +101,7 @@ Server CLI/environment options include:
   `/Users/lherron/praesidium/var/db/acp-interface.db`.
 - `ACP_STATE_DB_PATH`: ACP state DB, default
   `/Users/lherron/praesidium/var/db/acp-state.db`.
-- `ACP_ADMIN_DB_PATH`, `ACP_JOBS_DB_PATH`, `ACP_CONVERSATION_DB_PATH`: optional
+- `ACP_ADMIN_DB_PATH`, `ACP_CONVERSATION_DB_PATH`: optional
   sibling DB overrides.
 - `ACP_HOST`, `ACP_PORT`, `ACP_ACTOR`: server bind and default actor.
 - `ACP_SIGNAL_DIAL_URL`: loopback upstream origin for the mobile Signal Dial
@@ -113,10 +112,7 @@ Server CLI/environment options include:
   server uses `config/wrkf-hook-catalog.json`, an explicit empty v0 catalog;
   deployments that need hooks replace that file with their managed catalog.
 - `ACP_WRKF_DISABLED=1|true`: bypass wrkf startup for local dev/test.
-- Dispatcher/scheduler knobs:
-  `ACP_SCHEDULER_ENABLED`,
-  `ACP_EVENT_CAUSATION_DEPTH_LIMIT` (default `8`; event-hook ancestry walks
-  beyond this are recorded as `causation_depth` skips),
+- Dispatcher knobs:
   `ACP_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS`,
   `ACP_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS`,
   `ACP_INPUT_QUEUE_LEASE_TIMEOUT_MS`.
@@ -217,30 +213,13 @@ reply is reconciled with the original HRC key before resubmission.
 The mobile C2 v2 actions advertise `delete` for supported cards. C2 owns the
 fenced ask-row deletion and the terminal `deleted` outcome.
 
-## Event Webhooks And Jobs
+## Wrkq lifecycle webhook
 
-ACP's canonical event webhook envelope is
-`packages/acp-core/src/webhook/acp-event.ts#AcpWebhookEvent`.
-`POST /v1/webhooks/events` accepts this normalized v1 envelope:
-
-```json
-{
-  "schema_version": 1,
-  "source": "media-ingest",
-  "event_id": "evt_123",
-  "event_seq": 123,
-  "event": "transcript.completed",
-  "occurred_at": "2026-06-13T00:00:00Z",
-  "origin": { "actor": "system:media-ingest", "kind": "system" },
-  "subject": { "type": "transcript", "id": "tr_123" },
-  "payload": { "backend": "mlx" }
-}
-```
-
-`POST /v1/webhooks/wrkq` remains a compatibility adapter for wrkq v2 payloads.
-It validates the wrkq shape, adapts it into `AcpWebhookEvent`, and stores the
-normalized payload. Scheduler evaluation reads the normalized model; it must not
-assume inbox payloads are wrkq-only.
+`POST /v1/webhooks/wrkq` validates wrkq v2 task and workflow events and
+projects recognized transitions to the admin system-event store for Discord.
+The write is idempotent by the source-qualified event ID. Kernel schedules and
+event hooks own automation execution. See the operations runbook for archived ACP
+job history.
 
 The route ingests only the task and workflow event families. wrkq's `envelope.*`,
 `promise.*` and `container.*` webhooks use their own bodies without
@@ -254,16 +233,12 @@ wrkq container set P-00000 --add-webhook-url <acp>/v1/webhooks/wrkq --webhook-ev
 Do not register ACP with `wrkq webhook add`. It writes a bare subscription, and
 when the URL is already registered it resets the URL's narrowing to bare (T-12175).
 
-HRC retired its `first_turn_missing` webhook bridge in T-14516. The HRC
-watchdog records the failure in its own ledger. ACP's generic normalized
-event ingress remains available at `POST /v1/webhooks/events`.
-
 The wrkq v2 adapter keeps the producer payload and the Discord/system-events
 renderer contract separate. Minimal v2 payloads still require only
 `schema_version: 2`, `event_id`, `event_seq`, and `event`; current wrkq
 `changed`/`changes` maps may contain non-renderer keys and remain valid. When
 recognized enrichment objects are present, ACP validates their shape
-fail-closed before any observer append or jobs-inbox write:
+fail-closed before observer append:
 
 - `comment`: optional `id`, `author`, `preview`, and raw producer fields.
 - `move`: optional `from_container_path` and `to_container_path`.
@@ -279,61 +254,7 @@ optional summaries for `wrkq.comment_added`, `wrkq.moved`, `wrkq.archived`,
 `wrkf.workflow_transitioned`. Comment previews, archive reasons/notes, compact
 labels, and compact arrays are sanitized/truncated; raw comment bodies,
 descriptions, specifications, workflow payloads, evidence, check output, and
-arbitrary producer blobs are never emitted to system-events. The jobs inbox still
-stores the normalized webhook event for audit/replay.
-
-Webhook ingest is durable and idempotent by `(source,event_id)`. The current
-SQLite key is the canonical string `source:event_id`, so producer-local ids from
-different sources cannot suppress each other. Producer `event_seq` is
-source-local provenance, not a cross-source total order. The current inbox drain
-orders by `event_seq`, but correctness must not depend on global ordering across
-sources.
-
-Event jobs use `trigger.kind = "event"` and must declare `trigger.source`.
-Evaluation first compares `trigger.source` to the normalized event `source`.
-Only then are match predicates evaluated. Supported match predicates are:
-
-- `event`: string or string array.
-- `subject.type`: string or string array, represented as
-  `{ "subject": { "type": "transcript" } }`.
-- wrkq compatibility fields: `transition`, `project_scope_id`,
-  `container_path`, `labels`, and `kind`, evaluated against the normalized
-  event payload.
-- `origin.actor` and `origin.kind`.
-- `payload` path predicates using dot-separated paths with up to eight segments,
-  for example `{ "payload": { "backend": { "eq": "mlx" } } }`. Each predicate
-  supports deterministic `eq`, `anyOf`, and `exists` over JSON scalar values.
-  Arbitrary expressions are not supported.
-
-Event-triggered jobs still dispatch through the existing input path and may not
-be broadened into multi-step `flow` jobs. The action snapshot is resolved before
-minting a `JobRun`; dispatch consumes the resolved snapshot on the `JobRun`, not
-live templated job fields.
-
-Authority-bearing templates fail closed. `scopeRef` and `laneRef` templates can
-use only explicit structural variables allowlisted per source. v1 allows wrkq
-`project_scope_id` and `ticket_id` for compatibility and denies payload-derived
-structural variables for other sources. Generic event jobs should use static
-scope/lane targets unless ACP adds a source-specific structural allowlist.
-Payload values may be interpolated only into input/prompt content through
-`{{payload.path}}`, with per-field and total-size caps plus control-character
-sanitization. Unknown or missing variables fail the job match as a template
-error.
-
-Cooldowns use a deterministic `targetKey`, stored in the existing
-`target_task_id` column until that schema name is renamed. For wrkq the target
-key is `ticket_id`; for generic events it is `subject.type:subject.id` when
-present, otherwise the canonical event id. This prevents cooldowns from becoming
-silently inoperative for generic producers.
-
-Both webhook routes are loopback-trusted only for v1. They are not internet-safe
-without source authentication/signing.
-
-Job lifecycle system-events (`job.dispatched` and `job.completed`) include
-available `JobRunRecord` timing fields: `triggeredAt`, `claimedAt`,
-`dispatchedAt`, and `completedAt`. Terminal events include `durationMs` only
-when `triggeredAt` and `completedAt` parse as valid timestamps and completion is
-not earlier than trigger time.
+arbitrary producer blobs are excluded from system-events.
 
 ## CLI Surfaces
 
@@ -345,7 +266,7 @@ current installed task commands are:
 
 Other current command families include admin/interface binding management,
 agents, projects, memberships, runtime/session/run inspection, `send`, `tail`,
-`render`, coordination messages, jobs, delivery retries, and server lifecycle.
+`render`, coordination messages, delivery retries, and server lifecycle.
 
 ## Persistence And Concurrency
 
@@ -358,7 +279,6 @@ SQLite stores are split by concern rather than by package ownership alone:
   profiles.
 - ACP interface DB: bindings, identities, message sources, delivery metadata.
 - ACP coordination DB: coordination messages and handoff/wake-related substrate.
-- ACP jobs DB: jobs and job runs.
 - ACP conversation DB: threads and turns.
 
 Idempotency and concurrency rules are source-specific:
@@ -387,15 +307,14 @@ covers the in-memory kernel.
 ### ACP-local store notifications
 
 The daemon shares one in-process `StoreCommitBus` across its coordination,
-interface, state, admin, and jobs stores. Changed writes publish after the
+interface, state and admin stores. Changed writes publish after the
 outer transaction commits; rollback publishes nothing. Only writes to relevant
 tables advance each topic, so unrelated heartbeat and projection writes do not
 wake the consumers. Dispatchers snapshot
 versions before scanning, then wait for a commit, their next deadline, or a
 60 s backstop. Pending/running work that completes in HRC retains its existing
-2 s reconciliation cadence. The event job worker likewise uses its own cadence,
-lease, retry, and external-completion deadlines. Stores remain authoritative;
-notifications are hints and are not persisted. Startup performs a full scan.
+2 s reconciliation cadence. Stores remain authoritative and notifications are
+hints that are never persisted. Startup performs a full scan.
 
 `GET /v1/gateway/:gatewayId/deliveries/stream` and
 `GET /v1/admin/system-events` accept optional integer `waitMs` (0–60000).

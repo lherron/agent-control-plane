@@ -4,16 +4,16 @@ import { resolveCliOptions, resolveLauncherDeps } from '../src/cli.js'
 test('optional stores distinguish absent, blank sibling, and explicit trimmed paths', () => {
   for (const [value, expected] of [
     [undefined, undefined],
-    ['  ', '/tmp/cli/acp-jobs.db'],
+    ['  ', '/tmp/cli/acp-admin.db'],
     [' /tmp/custom.db ', '/tmp/custom.db'],
   ] as const) {
     const options = resolveCliOptions([], {
       WRKQ_DB: '/tmp/wrkq.db',
       ACP_INTERFACE_DB_PATH: '/tmp/cli/interface.db',
-      ...(value !== undefined ? { ACP_JOBS_DB_PATH: value } : {}),
+      ...(value !== undefined ? { ACP_ADMIN_DB_PATH: value } : {}),
     }).options
-    expect(options.jobsDbPath).toBe(expected)
-    expect(Object.hasOwn(options, 'jobsDbPath')).toBe(expected !== undefined)
+    expect(options.adminDbPath).toBe(expected)
+    expect(Object.hasOwn(options, 'adminDbPath')).toBe(expected !== undefined)
   }
 })
 

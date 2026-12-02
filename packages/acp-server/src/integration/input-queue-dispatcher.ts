@@ -10,6 +10,7 @@ import { HrcDomainError } from 'hrc-core'
 import type { StoreCommitBus } from '../store-commit-bus.js'
 import { createStoreScanLoop } from './store-scan-loop.js'
 
+import { causationLaunchEnvFromRunMetadata } from '../causation-env.js'
 import type { LaunchRoleScopedRun, ResolvedAcpServerDeps } from '../deps.js'
 import type { RunStore, StoredRun } from '../domain/run-store.js'
 import type { HrcRouteReader } from '../hrc-route-reader.js'
@@ -26,9 +27,7 @@ import {
   RUNTIME_BUSY_REQUEUE_DELAY_MS,
   isRuntimeBusyError,
 } from '../input-admission/runtime-busy.js'
-import { causationLaunchEnvFromRunMetadata } from '../jobs/causation-env.js'
 import { resolveLaunchIntent } from '../launch-role-scoped.js'
-import { JobTargetRemoteError } from '../launcher-placement.js'
 import {
   hasInFlightHrcRunSince as defaultHasInFlightHrcRunSince,
   hasRecentlyCompletedHrcRunSince as defaultHasRecentlyCompletedHrcRunSince,
@@ -658,22 +657,21 @@ export function createInputQueueDispatcher(deps: InputQueueDispatcherDeps): Inpu
       }
 
       const errorMessage = error instanceof Error ? error.message : String(error)
-      const errorCode = error instanceof JobTargetRemoteError ? error.code : 'launch_failed'
       deps.runStore.updateRun(item.runId, {
         status: 'failed',
-        errorCode,
+        errorCode: 'launch_failed',
         errorMessage,
       })
       deps.inputQueueStore.update(leased.queueItemId, {
         status: 'failed',
-        lastErrorCode: errorCode,
+        lastErrorCode: 'launch_failed',
         lastErrorMessage: errorMessage,
       })
       deps.inputAdmissionStore.update(item.inputAttemptId, {
         status: 'failed',
         currentState: {
           queueStatus: 'failed',
-          errorCode,
+          errorCode: 'launch_failed',
           seq: item.seq,
         },
       })

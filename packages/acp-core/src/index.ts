@@ -122,31 +122,6 @@ export {
   validatePromotionReadiness,
 } from './learning/index.js'
 
-export type {
-  AgentDispatchFlowStep,
-  AgentFlowStep,
-  BaseFlowStep,
-  BranchTaken,
-  ExecFlowStep,
-  ExecStepResult,
-  FlowNext,
-  Job,
-  JobFlow,
-  JobFlowStep,
-  JobRun,
-  JobRunStatus,
-  JobStepRun,
-  JobStepRunPhase,
-  JobStepRunStatus,
-  ProbeFlowStep,
-  ProbeOutcome,
-  ProbeStepResult,
-  PulpitMessageFlowStep,
-  StepExpectation,
-  StepOutputRef,
-  WrkqTaskFlowStep,
-} from './models/job.js'
-
 export { codeDefectFastlaneV1 } from './presets/code_defect_fastlane.v1.js'
 export { codeFeatureTddV1 } from './presets/code_feature_tdd.v1.js'
 export { getPreset, listPresets } from './presets/registry.js'
@@ -233,34 +208,13 @@ export type {
 export {
   adaptWrkqWebhookEvent,
   canonicalAcpEventId,
-  evaluateEventMatch,
-  isAgentOriginEvent,
-  parseAcpWebhookEvent,
-  isValidTimeZone,
-  parseDurationToMs,
   parseWrkqWebhookEvent,
-  resolveEventAction,
-  validateJobTrigger,
 } from './webhook/index.js'
 export type {
   AcpWebhookEvent,
   AcpWebhookOrigin,
   AcpWebhookSubject,
-  EventMatch,
-  EventOriginMatch,
-  EventSubjectMatch,
-  EventTrigger,
-  JsonScalar,
-  JobTrigger,
-  JobTriggerKind,
-  OriginPolicy,
-  ParseAcpWebhookEventResult,
   ParseWrkqWebhookEventResult,
-  PayloadPathPredicate,
-  ResolvedEventAction,
-  ResolveEventActionResult,
-  ScheduleTrigger,
-  ValidateJobTriggerResult,
   WrkqWebhookEvent,
   WrkqWebhookOrigin,
   WrkqWebhookTransition,

@@ -4,7 +4,7 @@ import { toApiInterfaceBinding } from './interface-shared.js'
 
 import type { RouteHandler } from '../routing/route-context.js'
 import type { AdminProjectDetailResponse } from './admin-detail-response-types.js'
-import { provenance, summarizeCompactJob } from './admin-detail-shared.js'
+import { provenance } from './admin-detail-shared.js'
 
 function requireProjectId(params: Record<string, string>): string {
   const projectId = params['projectId']
@@ -35,10 +35,6 @@ export const handleGetAdminProjectDetail: RouteHandler = async ({ params, deps }
       ...(agent !== undefined ? { agent } : {}),
     }
   })
-  const jobs = (deps.jobsStore?.listJobs({ projectId }).jobs ?? []).map((job) => ({
-    job,
-    summary: summarizeCompactJob(job),
-  }))
   const interfaceBindings = deps.interfaceStore.bindings
     .list({ projectId })
     .map(toApiInterfaceBinding)
@@ -50,14 +46,12 @@ export const handleGetAdminProjectDetail: RouteHandler = async ({ params, deps }
     project,
     ...(defaultAgent !== undefined ? { defaultAgent } : {}),
     memberships,
-    jobs,
     interfaceBindings,
     recentSystemEvents,
     provenance: [
       provenance('admin_store.projects', true),
       provenance('admin_store.memberships', true),
       provenance('admin_store.agents', true),
-      provenance('jobs_store.jobs', deps.jobsStore !== undefined),
       provenance('interface_store.interface_bindings', true),
       provenance('admin_store.system_events', true),
     ],

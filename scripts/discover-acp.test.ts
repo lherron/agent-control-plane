@@ -32,17 +32,16 @@ type AdoptionReport = {
   predicates: Record<string, Record<string, unknown>>
 }
 
-/** Runs `discover-acp.ts adoption --json` with the three store paths pointed by env. */
-function runAdoption(cwd: string, paths: { jobs: string; state: string; iface: string }) {
+/** Runs `discover-acp.ts adoption --json` with the two store paths pointed by env. */
+function runAdoption(cwd: string, paths: { state: string; iface: string }) {
   const env: Record<string, string | undefined> = { ...process.env }
   for (const key of Object.keys(env)) {
-    if (/^ACP_(JOBS|STATE|INTERFACE)_DB/.test(key)) delete env[key]
+    if (/^ACP_(STATE|INTERFACE)_DB/.test(key)) delete env[key]
   }
   const result = Bun.spawnSync([process.execPath, script, 'adoption', '--json'], {
     cwd,
     env: {
       ...env,
-      ACP_JOBS_DB_PATH: paths.jobs,
       ACP_STATE_DB_PATH: paths.state,
       ACP_INTERFACE_DB_PATH: paths.iface,
     },
@@ -62,18 +61,9 @@ afterEach(() => {
 describe('discover-acp adoption probe', () => {
   test('adoption --json reports store identity and per-table adoption predicates from env-selected stores', () => {
     const root = tmpRoot()
-    const jobsDbPath = join(root, 'acp-jobs.db')
     const stateDbPath = join(root, 'acp-state.db')
     const interfaceDbPath = join(root, 'acp-interface.db')
 
-    withDatabase(
-      jobsDbPath,
-      `
-        CREATE TABLE jobs (job_id TEXT PRIMARY KEY);
-        CREATE TABLE job_runs (job_run_id TEXT PRIMARY KEY);
-        INSERT INTO jobs (job_id) VALUES ('job_1');
-      `
-    )
     withDatabase(
       stateDbPath,
       `
@@ -100,28 +90,18 @@ describe('discover-acp adoption probe', () => {
     )
 
     const report = runAdoption(root, {
-      jobs: jobsDbPath,
       state: stateDbPath,
       iface: interfaceDbPath,
     })
 
     expect(report.readOnly).toBe(true)
     expect(Number.isNaN(Date.parse(report.generatedAt))).toBe(false)
-    expect(report.stores['jobs']).toMatchObject({
-      kind: 'jobs',
-      path: jobsDbPath,
-      pathSource: 'env:ACP_JOBS_DB_PATH',
-      exists: true,
-      error: null,
-    })
     expect(report.stores['state']?.tables).toEqual({
       input_attempts: true,
       runs: true,
       workflow_events: true,
     })
 
-    expect(report.predicates['jobs']).toMatchObject({ available: true, hasRows: true })
-    expect(report.predicates['jobRuns']).toMatchObject({ available: true, hasRows: false })
     expect(report.predicates['runs']).toMatchObject({ available: true, hasRows: true })
     expect(report.predicates['inputAttempts']).toMatchObject({ available: true, hasRows: false })
     expect(report.predicates['workflowEvents']).toMatchObject({ available: true, hasRows: true })
@@ -134,10 +114,10 @@ describe('discover-acp adoption probe', () => {
     const root = tmpRoot()
     const missingPath = join(root, 'missing.db')
 
-    const report = runAdoption(root, { jobs: missingPath, state: missingPath, iface: missingPath })
+    const report = runAdoption(root, { state: missingPath, iface: missingPath })
 
-    expect(report.stores['jobs']?.['exists']).toBe(false)
-    expect(report.predicates['jobs']).toMatchObject({
+    expect(report.stores['state']?.['exists']).toBe(false)
+    expect(report.predicates['runs']).toMatchObject({
       available: false,
       hasRows: false,
       error: 'database missing',

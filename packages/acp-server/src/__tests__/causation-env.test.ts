@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { createInMemoryAdminStore } from 'acp-admin-store'
 import type { HrcRuntimeIntent } from 'hrc-core'
 
+import { WRKQ_CAUSATION_REF_ENV, causationLaunchEnvFromRunMetadata } from '../causation-env.js'
 import type { LaunchRoleScopedRun, ResolvedAcpServerDeps, RuntimeResolver } from '../deps.js'
 import {
   InMemoryInputAdmissionStore,
@@ -12,9 +13,8 @@ import {
 } from '../domain/input-admission-stores.js'
 import { InMemoryInputAttemptStore } from '../domain/input-attempt-store.js'
 import { InMemoryRunStore } from '../domain/run-store.js'
-import { dispatchJobRunThroughInputs } from '../handlers/admin-jobs.js'
+import { InputAdmissionService } from '../input-admission/input-admission-service.js'
 import { createInputQueueDispatcher } from '../integration/input-queue-dispatcher.js'
-import { WRKQ_CAUSATION_REF_ENV, causationLaunchEnvFromRunMetadata } from '../jobs/causation-env.js'
 
 const SESSION_REF = {
   scopeRef: 'agent:clod:project:agent-spaces:task:T-05993',
@@ -28,15 +28,6 @@ const RUNTIME_RESOLVER: RuntimeResolver = async () => ({
   runMode: 'task',
   bundle: { kind: 'compose', compose: [] },
 })
-
-function inertInterfaceStore() {
-  return {
-    bindings: {
-      list: () => [],
-      getById: () => undefined,
-    },
-  }
-}
 
 function makeDeps(captured: HrcRuntimeIntent[] = []): ResolvedAcpServerDeps {
   const runStore = new InMemoryRunStore()
@@ -60,7 +51,6 @@ function makeDeps(captured: HrcRuntimeIntent[] = []): ResolvedAcpServerDeps {
 
   return {
     adminStore: createInMemoryAdminStore(),
-    interfaceStore: inertInterfaceStore(),
     inputAttemptStore: new InMemoryInputAttemptStore(),
     inputAdmissionStore: new InMemoryInputAdmissionStore(),
     inputApplicationStore: new InMemoryInputApplicationStore(),
@@ -76,25 +66,24 @@ function makeDeps(captured: HrcRuntimeIntent[] = []): ResolvedAcpServerDeps {
   } as unknown as ResolvedAcpServerDeps
 }
 
-describe('job causation launch env', () => {
-  test('job run with a causation ref launches HRC with WRKQ_CAUSATION_REF set', async () => {
+describe('input causation launch env', () => {
+  test('input with a causation ref launches HRC with WRKQ_CAUSATION_REF set', async () => {
     const captured: HrcRuntimeIntent[] = []
     const deps = makeDeps(captured)
 
-    await dispatchJobRunThroughInputs(deps, {
-      jobId: 'job_immediate',
-      jobRunId: 'jrun_immediate',
-      scopeRef: SESSION_REF.scopeRef,
-      laneRef: SESSION_REF.laneRef,
+    await new InputAdmissionService(deps).admit({
+      sessionRef: SESSION_REF,
+      actor: deps.defaultActor,
+      metadata: { source: { causationRef: 'jrun_parent' } },
+      dispatch: true,
       content: 'run immediate job',
-      causationRef: 'jrun_parent',
     })
 
     expect(captured).toHaveLength(1)
     expect(captured[0]?.launch?.env?.[WRKQ_CAUSATION_REF_ENV]).toBe('jrun_parent')
   })
 
-  test('job run queued behind a busy session still launches with WRKQ_CAUSATION_REF once dispatched', async () => {
+  test('input queued behind a busy session still launches with WRKQ_CAUSATION_REF once dispatched', async () => {
     const captured: HrcRuntimeIntent[] = []
     const deps = makeDeps(captured)
     const blockingRun = deps.runStore.createRun({
@@ -102,17 +91,16 @@ describe('job causation launch env', () => {
       status: 'running',
     })
 
-    const dispatch = await dispatchJobRunThroughInputs(deps, {
-      jobId: 'job_queued',
-      jobRunId: 'jrun_queued',
-      scopeRef: SESSION_REF.scopeRef,
-      laneRef: SESSION_REF.laneRef,
+    const dispatch = await new InputAdmissionService(deps).admit({
+      sessionRef: SESSION_REF,
+      actor: deps.defaultActor,
+      metadata: { source: { causationRef: 'jrun_parent' } },
+      dispatch: true,
       content: 'run queued job',
-      causationRef: 'jrun_parent',
     })
 
     expect(captured).toHaveLength(0)
-    const queuedRun = deps.runStore.getRun(dispatch.runId)
+    const queuedRun = dispatch.run
     expect(causationLaunchEnvFromRunMetadata(queuedRun?.metadata)).toEqual({
       [WRKQ_CAUSATION_REF_ENV]: 'jrun_parent',
     })

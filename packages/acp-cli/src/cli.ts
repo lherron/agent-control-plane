@@ -10,17 +10,10 @@ import { runAdminInterfaceBindingDisableCommand } from './commands/admin-interfa
 import { runAdminInterfaceBindingLintCommand } from './commands/admin-interface-binding-lint.js'
 import { runAdminInterfaceBindingListCommand } from './commands/admin-interface-binding-list.js'
 import { runAdminInterfaceBindingSetCommand } from './commands/admin-interface-binding-set.js'
-import {
-  runAdminManagedResourceApplyCommand,
-  runAdminManagedResourceReconcileCommand,
-  runAdminManagedResourceStatusCommand,
-} from './commands/admin-managed-resource.js'
 import { runAgentPulpitCommand } from './commands/agent-pulpit.js'
 import { runAgentCommand } from './commands/agent.js'
 import { runC2Command } from './commands/c2.js'
 import { runDeliveryCommand } from './commands/delivery.js'
-import { runJobRunCommand } from './commands/job-run.js'
-import { runJobCommand } from './commands/job.js'
 import { runMembershipCommand } from './commands/membership.js'
 import { runMessageCommand } from './commands/message.js'
 import { runMobileCommand } from './commands/mobile.js'
@@ -271,32 +264,6 @@ function addAdminCommands(program: Command, deps: CommandDependencies): void {
     .option('--input-application-id <id>')
     .option('--all-pending')
     .action(runLeaf(deps, [], runAdminContributionsReconcileCommand))
-
-  const managedResource = admin
-    .command('managed-resource')
-    .description('apply or inspect managed runtime resources')
-  common(managedResource.command('apply').description('apply a managed resource plan'))
-    .requiredOption('--in <file>', 'managed resource plan JSON')
-    .action(runLeaf(deps, [], runAdminManagedResourceApplyCommand))
-  common(managedResource.command('status').description('inspect managed resource status'))
-    .requiredOption('--in <file>', 'managed resource plan JSON')
-    .action(runLeaf(deps, [], runAdminManagedResourceStatusCommand))
-  common(
-    managedResource
-      .command('reconcile')
-      .description(
-        'apply a managed resource plan then disable stale (missing-source) resources. ' +
-          'Default source-deletion policy is disable (disable-only); ' +
-          'archive/purge must be selected explicitly and are unsupported/non-mutating in v1 ' +
-          'unless separately implemented. No delete/purge happens by omission.'
-      )
-  )
-    .requiredOption('--in <file>', 'managed resource plan JSON')
-    .option(
-      '--source-deletion <policy>',
-      'source-deletion policy: disable (default) | archive | purge (archive/purge unsupported in v1)'
-    )
-    .action(runLeaf(deps, [], runAdminManagedResourceReconcileCommand))
 }
 
 function addGovernanceCommands(program: Command, deps: CommandDependencies): void {
@@ -532,60 +499,6 @@ function addCoordinationCommands(program: Command, deps: CommandDependencies): v
       .option('--coordination-only')
       .action(runLeaf(deps, [name], runMessageCommand))
   }
-
-  const job = program.command('job').description('manage event-triggered jobs')
-  tabular(job.command('validate').description('validate a job file'))
-    .requiredOption('--in <file>', 'JSON job file to validate')
-    .action(runLeaf(deps, ['validate'], runJobCommand))
-  // No --job: the server mints job ids (T-11922).
-  tabular(job.command('create').description('create one job'))
-    .option('--in <file>', 'JSON job file to import')
-    .option('--project <projectId>')
-    .option('--agent <agentId>')
-    .option('--scope-ref <scopeRef>')
-    .option('--lane-ref <laneRef>')
-    .option('--trigger <json>', 'event trigger JSON')
-    .option('--input <json>')
-    .option('--disabled')
-    .action(runLeaf(deps, ['create'], runJobCommand))
-  tabular(job.command('list').description('list jobs'))
-    .option('--project <projectId>')
-    .action(runLeaf(deps, ['list'], runJobCommand))
-  tabular(job.command('show').description('show one job'))
-    .requiredOption('--job <jobId>')
-    .action(runLeaf(deps, ['show'], runJobCommand))
-  tabular(job.command('patch').description('patch one job'))
-    .requiredOption('--job <jobId>')
-    .option('--in <file>', 'JSON job file to import')
-    .option('--trigger <json>', 'event trigger JSON')
-    .option('--input <json>')
-    .option('--enabled')
-    .option('--disabled')
-    .action(runLeaf(deps, ['patch'], runJobCommand))
-  tabular(job.command('run').description('trigger one job'))
-    .requiredOption('--job <jobId>')
-    .option('--wait', 'poll until job run reaches terminal status')
-    .option('--poll-interval <ms>', 'poll interval in ms (default: 1000)')
-    .option('--timeout <ms>', 'timeout in ms (default: 600000)')
-    .action(runLeaf(deps, ['run'], runJobCommand))
-
-  const jobRun = program.command('job-run').description('inspect job runs')
-  tabular(jobRun.command('list').description('list job runs'))
-    .requiredOption('--job <jobId>')
-    .option('--project <projectId>')
-    .action(runLeaf(deps, ['list'], runJobRunCommand))
-  tabular(jobRun.command('show').description('show one job run'))
-    .requiredOption('--job-run <jobRunId>')
-    .option('--project <projectId>')
-    .option('--steps', 'render steps table')
-    .option('--results', 'render step results table')
-    .action(runLeaf(deps, ['show'], runJobRunCommand))
-  tabular(jobRun.command('wait').description('poll a job run until terminal'))
-    .requiredOption('--job-run <jobRunId>')
-    .option('--project <projectId>')
-    .option('--poll-interval <ms>', 'poll interval in ms (default: 1000)')
-    .option('--timeout <ms>', 'timeout in ms (default: 600000)')
-    .action(runLeaf(deps, ['wait'], runJobRunCommand))
 
   const delivery = program.command('delivery').description('retry or list failed deliveries')
   tabular(delivery.command('retry').description('retry one failed delivery'))

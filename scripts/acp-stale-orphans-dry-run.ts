@@ -13,7 +13,6 @@ import {
 const { values } = parseArgs({
   options: {
     'state-db': { type: 'string', default: '/Users/lherron/praesidium/var/db/acp-state.db' },
-    'jobs-db': { type: 'string', default: '/Users/lherron/praesidium/var/db/acp-jobs.db' },
     'hrc-socket': { type: 'string', default: resolveControlSocketPath() },
   },
 })
@@ -43,7 +42,6 @@ function openReadOnly(path: string) {
   return { db, sqlite }
 }
 const { db, sqlite } = openReadOnly(values['state-db'])
-const jobs = openReadOnly(values['jobs-db'])
 const client = new AcpHrcSdkClient({ socketPath: values['hrc-socket'], caller: 'acp-server' })
 try {
   const context = { sqlite }
@@ -55,13 +53,6 @@ try {
     inputApplicationStore: new InputApplicationRepo(context),
     hrc: client,
     hrcClient: client,
-    jobsStore: {
-      sqlite: jobs.sqlite,
-      updateJobRun: () => {
-        throw new Error('dry-run database is read-only')
-      },
-    },
-    verifyJobNode: async () => (await client.getStatus({ includeSessions: false })).node.nodeId,
   }).dryRun()
   const counts: Record<string, number> = {}
   for (const a of report.actions) {
@@ -83,5 +74,4 @@ try {
   )
 } finally {
   db.close()
-  jobs.db.close()
 }

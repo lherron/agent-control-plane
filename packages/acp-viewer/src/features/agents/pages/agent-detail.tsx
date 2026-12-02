@@ -5,24 +5,23 @@ import type { CSSProperties } from 'react'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { AgentAvatar } from '../components/agent-avatar'
-import { AgentJobsTab } from '../components/agent-jobs-tab'
 import { AgentOverviewTab } from '../components/agent-overview-tab'
 import { AgentProjectsTab } from '../components/agent-projects-tab'
 import { AgentPromptTemplateTab } from '../components/agent-prompt-template-tab'
 import { AgentRawTab } from '../components/agent-raw-tab'
 import { AgentScopeTargetsTab } from '../components/agent-scope-targets-tab'
 import { AgentSystemPromptTab } from '../components/agent-system-prompt-tab'
-import { fetchAgentDetail } from '../data'
+import { fetchAgent, useAgentMemberships } from '../data'
 import { agentPersonality, hasPersonality } from '../personality'
+import type { AgentDetailState } from '../types'
 
-type AgentTab = 'overview' | 'projects' | 'jobs' | 'scope' | 'template' | 'prompt' | 'raw'
+type AgentTab = 'overview' | 'projects' | 'scope' | 'template' | 'prompt' | 'raw'
 
 const TABS: ReadonlyArray<{ id: AgentTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'prompt', label: 'Prompt' },
   { id: 'template', label: 'Template' },
   { id: 'projects', label: 'Projects' },
-  { id: 'jobs', label: 'Jobs' },
   { id: 'scope', label: 'Targets' },
   { id: 'raw', label: 'Raw' },
 ]
@@ -32,16 +31,34 @@ export function AgentDetailPage() {
   const [activeTab, setActiveTab] = useState<AgentTab>('overview')
 
   const detailQuery = useQuery({
-    queryKey: ['agents', agentId, 'detail'],
-    queryFn: () => fetchAgentDetail(agentId ?? ''),
+    queryKey: ['agents', 'record', agentId],
+    queryFn: () => fetchAgent(agentId ?? ''),
     enabled: agentId !== undefined && agentId.length > 0,
   })
+  const membershipQuery = useAgentMemberships()
   if (agentId === undefined) return <ErrorBanner message="Missing agent id." />
-  if (detailQuery.isLoading) return <PageLoading label="Loading" />
+  if (detailQuery.isLoading || membershipQuery.isLoading) return <PageLoading label="Loading" />
   if (detailQuery.error instanceof Error) return <ErrorBanner message={detailQuery.error.message} />
   if (detailQuery.data === undefined) return <ErrorBanner message={`Agent ${agentId} not found.`} />
 
-  const detail = detailQuery.data
+  if (membershipQuery.error instanceof Error) {
+    return <ErrorBanner message={membershipQuery.error.message} />
+  }
+  const memberships = membershipQuery.data?.get(agentId) ?? []
+  const detail: AgentDetailState = {
+    agent: detailQuery.data,
+    memberships,
+    scopeTargets: memberships.map(({ projectId }) => ({
+      scopeRef: `agent:${agentId}:project:${projectId}`,
+      laneRef: 'main',
+      source: 'membership',
+    })),
+    provenance: [
+      { source: 'admin_store.agents', available: true },
+      { source: 'admin_store.projects', available: true },
+      { source: 'admin_store.memberships', available: true },
+    ],
+  }
   const personality = agentPersonality(
     detail.agent.agentId,
     detail.agent.profile,
@@ -56,7 +73,6 @@ export function AgentDetailPage() {
         agentId={detail.agent.agentId}
         displayName={displayName}
         status={detail.agent.status}
-        jobsCount={detail.jobs.length}
         membershipsCount={detail.memberships.length}
         scopeTargetsCount={detail.scopeTargets.length}
         profile={detail.agent.profile}
@@ -74,7 +90,6 @@ export function AgentDetailPage() {
         <div className="mx-auto w-full max-w-[1120px] px-5 sm:px-8 md:px-10 py-10 md:py-12 rise rise-2">
           {activeTab === 'overview' && <AgentOverviewTab detail={detail} />}
           {activeTab === 'projects' && <AgentProjectsTab detail={detail} />}
-          {activeTab === 'jobs' && <AgentJobsTab detail={detail} />}
           {activeTab === 'scope' && <AgentScopeTargetsTab detail={detail} />}
           {activeTab === 'template' && <AgentPromptTemplateTab detail={detail} />}
           {activeTab === 'prompt' && <AgentSystemPromptTab detail={detail} />}
@@ -89,7 +104,6 @@ interface AgentDossierHeaderProps {
   agentId: string
   displayName: string
   status: string
-  jobsCount: number
   membershipsCount: number
   scopeTargetsCount: number
   profile: Parameters<typeof agentPersonality>[1]
@@ -100,7 +114,6 @@ function AgentDossierHeader({
   agentId,
   displayName,
   status,
-  jobsCount,
   membershipsCount,
   scopeTargetsCount,
   profile,
@@ -216,7 +229,6 @@ function AgentDossierHeader({
 
               <dl className="grid grid-cols-3 gap-x-8 gap-y-4 sm:flex sm:justify-start xl:justify-end xl:gap-x-10">
                 <DossierStat label="Projects" value={membershipsCount} />
-                <DossierStat label="Jobs" value={jobsCount} />
                 <DossierStat label="Targets" value={scopeTargetsCount} />
               </dl>
             </div>

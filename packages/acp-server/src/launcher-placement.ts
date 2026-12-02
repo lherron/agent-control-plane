@@ -2,8 +2,6 @@ import type { SessionRef } from 'agent-scope'
 import type { HrcHarnessIntent, HrcRuntimeIntent, ScopeLocation } from 'hrc-core'
 import type { HrcClient } from 'hrc-sdk'
 import type { HrcRouteReader } from './hrc-route-reader.js'
-import { AcpHttpError } from './http.js'
-import type { JobFirstBirthAuthority } from './jobs/first-birth-authority.js'
 import {
   type FetchPlacementResolution,
   daemonHarnessToHrcHarness,
@@ -16,50 +14,24 @@ type LiveTmuxRuntime = {
   runtimeId: string
 }
 
-export class JobTargetRemoteError extends AcpHttpError {
-  static readonly code = 'job_target_remote'
-
-  constructor(sessionRef: string, homeNodeId: string) {
-    super(
-      409,
-      JobTargetRemoteError.code,
-      `input-only job target ${sessionRef} is bound to ${homeNodeId}; use an agent-dispatch step for cross-node prompt delivery`,
-      { sessionRef, homeNodeId }
-    )
-  }
-}
-
 export async function assertPromptLaunchOwnedLocally(input: {
   client: Partial<Pick<HrcClient, 'locateScope'>>
   sessionRef: SessionRef
   prompt: string | undefined
-  /** Set only when the jobs store vouches for this launch's job run. */
-  jobKind: ReturnType<JobFirstBirthAuthority>
-}): Promise<'local' | 'job-first-birth'> {
+}): Promise<void> {
   if (!input.prompt) {
-    return 'local'
+    return
   }
   // Embedders may inject a partial legacy client. The installed HrcClient has
   // locateScope; preserve the legacy local path only for those partial doubles.
   if (typeof input.client.locateScope !== 'function') {
-    return 'local'
+    return
   }
 
   const location = await input.client.locateScope(input.sessionRef.scopeRef)
   if (!requiresCollaborationLedgerDelivery(location)) {
-    return 'local'
+    return
   }
-  if (location.authority.state === 'unbound' && input.jobKind !== undefined) {
-    return 'job-first-birth'
-  }
-
-  if (location.authority.state === 'bound' && input.jobKind === 'input-only') {
-    throw new JobTargetRemoteError(
-      toHrcSessionRef(input.sessionRef),
-      location.authority.record.homeNodeId
-    )
-  }
-
   throw new Error(
     `prompt delivery for ${toHrcSessionRef(input.sessionRef)} is owned by the collaboration ledger; ACP local launch refused`
   )

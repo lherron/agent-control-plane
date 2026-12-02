@@ -45,8 +45,6 @@ RUN_ID=""
 ATTACHMENT_RUN_ID=""
 OUTBOUND_RUN_ID=""
 CANCEL_RUN_ID=""
-JOB_ID=""
-JOB_RUN_ID=""
 DELIVERY_ACK_ID=""
 DELIVERY_FAIL_ID=""
 DELIVERY_RETRY_ID=""
@@ -194,8 +192,6 @@ write_input() {
   ATTACHMENT_RUN_ID="$ATTACHMENT_RUN_ID" \
   OUTBOUND_RUN_ID="$OUTBOUND_RUN_ID" \
   CANCEL_RUN_ID="$CANCEL_RUN_ID" \
-  JOB_ID="$JOB_ID" \
-  JOB_RUN_ID="$JOB_RUN_ID" \
   DELIVERY_ACK_ID="$DELIVERY_ACK_ID" \
   DELIVERY_FAIL_ID="$DELIVERY_FAIL_ID" \
   DELIVERY_RETRY_ID="$DELIVERY_RETRY_ID" \
@@ -218,8 +214,6 @@ run_id = os.environ.get('RUN_ID') or f'{smoke}-missing-run'
 attachment_run_id = os.environ.get('ATTACHMENT_RUN_ID') or run_id
 outbound_run_id = os.environ.get('OUTBOUND_RUN_ID') or run_id
 cancel_run_id = os.environ.get('CANCEL_RUN_ID') or run_id
-job_id = os.environ.get('JOB_ID') or f'{smoke}-missing-job'
-job_run_id = os.environ.get('JOB_RUN_ID') or f'{smoke}-missing-job-run'
 delivery_ack = os.environ.get('DELIVERY_ACK_ID') or f'{smoke}-missing-delivery-ack'
 delivery_fail = os.environ.get('DELIVERY_FAIL_ID') or f'{smoke}-missing-delivery-fail'
 delivery_retry = os.environ.get('DELIVERY_RETRY_ID') or f'{smoke}-missing-delivery-retry'
@@ -292,24 +286,6 @@ payloads = {
     'acp.effect.ack.gateway_delivery': {'deliveryRequestId': delivery_ack},
     'acp.effect.fail.gateway_delivery': {'deliveryRequestId': delivery_fail, 'code': 'cap_acp_smoke', 'message': smoke},
     'acp.effect.retry.gateway_delivery': {'deliveryRequestId': delivery_retry, 'requeuedBy': 'smokey'},
-    'acp.workflow_definition.validate.automation_job': {'schedule': {'cron': '0 9 * * *'}, 'flow': {'version': 1, 'steps': []}},
-    'acp.workflow_definition.create.automation_job': {
-        'agentId': agent, 'projectId': project, 'scopeRef': scope, 'laneRef': lane,
-        'schedule': {'cron': '0 9 * * *'}, 'input': {'content': f'cap-acp automation {smoke}'},
-        'slug': f'{smoke}-daily',
-    },
-    'acp.workflow_definition.patch.automation_job': {'jobId': job_id, 'disabled': True, 'description': f'patched by {smoke}'},
-    'acp.execution.start.automation_job': {'jobId': job_id},
-    'acp.execution.get.automation_job_run': {'jobRunId': job_run_id},
-    'acp.event.ingest.normalized': {
-        'schema_version': 1, 'source': 'cap-acp-smoke',
-        'event_id': f'{smoke}-event', 'event_seq': 1,
-        'event': 'cap-acp.smoke.completed',
-        'occurred_at': '2026-06-28T04:00:00.000Z',
-        'origin': {'kind': 'system', 'actor': 'system:cap-acp-smoke'},
-        'subject': {'type': 'capability-smoke', 'id': smoke},
-        'payload': {'smokeId': smoke},
-    },
 }
 
 if a not in payloads:
@@ -859,32 +835,6 @@ else
     record_block "acp.effect.retry.gateway_delivery" "PRECONDITION-BLOCKED" "could not mark seeded delivery failed before retry ($(json_get "$RETRY_FAIL_OUT" error.message))"
   fi
 fi
-
-run_cap "acp.workflow_definition.validate.automation_job" "none"
-if run_cap "acp.workflow_definition.create.automation_job" "operation_and_execution" "${SMOKE_ID}:job-create"; then
-  JOB_ID="$(json_find_key "$WORKDIR/acp_workflow_definition_create_automation_job.json" jobId)"
-  [ -n "$JOB_ID" ] || JOB_ID="$(json_find_key "$WORKDIR/acp_workflow_definition_create_automation_job.json" id)"
-fi
-if [ -z "$JOB_ID" ]; then
-  record_block "acp.workflow_definition.patch.automation_job" "PRECONDITION-BLOCKED" "no jobId was produced by acp.workflow_definition.create.automation_job"
-  record_block "acp.execution.start.automation_job" "PRECONDITION-BLOCKED" "no jobId was produced by acp.workflow_definition.create.automation_job"
-else
-  run_cap "acp.workflow_definition.patch.automation_job" "operation_and_execution" "${SMOKE_ID}:job-patch"
-  if real_agent_e2e_enabled; then
-    if run_cap "acp.execution.start.automation_job" "operation_and_execution" "${SMOKE_ID}:job-run"; then
-      JOB_RUN_ID="$(json_find_key "$WORKDIR/acp_execution_start_automation_job.json" jobRunId)"
-      [ -n "$JOB_RUN_ID" ] || JOB_RUN_ID="$(json_find_key "$WORKDIR/acp_execution_start_automation_job.json" id)"
-    fi
-  else
-    record_skip "acp.execution.start.automation_job" "real HRC agent dispatch disabled; set CAP_ACP_E2E_REAL_AGENT=1"
-  fi
-fi
-if [ -z "$JOB_RUN_ID" ]; then
-  record_skip "acp.execution.get.automation_job_run" "automation job start skipped"
-else
-  run_cap "acp.execution.get.automation_job_run" "none"
-fi
-run_cap "acp.event.ingest.normalized" "operation_and_execution" "${SMOKE_ID}:event-ingest"
 
 echo "== negative error-class mapping =="
 NEG_IN="$WORKDIR/negative-agent-profile.json"

@@ -281,8 +281,6 @@ export async function createTimelineStack(): Promise<TimelineStack> {
           join(acpDir, 'state.db'),
           '--admin-db-path',
           join(acpDir, 'admin.db'),
-          '--jobs-db-path',
-          join(acpDir, 'jobs.db'),
           '--conversation-db-path',
           join(acpDir, 'conversation.db'),
           '--host',

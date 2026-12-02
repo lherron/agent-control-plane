@@ -1,8 +1,6 @@
 import type { Actor } from 'acp-core'
-import type { SessionRef } from 'agent-scope'
 import type { HrcDispatchOrigin, HrcRuntimeIntent } from 'hrc-core'
 import type { InputAttemptStore, RunStore } from './deps.js'
-import type { JobFirstBirthAuthority } from './jobs/first-birth-authority.js'
 import { readRecord, readOptionalString as readString } from './wrkf/value.js'
 
 export function resolveHrcDispatchOrigin(input: {
@@ -28,42 +26,6 @@ export function resolveHrcDispatchOrigin(input: {
 
   const runMetadata = readRecord(run.metadata) ?? {}
   return hrcDispatchOriginFromActor(run.actor, readRecord(runMetadata['meta']) ?? {})
-}
-
-/**
- * The kind of job behind this launch, only when the jobs store confirms it is
- * live and targets this session. Caller meta alone never qualifies: /v1/inputs
- * passes meta through, so a claimed `source.kind: 'job'` is just a claim.
- */
-export function readVerifiedJobLaunchKind(input: {
-  inputAttemptStore: InputAttemptStore | undefined
-  inputAttemptId: string | undefined
-  acpRunId: string | undefined
-  runStore: RunStore | undefined
-  sessionRef: SessionRef
-  authority: JobFirstBirthAuthority | undefined
-}): ReturnType<JobFirstBirthAuthority> {
-  if (input.authority === undefined) {
-    return undefined
-  }
-  const attempt =
-    input.inputAttemptStore !== undefined && input.inputAttemptId !== undefined
-      ? input.inputAttemptStore.getById(input.inputAttemptId)?.inputAttempt
-      : undefined
-  const run =
-    input.runStore !== undefined && input.acpRunId !== undefined
-      ? input.runStore.getRun(input.acpRunId)
-      : undefined
-  const meta =
-    attempt !== undefined
-      ? (readRecord(attempt.metadata) ?? {})
-      : (readRecord(readRecord(run?.metadata)?.['meta']) ?? {})
-  const source = readRecord(meta['source']) ?? {}
-  const jobRunId = source['kind'] === 'job' ? readString(source, 'jobRunId') : undefined
-  if (jobRunId === undefined) {
-    return undefined
-  }
-  return input.authority({ jobRunId, sessionRef: input.sessionRef })
 }
 
 function hrcDispatchOriginFromActor(

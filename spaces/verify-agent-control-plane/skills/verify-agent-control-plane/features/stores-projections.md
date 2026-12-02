@@ -9,7 +9,6 @@ Source anchors (repo-relative): packages/acp-state-store/src; packages/acp-ops-p
 - Surface: `cli:acp render [--actor --json --lane-ref --project --scope-ref --server --session --source --table]`
 - Surface: `cli:acp tail [--actor --from-seq --json --lane-ref --project --scope-ref --server --session --table]`
 - Surface: `package:acp-admin-store`
-- Surface: `package:acp-jobs-store`
 - Surface: `package:acp-ops-projection`
 - Surface: `package:acp-ops-reducer`
 - Surface: `package:acp-state-store`
@@ -20,7 +19,7 @@ Source anchors (repo-relative): packages/acp-state-store/src; packages/acp-ops-p
 
 ## How to get to it
 
-Use `bun scripts/discover-acp.ts packages --json`; source discovery does not open live stores. For adoption, always set ACP_JOBS_DB_PATH, ACP_STATE_DB_PATH and ACP_INTERFACE_DB_PATH to owned scratch paths.
+Use `bun scripts/discover-acp.ts packages --json`; source discovery does not open live stores. For adoption, always set ACP_STATE_DB_PATH and ACP_INTERFACE_DB_PATH to owned scratch paths.
 
 ## Driving it
 

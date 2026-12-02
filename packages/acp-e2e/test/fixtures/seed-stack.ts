@@ -33,7 +33,6 @@ type CliAdapter = {
 type SeedStackOptions = {
   launchRoleScopedRun?: AcpServerDeps['launchRoleScopedRun'] | undefined
   runtimeResolver?: AcpServerDeps['runtimeResolver'] | undefined
-  jobsStore?: AcpServerDeps['jobsStore'] | undefined
   inputAttemptStore?: AcpServerDeps['inputAttemptStore'] | undefined
   runStore?: AcpServerDeps['runStore'] | undefined
   hrcClient?: AcpServerDeps['hrcClient'] | undefined
@@ -176,7 +175,6 @@ export function createSeedStack(options: SeedStackOptions = {}): SeedStack {
       ? { launchRoleScopedRun: options.launchRoleScopedRun }
       : {}),
     runtimeResolver: options.runtimeResolver ?? defaultRuntimeResolver(),
-    ...(options.jobsStore !== undefined ? { jobsStore: options.jobsStore } : {}),
     ...(options.inputAttemptStore !== undefined
       ? { inputAttemptStore: options.inputAttemptStore }
       : {}),

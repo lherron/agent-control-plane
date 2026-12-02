@@ -375,59 +375,6 @@ test('normal dispatcher runs cleanup before considering queued dispatch', async 
   expect(f.state.runs.getRun(run.runId)?.status).toBe('cancelled')
 })
 
-test('jobs with deleted definitions reconcile terminal runs; abandoned claims expire; foreign runs stay fenced', async () => {
-  const { createInMemoryJobsStore } = await import('acp-jobs-store')
-  const jobs = createInMemoryJobsStore()
-  cleanup.push(() => jobs.close())
-  const f = fixture()
-  const { run } = f.seed('completed')
-  for (const [id, status, runId, node] of [
-    ['orphan-completed', 'dispatched', run.runId, 'max3'],
-    ['old-claim', 'claimed', undefined, 'max3'],
-    ['foreign', 'dispatched', run.runId, 'svc'],
-    ['null-node', 'dispatched', run.runId, undefined],
-    ['fresh-lease', 'claimed', undefined, 'max3'],
-  ] as const) {
-    jobs.appendJobRun({
-      jobRunId: id,
-      jobId: 'deleted-definition',
-      status,
-      runId,
-      executionNodeId: node,
-      triggeredAt: old,
-      triggeredBy: 'manual',
-      actorStamp: 'system:test',
-      ...(id === 'fresh-lease' ? { leaseExpiresAt: '2027-01-01T00:00:00Z' } : {}),
-    })
-  }
-  jobs.sqlite.prepare('UPDATE job_runs SET updated_at = ?, created_at = ?').run(old, old)
-  const reaper = createStaleOrphanReaper({
-    sqlite: f.state.sqlite,
-    runStore: f.state.runs,
-    inputQueueStore: f.state.inputQueue,
-    inputAdmissionStore: f.state.inputAdmissions,
-    hrc: createHrcRouteFake('/nonexistent'),
-    jobsStore: jobs,
-    verifyJobNode: async () => 'max3',
-    now: () => now,
-  })
-  const report = await reaper.dryRun()
-  expect(
-    report.actions
-      .filter((a) => a.table === 'job_runs')
-      .map((a) => a.id)
-      .sort()
-  ).toEqual(['old-claim', 'orphan-completed'])
-  expect(jobs.getJobRun('orphan-completed').jobRun.status).toBe('dispatched')
-  await reaper.runOnce()
-  expect(jobs.getJobRun('orphan-completed').jobRun.status).toBe('succeeded')
-  expect(jobs.getJobRun('old-claim').jobRun).toMatchObject({
-    status: 'failed',
-    errorCode: 'stale_never_dispatched',
-  })
-  expect(jobs.getJobRun('foreign').jobRun.status).toBe('dispatched')
-})
-
 for (const live of [false, true]) {
   test(`sameSessionHasActiveRun blocks own live execution but ignores reaped stale_unroutable (${live})`, async () => {
     const { createInputQueueDispatcher } = await import(

@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test'
 import { openSqliteAdminStore } from 'acp-admin-store'
 import { openInterfaceStore } from 'acp-interface-store'
-import { openSqliteJobsStore } from 'acp-jobs-store'
 import { openAcpStateStore } from 'acp-state-store'
 import { openCoordinationStore } from 'coordination-substrate'
 
@@ -13,7 +12,6 @@ test('every daemon-owned store instruments prepared writes and outer commit by d
   const stores = [
     openSqliteAdminStore({ dbPath: ':memory:', onCommit }),
     openInterfaceStore({ dbPath: ':memory:', onCommit }),
-    openSqliteJobsStore({ dbPath: ':memory:', onCommit }),
     openAcpStateStore({ dbPath: ':memory:', onCommit }),
     openCoordinationStore(':memory:', onCommit),
   ]

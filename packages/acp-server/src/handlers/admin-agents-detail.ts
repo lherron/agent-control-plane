@@ -3,7 +3,7 @@ import { withProfileAvatars } from './agent-inspection.js'
 
 import type { RouteHandler } from '../routing/route-context.js'
 import type { AdminAgentDetailResponse } from './admin-detail-response-types.js'
-import { provenance, summarizeCompactJob } from './admin-detail-shared.js'
+import { provenance } from './admin-detail-shared.js'
 
 function requireAgentId(params: Record<string, string>): string {
   const agentId = params['agentId']
@@ -15,9 +15,9 @@ function requireAgentId(params: Record<string, string>): string {
 }
 
 function addScopeTarget(
-  targets: Array<{ scopeRef: string; laneRef: string; source: 'membership' | 'job' }>,
+  targets: Array<{ scopeRef: string; laneRef: string; source: 'membership' }>,
   seen: Set<string>,
-  target: { scopeRef: string; laneRef: string; source: 'membership' | 'job' }
+  target: { scopeRef: string; laneRef: string; source: 'membership' }
 ): void {
   const key = `${target.scopeRef}\u0000${target.laneRef}\u0000${target.source}`
   if (seen.has(key)) {
@@ -45,17 +45,7 @@ export const handleGetAdminAgentDetail: RouteHandler = async ({ params, deps }) 
         isDefaultAgent: project.defaultAgentId === agentId,
       }))
   )
-  const jobs = (deps.jobsStore?.listJobs().jobs ?? [])
-    .filter((job) => job.agentId === agentId)
-    .map((job) => ({
-      job,
-      summary: {
-        ...summarizeCompactJob(job),
-        projectId: job.projectId,
-      },
-    }))
-  const scopeTargets: Array<{ scopeRef: string; laneRef: string; source: 'membership' | 'job' }> =
-    []
+  const scopeTargets: Array<{ scopeRef: string; laneRef: string; source: 'membership' }> = []
   const seenScopeTargets = new Set<string>()
 
   for (const membership of memberships) {
@@ -66,24 +56,15 @@ export const handleGetAdminAgentDetail: RouteHandler = async ({ params, deps }) 
     })
   }
 
-  for (const { job } of jobs) {
-    addScopeTarget(scopeTargets, seenScopeTargets, {
-      scopeRef: job.scopeRef,
-      laneRef: job.laneRef,
-      source: 'job',
-    })
-  }
-
   const body: AdminAgentDetailResponse = {
     agent: (await withProfileAvatars(deps, [agent]))[0] ?? { ...agent, profile: undefined },
     memberships,
-    jobs,
+    jobs: [],
     scopeTargets,
     provenance: [
       provenance('admin_store.agents', true),
       provenance('admin_store.projects', true),
       provenance('admin_store.memberships', true),
-      provenance('jobs_store.jobs', deps.jobsStore !== undefined),
     ],
   }
 

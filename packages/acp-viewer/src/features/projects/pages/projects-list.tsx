@@ -1,5 +1,5 @@
 import { PageHeader } from '@/components/page-header'
-import { EmptyState, ErrorBanner, PageLoading, Pill } from '@/components/primitives'
+import { EmptyState, ErrorBanner, PageLoading } from '@/components/primitives'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, Boxes } from 'lucide-react'
 import { useMemo } from 'react'
@@ -13,7 +13,6 @@ interface ProjectRow {
   defaultAgentId: string | undefined
   rootDir: string | undefined
   updatedAt: string
-  jobCount: number | undefined
   agentCount: number | undefined
 }
 
@@ -28,12 +27,11 @@ async function fetchProjectsWithRollups(): Promise<ProjectRow[]> {
     defaultAgentId: project.defaultAgentId,
     rootDir: project.rootDir,
     updatedAt: project.updatedAt,
-    jobCount: details[i]?.jobs.length,
     agentCount: details[i]?.memberships.length,
   }))
 }
 
-const GRID = '14px minmax(220px,1.4fr) minmax(180px,1fr) minmax(220px,1.4fr) 60px 60px minmax(140px,0.9fr) 14px'
+const GRID = '14px minmax(220px,1.4fr) minmax(180px,1fr) minmax(220px,1.4fr) 60px minmax(140px,0.9fr) 14px'
 
 export function ProjectsListPage() {
   const query = useQuery({ queryKey: ['projects', 'with-rollups'], queryFn: fetchProjectsWithRollups })
@@ -59,7 +57,7 @@ export function ProjectsListPage() {
               style={{ gridTemplateColumns: GRID }}
               className="grid items-center gap-x-6 pb-2 border-b border-border/60"
             >
-              {[null, 'Project', 'ID', 'Root', 'Agents', 'Jobs', 'Updated', null].map((label, i) => (
+              {[null, 'Project', 'ID', 'Root', 'Agents', 'Updated', null].map((label, i) => (
                 <span key={label ?? `_${i}`} className="kicker text-muted truncate">
                   {label ?? ''}
                 </span>
@@ -84,19 +82,6 @@ export function ProjectsListPage() {
                     </span>
                     <span className="mono text-[12px] tabular text-ink">
                       {row.agentCount ?? '…'}
-                    </span>
-                    <span className="mono text-[12px] tabular text-ink">
-                      {row.jobCount !== undefined ? (
-                        row.jobCount > 0 ? (
-                          <Pill tone="accent" mono>
-                            {row.jobCount}
-                          </Pill>
-                        ) : (
-                          <span className="text-quiet">0</span>
-                        )
-                      ) : (
-                        '…'
-                      )}
                     </span>
                     <span className="mono text-[11px] tabular text-muted">
                       {formatDateTime(row.updatedAt)}

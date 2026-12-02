@@ -30,8 +30,6 @@ families include:
 - `acp run attachment add|list|clear`
 - `acp send`, `acp tail`, `acp render`
 - `acp message send|broadcast`
-- `acp job validate|create|list|show|patch|run`
-- `acp job-run list|show|wait`
 - `acp delivery retry|list-failed`
 - `acp server ...`
 
@@ -137,10 +135,6 @@ acp admin interface binding disable | --actor --conversation-ref --gateway --jso
 acp admin interface binding lint | --actor --all --gateway --json --project --server --show-ok
 acp admin contributions | -
 acp admin contributions reconcile | --actor --all-pending --input-application-id --json --server
-acp admin managed-resource | -
-acp admin managed-resource apply | --actor --in --json --server
-acp admin managed-resource status | --actor --in --json --server
-acp admin managed-resource reconcile | --actor --in --json --server --source-deletion
 acp agent | -
 acp agent create | --actor --agent --display-name --home-dir --json --server --status
 acp agent list | --actor --json --server
@@ -194,17 +188,6 @@ acp c2 scope set | --allow --json --table --vesta-seat
 acp message | -
 acp message send | --actor --coordination-only --dispatch --from-agent --from-human --from-lane-ref --from-session --from-system --json --project --server --table --text --to-agent --to-human --to-lane-ref --to-session --to-system --wake
 acp message broadcast | --actor --coordination-only --dispatch --from-agent --from-human --from-lane-ref --from-session --from-system --json --project --server --table --text --to-agent --to-human --to-lane-ref --to-session --to-system --wake
-acp job | -
-acp job validate | --actor --in --json --server --table
-acp job create | --actor --agent --disabled --in --input --json --lane-ref --project --scope-ref --server --table --trigger
-acp job list | --actor --json --project --server --table
-acp job show | --actor --job --json --server --table
-acp job patch | --actor --disabled --enabled --in --input --job --json --server --table --trigger
-acp job run | --actor --job --json --poll-interval --server --table --timeout --wait
-acp job-run | -
-acp job-run list | --actor --job --json --project --server --table
-acp job-run show | --actor --job-run --json --project --results --server --steps --table
-acp job-run wait | --actor --job-run --json --poll-interval --project --server --table --timeout
 acp delivery | -
 acp delivery retry | --actor --delivery --json --project --requeued-by --server --table
 acp delivery list-failed | --actor --gateway --json --limit --project --server --since --table

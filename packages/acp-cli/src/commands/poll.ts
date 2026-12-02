@@ -1,5 +1,3 @@
-import type { RawAcpRequester } from './shared.js'
-
 export const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled', 'succeeded'])
 
 export type PollOptions = {
@@ -45,32 +43,4 @@ export async function pollUntilTerminal<T>(options: {
   }
 
   return { latest, timedOut }
-}
-
-/**
- * Poll GET /v1/job-runs/:id until the job-run reaches a terminal status.
- */
-export async function pollJobRun(
-  requester: RawAcpRequester,
-  jobRunId: string,
-  options: PollOptions
-): Promise<PollResult<Record<string, unknown>>> {
-  const initial = await requester.requestJson<{ jobRun: Record<string, unknown> }>({
-    method: 'GET',
-    path: `/v1/job-runs/${encodeURIComponent(jobRunId)}`,
-  })
-
-  return pollUntilTerminal({
-    initial: initial.jobRun,
-    isTerminal: (jr) => TERMINAL_STATUSES.has(String(jr['status'] ?? '')),
-    pollFn: async () => {
-      const polled = await requester.requestJson<{ jobRun: Record<string, unknown> }>({
-        method: 'GET',
-        path: `/v1/job-runs/${encodeURIComponent(jobRunId)}`,
-      })
-      return polled.jobRun
-    },
-    intervalMs: options.intervalMs,
-    timeoutMs: options.timeoutMs,
-  })
 }

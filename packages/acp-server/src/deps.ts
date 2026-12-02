@@ -16,8 +16,6 @@ import { type AdminStore, createInMemoryAdminStore } from 'acp-admin-store'
 import type { ConversationStore } from 'acp-conversation'
 import type { Actor, DeliveryTarget, InputAttempt, Run } from 'acp-core'
 import { type InterfaceStore, openInterfaceStore } from 'acp-interface-store'
-import type { JobsStore } from 'acp-jobs-store'
-import type { NativeStepExecutorDeps } from 'acp-jobs-store'
 import type { AcpStateStore } from 'acp-state-store'
 import type { SessionRef } from 'agent-scope'
 import type { CoordinationStore } from 'coordination-substrate'
@@ -47,7 +45,6 @@ import {
 import { InMemoryInputAttemptStore, type InputAttemptStore } from './domain/input-attempt-store.js'
 import { InMemoryRunStore, type RunStore, type StoredRun } from './domain/run-store.js'
 import type { AcpHrcSdkClient } from './hrc-client.js'
-import type { JobExecPolicy } from './jobs/exec-policy.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
 import type { SeatHandoffCall, SeatRestartCall } from './seat-restart-client.js'
@@ -256,7 +253,6 @@ export interface AcpServerDeps {
   coordStore: CoordinationStore
   defaultActor?: Actor | undefined
   adminStore?: AdminStore | undefined
-  jobsStore?: JobsStore | undefined
   conversationStore?: ConversationStore | undefined
   interfaceStore?: InterfaceStore | undefined
   stateStore?: AcpStateStore | undefined
@@ -293,7 +289,6 @@ export interface AcpServerDeps {
    */
   placementFetch?: FetchPlacementResolution | undefined
   runPreviewFetch?: FetchRunPreview | undefined
-  jobNodeIdentityAuthority?: import('./jobs/node-identity.js').JobNodeIdentityAuthority | undefined
   inputAttemptStore?: InputAttemptStore | undefined
   inputAdmissionStore?: InputAdmissionStore | undefined
   inputApplicationStore?: InputApplicationStore | undefined
@@ -313,8 +308,6 @@ export interface AcpServerDeps {
   attachmentFetchImpl?: typeof fetch | undefined
   deliveryTargetResolver?: DeliveryTargetResolver | undefined
   authorize?: AuthorizeFn | undefined
-  jobExecPolicy?: JobExecPolicy | undefined
-  nativeStepExecutor?: Omit<NativeStepExecutorDeps, 'store'> | undefined
   inputQueuePolicy?: InputQueuePolicy | undefined
   commitWaker?: CommitWaker | undefined
   workClient?: WorkClient | undefined
@@ -358,7 +351,6 @@ export interface ResolvedAcpServerDeps extends AcpServerDeps {
   authorize: AuthorizeFn
   defaultActor: Actor
   inputQueuePolicy: InputQueuePolicy
-  nativeStepExecutor?: Omit<NativeStepExecutorDeps, 'store'> | undefined
   commitWaker?: CommitWaker | undefined
   workClient?: WorkClient | undefined
   workClientPrincipalRef?: string | undefined
@@ -420,9 +412,6 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
     authorize: deps.authorize ?? (() => 'allow'),
     defaultActor: deps.defaultActor ?? { kind: 'system', id: 'acp-local' },
     inputQueuePolicy: deps.inputQueuePolicy ?? {},
-    ...(deps.nativeStepExecutor !== undefined
-      ? { nativeStepExecutor: deps.nativeStepExecutor }
-      : {}),
     ...(deps.commitWaker !== undefined ? { commitWaker: deps.commitWaker } : {}),
     ...(deps.workClient !== undefined ? { workClient: deps.workClient } : {}),
     ...(deps.workClientPrincipalRef !== undefined
@@ -446,12 +435,4 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
 
 export type { MobileAuthStore }
 
-export type {
-  InputAttemptStore,
-  RunStore,
-  InputAttempt,
-  Run,
-  AdminStore,
-  ConversationStore,
-  JobsStore,
-}
+export type { InputAttemptStore, RunStore, InputAttempt, Run, AdminStore, ConversationStore }

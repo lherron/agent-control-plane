@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { type AdminStore, createInMemoryAdminStore } from 'acp-admin-store'
 import type { WrkqWebhookEvent } from 'acp-core'
 
-import { withWiredServer } from '../../../test/fixtures/wired-server.js'
+import { withWiredServer } from '../../test/fixtures/wired-server.js'
 
 /** POST each event to /v1/webhooks/wrkq through the real router; return statuses. */
 async function postWrkqEvents(

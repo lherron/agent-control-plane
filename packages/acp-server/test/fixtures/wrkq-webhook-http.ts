@@ -1,16 +1,14 @@
 import { createInMemoryAdminStore } from 'acp-admin-store'
 import type { Actor } from 'acp-core'
-import { createInMemoryJobsStore } from 'acp-jobs-store'
 import type { AcpServerDeps } from '../../src/deps.js'
 import { withWiredServer } from './wired-server.js'
 
 const ACTOR: Actor = { kind: 'system', id: 'test' }
 
-export function makeDeps(options: { jobsStore?: boolean } = {}) {
+export function makeDeps() {
   const adminStore = createInMemoryAdminStore()
-  const jobsStore = options.jobsStore === false ? undefined : createInMemoryJobsStore()
-  const deps = { adminStore, jobsStore, defaultActor: ACTOR }
-  return { adminStore, jobsStore, deps }
+  const deps = { adminStore, defaultActor: ACTOR }
+  return { adminStore, deps }
 }
 
 export function jsonRequest(method: string, path: string, body: unknown): Request {
@@ -23,7 +21,7 @@ export function jsonRequest(method: string, path: string, body: unknown): Reques
 
 export async function call(
   request: Request,
-  deps: Pick<AcpServerDeps, 'adminStore' | 'jobsStore' | 'defaultActor'>
+  deps: Pick<AcpServerDeps, 'adminStore' | 'defaultActor'>
 ): Promise<Response> {
   return withWiredServer((fixture) => fixture.handler(request), deps)
 }

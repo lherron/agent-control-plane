@@ -1,5 +1,4 @@
 import { writeLogLine } from 'acp-core'
-import type { JobRunStatus, JobsStore } from 'acp-jobs-store'
 import type { AcpStateStore } from 'acp-state-store'
 import type { AcpHrcClient } from '../deps.js'
 import type {
@@ -22,7 +21,7 @@ const deadRuntimes = new Set(['terminated', 'stale', 'crashed', 'failed', 'exite
 const deadHrcRuns = new Set(['completed', 'failed', 'cancelled', 'interrupted', 'rejected'])
 
 export type OrphanAction = {
-  table: 'runs' | 'input_queue' | 'input_admissions' | 'job_runs' | 'input_applications'
+  table: 'runs' | 'input_queue' | 'input_admissions' | 'input_applications'
   id: string
   runId: string
   from: string
@@ -39,8 +38,6 @@ type Input = {
   hrcClient?: Pick<AcpHrcClient, 'locateScope' | 'listRuntimes'> | undefined
   /** HRC's read routes (T-13243): ACP never opens HRC's store. */
   hrc: HrcRouteReader
-  jobsStore?: Pick<JobsStore, 'sqlite' | 'updateJobRun'> | undefined
-  verifyJobNode?: (() => Promise<string | undefined>) | undefined
   now?: (() => number) | undefined
 }
 
@@ -347,85 +344,6 @@ export function createStaleOrphanReaper(input: Input) {
     }
   }
 
-  async function reconcileJobs(apply: boolean, actions: OrphanAction[]): Promise<void> {
-    const jobs = input.jobsStore
-    if (jobs === undefined || input.verifyJobNode === undefined) return
-    const candidates = () =>
-      jobs.sqlite
-        .prepare(`SELECT jr.*, j.job_id AS definition_id FROM job_runs jr
-      LEFT JOIN jobs j ON j.job_id = jr.job_id
-      WHERE jr.status IN ('pending','claimed','dispatched') AND jr.updated_at < ? ORDER BY jr.job_run_id`)
-        .all(new Date(now() - STALE_UNROUTABLE_MS).toISOString()) as {
-        job_run_id: string
-        run_id: string | null
-        input_attempt_id: string | null
-        execution_node_id: string | null
-        definition_id: string | null
-        status: string
-        updated_at: string
-        lease_expires_at: string | null
-        output_json: string | null
-      }[]
-    const original = candidates()
-    if (original.length === 0) return
-    let node: string | undefined
-    try {
-      node = await input.verifyJobNode()
-    } catch {
-      return
-    }
-    if (node === undefined) return
-    // Re-read after asynchronous identity verification. Updates below are synchronous.
-    for (const row of candidates()) {
-      if (row.execution_node_id !== node) continue
-      let to: JobRunStatus | undefined
-      let reason: OrphanAction['reason'] = 'stale_orphan'
-      let cause = 'deleted job definition; project terminal ACP run'
-      if (row.status === 'dispatched' && row.definition_id === null && row.run_id !== null) {
-        const run = input.runStore.getRun(row.run_id)
-        const predicted = !apply
-          ? actions.find((a) => a.table === 'runs' && a.id === row.run_id)?.to
-          : undefined
-        const status = predicted ?? run?.status
-        if (status === 'completed') {
-          // A deleted definition must not silently bypass undelivered output sinks.
-          const output = row.output_json === null ? undefined : JSON.parse(row.output_json)
-          if ((output?.sinks?.length ?? 0) > 0) continue
-          to = 'succeeded'
-        } else if (status === 'failed' || status === 'cancelled') to = 'failed'
-      } else if (
-        (row.status === 'claimed' || row.status === 'pending') &&
-        row.run_id === null &&
-        row.input_attempt_id === null &&
-        aged(row.updated_at, STALE_NEVER_DISPATCHED_MS) &&
-        (row.lease_expires_at === null || Date.parse(row.lease_expires_at) <= now())
-      ) {
-        to = 'failed'
-        reason = 'stale_never_dispatched'
-        cause = 'unlinked job claim exceeded seven-day retention without a live lease'
-      }
-      if (to === undefined) continue
-      if (apply)
-        jobs.updateJobRun(row.job_run_id, {
-          status: to,
-          errorCode: reason,
-          errorMessage: cause,
-          completedAt: new Date(now()).toISOString(),
-          leaseOwner: null,
-          leaseExpiresAt: null,
-        })
-      actions.push({
-        table: 'job_runs',
-        id: row.job_run_id,
-        runId: row.run_id ?? '',
-        from: row.status,
-        to,
-        reason,
-        cause,
-      })
-    }
-  }
-
   async function scan(apply: boolean) {
     // Retain only recent protection, including when candidates disappear from ACP.
     if (apply)
@@ -507,7 +425,6 @@ export function createStaleOrphanReaper(input: Input) {
       })()
     }
     await reconcileApplications(apply, report)
-    await reconcileJobs(apply, report.actions)
     if (apply && report.actions.length > 0)
       writeLogLine({
         level: 'info',

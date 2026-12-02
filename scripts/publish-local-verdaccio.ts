@@ -13,7 +13,6 @@ const PACKAGES = [
   'packages/acp-core',
   'packages/hrc-viewer',
   'packages/acp-interface-store',
-  'packages/acp-jobs-store',
   'packages/acp-ops-projection',
   'packages/acp-ops-reducer',
   'packages/acp-server',

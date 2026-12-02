@@ -67,7 +67,7 @@ the shipped plist).
 Most runtime config is plain environment variables baked into the launchd
 plist's `EnvironmentVariables` dict (`ACP_HOST`, `ACP_PORT`,
 `ACP_STATE_DB_PATH`, `ACP_INTERFACE_DB_PATH`, `ACP_COORD_DB_PATH`,
-`ACP_RUNTIME_DIR`, `ACP_LOG_PATH`, `ACP_SCHEDULER_ENABLED`,
+`ACP_RUNTIME_DIR`, `ACP_LOG_PATH`,
 `ACP_REAL_HRC_LAUNCHER`, `HRC_RUNTIME_DIR`, `HRC_STATE_DIR`, `ASP_AGENTS_ROOT`,
 `ASP_HOME`, `ASP_PROJECT`, job-flow-exec allowlist vars, etc.). These are
 runtime contracts — do not rename them casually. `acp server restart` only
@@ -138,7 +138,6 @@ Default paths, each overridable by its own `ACP_*_DB_PATH` env var:
 /Users/lherron/praesidium/var/db/acp-admin.db
 /Users/lherron/praesidium/var/db/acp-interface.db
 /Users/lherron/praesidium/var/db/acp-coordination.db
-/Users/lherron/praesidium/var/db/acp-jobs.db
 /Users/lherron/praesidium/var/db/acp-conversation.db
 ```
 
@@ -207,20 +206,16 @@ on mini. `verify.log` has the command output. A `diagnostic-*/` directory
 contains process, lock and cache probes captured by the watchdog when
 verification stops producing output.
 
-## Scheduled jobs and flows
+## Schedules and event hooks
 
-Cron/event-driven automations (exec detectors, probe gates, agent dispatch,
-pulpit notifications) run on the ACP job engine
-(`packages/acp-jobs-store` + `packages/acp-server/src/jobs`), scanned by the
-`jobs-scheduler` loop in `packages/acp-server/src/serve-workers.ts` when
-`ACP_SCHEDULER_ENABLED=1`. The loop wakes on `jobs`/`runs` commits, rescans on
-a 5-second cadence while job runs or event-inbox rows are active (or at their
-lease/sink-retry deadlines), and otherwise scans once a minute. Jobs are authored as
-`var/agents/<agent>/schedules/*.toml`, compiled with `asp resources plan`,
-and applied with `acp admin managed-resource apply`. Full authoring/step
-reference: `docs/ACP_JOBS_TASKS_USAGE.md` in the repo.
+Use `prae agent schedule status` for current kernel schedules and event hooks,
+or `prae agent schedule status <agent>/<name>` for recent runs of one schedule.
+For an event hook, use `event-hook:<agent>/<name>`. Source files live under
+`var/agents/<agent>/schedules/` and `var/agents/<agent>/event-hooks/`.
 
-### Stale ACP inputs and orphaned job runs
+For retained ACP job data, see [ACP job history](ACP_JOBS_TASKS_USAGE.md).
+
+## Stale ACP inputs
 
 The input dispatcher reconciles stranded rows before it checks session blockers
 or dispatches queued work. Never-started inputs expire after seven days
@@ -235,24 +230,18 @@ placement, unavailable HRC evidence, live runtime/run evidence, and changed
 ACP state all prevent that transition. Terminal run outcomes also reconcile
 stranded queue/admission siblings (`stale_orphan`).
 
-The same pass settles old job runs whose definitions were deleted when their
-linked ACP run is terminal, and fails seven-day unlinked claims without an
-unexpired lease. Job changes require fresh HRC node identity and the matching
-`execution_node_id`; foreign and unstamped rows remain untouched. Undelivered
-output sinks are not bypassed.
-
 Inspect exact proposed actions without opening the stores for writes:
 
 ```sh
 bun scripts/acp-stale-orphans-dry-run.ts > /tmp/acp-stale-orphans.json
 ```
 
-Optional `--state-db`, `--jobs-db` and `--hrc-socket` select an
+Optional `--state-db` and `--hrc-socket` select an
 isolated environment. There is no apply option. Review the action inventory
 before activating a new reaper policy; activation uses the normal ACP lifecycle.
 After activation, repeat the dry-run and compare dispatcher `store_scan.count`
-log deltas over ten minutes. Idle interface/input/jobs consumers should scan
-about once per minute; live work, due jobs, and real commits legitimately wake
+log deltas over ten minutes. Idle interface/input consumers should scan
+about once per minute; live work and real commits legitimately wake
 them earlier. `stale_orphan.reaped` records each applied table, row ID, outcome,
 and cause.
 

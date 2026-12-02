@@ -3,7 +3,7 @@
 Start at [the skill](../SKILL.md). These maps enumerate source capability families and safe drive boundaries. All listed surfaces are structurally mapped; runtime status is scoped by each map’s Proven when paragraph and the evidence from the current run. No map claims blanket installed correctness.
 
 - [CLI and administration](cli-admin.md)
-- [Workflow, effects and jobs](workflow-jobs.md)
+- [Workflow and effects](workflow-jobs.md)
 - [Interfaces and gateways](interfaces.md)
 - [C2 mobile cards](c2-cards.md)
 - [C2 threads](c2-threads.md)

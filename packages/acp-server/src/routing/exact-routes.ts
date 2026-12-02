@@ -8,11 +8,6 @@ import { handleC2Action, handleC2Snapshot, handleC2V1Gone } from '../c2/routes.j
 import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
 import { handleCreateAdminAgent, handleListAdminAgents } from '../handlers/admin-agents.js'
 import { handleReconcileAdminContributions } from '../handlers/admin-contributions-reconcile.js'
-import {
-  handleCreateAdminJob,
-  handleListAdminJobs,
-  handleValidateAdminJob,
-} from '../handlers/admin-jobs.js'
 import { handleCreateMembership, handleListMemberships } from '../handlers/admin-memberships.js'
 import { handleCreateAdminProject, handleListAdminProjects } from '../handlers/admin-projects.js'
 import { handleAppendSystemEvent, handleListSystemEvents } from '../handlers/admin-system-events.js'
@@ -26,11 +21,6 @@ import { handleCreateInput } from '../handlers/inputs.js'
 import { handleCreateInterfaceBinding } from '../handlers/interface-bindings-create.js'
 import { handleListInterfaceBindings } from '../handlers/interface-bindings-list.js'
 import { handleCreateInterfaceMessage } from '../handlers/interface-messages.js'
-import {
-  handleApplyManagedResources,
-  handleGetManagedResourcesStatus,
-  handleReconcileManagedResources,
-} from '../handlers/managed-resources.js'
 import {
   handleListMobileAuthDevices,
   handleMintMobilePairingCode,
@@ -66,7 +56,6 @@ import { handleSessionRefEvents } from '../handlers/session-refs-events.js'
 import { handleListSessions } from '../handlers/sessions-list.js'
 import { handleResetSession } from '../handlers/sessions-reset.js'
 import { handleResolveSession } from '../handlers/sessions-resolve.js'
-import { handleAcpEventWebhook } from '../handlers/webhooks-events.js'
 import { handleWrkqWebhook } from '../handlers/webhooks-wrkq.js'
 import { handleCreateWorkflowParticipantRun } from '../handlers/workflow-participant-runs.js'
 import { handleLaunchWrkfAction } from '../handlers/wrkf-action-launch.js'
@@ -140,37 +129,11 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
       handleAppendSystemEvent
     ),
     [exactRouteKey('GET', '/v1/admin/system-events')]: handleListSystemEvents,
-    [exactRouteKey('POST', '/v1/admin/jobs')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/jobs',
-      handleCreateAdminJob
-    ),
-    [exactRouteKey('POST', '/v1/admin/jobs/validate')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/jobs/validate',
-      handleValidateAdminJob
-    ),
     [exactRouteKey('POST', '/v1/admin/contributions/reconcile')]: maybeWrapMutatingRoute(
       'POST',
       '/v1/admin/contributions/reconcile',
       handleReconcileAdminContributions
     ),
-    [exactRouteKey('POST', '/v1/admin/managed-resources/apply')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/managed-resources/apply',
-      handleApplyManagedResources
-    ),
-    [exactRouteKey('POST', '/v1/admin/managed-resources/status')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/managed-resources/status',
-      handleGetManagedResourcesStatus
-    ),
-    [exactRouteKey('POST', '/v1/admin/managed-resources/reconcile')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/managed-resources/reconcile',
-      handleReconcileManagedResources
-    ),
-    [exactRouteKey('GET', '/v1/admin/jobs')]: handleListAdminJobs,
     [exactRouteKey('GET', '/v1/admin/deployment-coherence')]: handleGetDeploymentCoherence,
     [exactRouteKey('POST', '/v1/coordination/messages')]: maybeWrapMutatingRoute(
       'POST',
@@ -225,7 +188,6 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
       handleLaunchWrkfAction
     ),
     // Loopback-trusted webhook ingest (no actor/authz wrapper).
-    [exactRouteKey('POST', '/v1/webhooks/events')]: handleAcpEventWebhook,
     [exactRouteKey('POST', '/v1/webhooks/wrkq')]: handleWrkqWebhook,
   }
 }

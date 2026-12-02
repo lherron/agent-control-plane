@@ -1,5 +1,4 @@
 import { writeLogLine } from 'acp-core'
-import type { JobsStore } from 'acp-jobs-store'
 import { type SessionRef, parseScopeRef } from 'agent-scope'
 import { resolveControlSocketPath } from 'hrc-core'
 import type { createAcpServer } from './create-acp-server.js'
@@ -12,7 +11,6 @@ import type {
 import { createEchoLauncher } from './echo-launcher.js'
 import { AcpHrcSdkClient } from './hrc-client.js'
 import { lastObservedActivityMs } from './integration/interface-run-dispatcher.js'
-import { createJobFirstBirthAuthority } from './jobs/first-birth-authority.js'
 import {
   type FetchPlacementResolution,
   type FetchRunPreview,
@@ -25,8 +23,6 @@ import { ACP_SERVER_USER_AGENT } from './user-agent.js'
 export interface ResolveLauncherDepsOptions {
   createHrcClient?: ((socketPath: string) => AcpHrcClient) | undefined
   inputAttemptStore?: InputAttemptStore | undefined
-  /** Vouches for job runs that may first-birth their unbound target (T-09993). */
-  jobsStore?: JobsStore | undefined
   placementSocketPath?: string | undefined
   placementFetch?: FetchPlacementResolution | undefined
   runPreviewFetch?: FetchRunPreview | undefined
@@ -176,9 +172,6 @@ export function resolveLauncherDeps(
     return {
       launchRoleScopedRun: createRealLauncher({
         inputAttemptStore: _options.inputAttemptStore,
-        ...(_options.jobsStore !== undefined
-          ? { jobFirstBirthAuthority: createJobFirstBirthAuthority(_options.jobsStore) }
-          : {}),
       }),
       hrcRoutes,
       runLivenessResolver: async (run) =>
