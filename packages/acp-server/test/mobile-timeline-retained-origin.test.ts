@@ -120,7 +120,7 @@ async function openTimeline(
 ) {
   const stateStore = openAcpStateStore({ dbPath: ':memory:' })
   const hrcClient = {
-    listSessions: async () => [session],
+    getSession: async () => session,
     listRuntimes: async () => [runtime],
     listLatestEventBySession: async () => [events.at(-1)].filter(Boolean),
     getLatestRunForSession: async () => run,

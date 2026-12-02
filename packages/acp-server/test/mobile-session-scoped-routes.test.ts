@@ -1,8 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 
-import type { HrcRuntimeSnapshot, HrcSessionRecord } from 'hrc-core'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  HrcDomainError,
+  HrcErrorCode,
+  type HrcRuntimeSnapshot,
+  type HrcSessionRecord,
+} from 'hrc-core'
 
 import type { AcpHrcClient } from '../src/deps.js'
+import { MobileImageInputStore } from '../src/mobile-image-input-store.js'
 import { withWiredServer } from './fixtures/wired-server.js'
 
 const NOW = '2026-05-18T17:00:00.000Z'
@@ -61,7 +70,13 @@ function makeHrcClient(input: {
   interruptThrows?: Error | undefined
 }): AcpHrcClient {
   return {
-    listSessions: async () => input.sessions,
+    getSession: async (hostSessionId: string) => {
+      const session = input.sessions.find((record) => record.hostSessionId === hostSessionId)
+      if (session === undefined) {
+        throw new HrcDomainError(HrcErrorCode.UNKNOWN_HOST_SESSION, 'unknown host session')
+      }
+      return session
+    },
     listRuntimes: async ({ hostSessionId }: { hostSessionId?: string | undefined } = {}) =>
       (input.runtimes ?? []).filter(
         (rt) => hostSessionId === undefined || rt.hostSessionId === hostSessionId
@@ -93,6 +108,59 @@ function makeHrcClient(input: {
 }
 
 describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
+  test('durable input reads the exact host and its runtime without listing sessions', async () => {
+    const mediaDir = mkdtempSync(join(tmpdir(), 'acp-mobile-input-'))
+    const store = new MobileImageInputStore(mediaDir)
+    const calls: string[] = []
+    const hrcClient = makeHrcClient({ sessions: [OTHER_SESSION, SESSION], runtimes: [RUNTIME] })
+    const getSession = hrcClient.getSession
+    const listRuntimes = hrcClient.listRuntimes
+    hrcClient.getSession = (host) => {
+      calls.push(`session:${host}`)
+      return getSession(host)
+    }
+    hrcClient.listRuntimes = (query) => {
+      calls.push(`runtime:${query?.hostSessionId}`)
+      return listRuntimes(query)
+    }
+    hrcClient.listSessions = async () => {
+      calls.push('inventory')
+      return [SESSION]
+    }
+
+    try {
+      await withWiredServer(
+        async ({ request }) => {
+          const response = await request({
+            method: 'POST',
+            path: `/v1/mobile/sessions/${HOST_SESSION_ID}/input`,
+            body: { clientInputId: 'cli-keyed', text: 'hello' },
+          })
+          expect(response.status).toBe(200)
+          expect(calls).toEqual([`session:${HOST_SESSION_ID}`, `runtime:${HOST_SESSION_ID}`])
+
+          calls.length = 0
+          const missing = await request({
+            method: 'POST',
+            path: '/v1/mobile/sessions/hsid-missing/input',
+            body: { clientInputId: 'cli-missing', text: 'hello' },
+          })
+          expect(missing.status).toBe(422)
+          expect(await missing.json()).toMatchObject({
+            ok: false,
+            code: 'input_failed',
+            message: 'session not found: hsid-missing',
+          })
+          expect(calls).toEqual(['session:hsid-missing'])
+        },
+        { hrcClient, mobileImageInputStore: store }
+      )
+    } finally {
+      store.close()
+      rmSync(mediaDir, { recursive: true, force: true })
+    }
+  })
+
   test('mobile input for a hostSessionId delivers the text to that session sessionRef with enter', async () => {
     const calls: DeliverCall[] = []
     const hrcClient = makeHrcClient({
@@ -178,11 +246,11 @@ describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
   })
 
   test('refuses remote projection literal input before invoking local HRC methods', async () => {
-    let listSessionsCalls = 0
+    let getSessionCalls = 0
     const hrcClient = {
-      listSessions: async () => {
-        listSessionsCalls += 1
-        return [SESSION]
+      getSession: async () => {
+        getSessionCalls += 1
+        return SESSION
       },
     } as unknown as AcpHrcClient
 
@@ -206,7 +274,7 @@ describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
             clientInputId: 'cli-remote-input',
           })
         )
-        expect(listSessionsCalls).toBe(0)
+        expect(getSessionCalls).toBe(0)
       },
       { hrcClient }
     )
@@ -259,11 +327,11 @@ describe('POST /v1/mobile/sessions/:hostSessionId/interrupt', () => {
   })
 
   test('refuses remote projection interrupt before invoking local HRC methods', async () => {
-    let listSessionsCalls = 0
+    let getSessionCalls = 0
     const hrcClient = {
-      listSessions: async () => {
-        listSessionsCalls += 1
-        return [SESSION]
+      getSession: async () => {
+        getSessionCalls += 1
+        return SESSION
       },
     } as unknown as AcpHrcClient
 
@@ -286,7 +354,7 @@ describe('POST /v1/mobile/sessions/:hostSessionId/interrupt', () => {
             clientInputId: 'cli-remote-interrupt',
           })
         )
-        expect(listSessionsCalls).toBe(0)
+        expect(getSessionCalls).toBe(0)
       },
       { hrcClient }
     )

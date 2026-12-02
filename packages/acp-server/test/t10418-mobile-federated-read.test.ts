@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { openAcpStateStore } from 'acp-state-store'
-import type { HrcLifecycleEvent } from 'hrc-core'
+import { HrcDomainError, HrcErrorCode, type HrcLifecycleEvent } from 'hrc-core'
 import type { CollaborationLedger } from 'wrkq-lib'
 
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../src/deps.js'
@@ -73,11 +73,13 @@ function remoteHomeClient(input: {
       capabilities: input.capability ? { federatedSessionRead: true } : {},
     }),
     // This node has no row for the svc host session.
-    listSessions: async () => [],
+    getSession: async () => {
+      throw new HrcDomainError(HrcErrorCode.UNKNOWN_HOST_SESSION, 'unknown host session')
+    },
+    listSessions: forbid('listSessions'),
     listRuntimes: forbid('listRuntimes'),
     listLatestEventBySession: forbid('listLatestEventBySession'),
     getLatestRunForSession: forbid('getLatestRunForSession'),
-    getSession: forbid('getSession'),
     deliverLiteralBySelector: forbid('deliverLiteralBySelector'),
     interrupt: forbid('interrupt'),
     getSessionByContinuity: async (target: unknown) => {

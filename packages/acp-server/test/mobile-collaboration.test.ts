@@ -263,7 +263,7 @@ describe('mobile collaboration ledger', () => {
       }
     }
     const hrcClient = {
-      listSessions: async () => [session],
+      getSession: async () => session,
       listRuntimes: async () => [],
       listLatestEventBySession: async () => [],
       getLatestRunForSession: async () => undefined,
@@ -525,7 +525,7 @@ describe('mobile collaboration with an unknown future envelope state', () => {
     }
     const liveEvent = hrcPrompt(42, 'a live healthy prompt', '2026-10-03T13:01:00.000Z')
     const hrcClient = {
-      listSessions: async () => [session],
+      getSession: async () => session,
       listRuntimes: async () => [],
       listLatestEventBySession: async () => [],
       getLatestRunForSession: async () => undefined,

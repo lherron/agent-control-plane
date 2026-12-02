@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
-import { HrcDomainError, type HrcRuntimeSnapshot, type HrcSessionRecord } from 'hrc-core'
+import {
+  HrcDomainError,
+  HrcErrorCode,
+  type HrcRuntimeSnapshot,
+  type HrcSessionRecord,
+} from 'hrc-core'
 
 import type { AcpHrcClient } from '../src/deps.js'
 import { withWiredServer } from './fixtures/wired-server.js'
@@ -59,7 +64,13 @@ function makeHrcClient(input: {
   onGetAttachDescriptor?: ((runtimeId: string) => void) | undefined
 }): AcpHrcClient {
   return {
-    listSessions: async () => input.sessions ?? [],
+    getSession: async (hostSessionId: string) => {
+      const session = input.sessions?.find((record) => record.hostSessionId === hostSessionId)
+      if (session === undefined) {
+        throw new HrcDomainError(HrcErrorCode.UNKNOWN_HOST_SESSION, 'unknown host session')
+      }
+      return session
+    },
     listRuntimes: async ({ hostSessionId }: { hostSessionId?: string | undefined } = {}) =>
       (input.runtimes ?? []).filter(
         (rt) => hostSessionId === undefined || rt.hostSessionId === hostSessionId
