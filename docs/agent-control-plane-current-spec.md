@@ -1,6 +1,6 @@
 # Agent Control Plane Current Spec
 
-Updated: 2026-06-07
+Updated: 2026-12-01
 
 Status: current implementation spec for this repository. This document describes
 what is present in `agent-control-plane` now, not the final target of the
@@ -76,6 +76,12 @@ prompt includes `initialPrompt: { delivered: true, runId, submissionId }`,
 `initialPrompt: { delivered: false, reason }`.
 [Mobile session request and delivery contract](mobile-gateway-surface.md#mobile-session-creation)
 
+The mobile projects endpoint supplies the New Session picker with
+`{ projects }`, the sorted, deduplicated wrkq project slugs. Its registry
+read is independent of the sessions visible on the phone. The route returns
+`503 wrkq_unavailable` when the wrkq client is unconfigured.
+[Project picker handler](../packages/acp-server/src/handlers/mobile-projects.ts)
+
 The installed `acp` CLI defaults to `http://127.0.0.1:18470`.
 
 The launchd-managed ACP server uses:
@@ -104,6 +110,9 @@ Server CLI/environment options include:
 - `ACP_AGENT_ASSETS_DIR`: profile assets directory, default
   `/Users/lherron/praesidium/var/state/acp-server/assets/agents`.
 - `ACP_HOST`, `ACP_PORT`, `ACP_ACTOR`: server bind and default actor.
+- `ACP_SIGNAL_DIAL_URL`: loopback upstream origin for the mobile Signal Dial
+  relay. It defaults to `http://127.0.0.1:18551` and can point a scratch
+  server at a fixture. A non-loopback origin fails startup.
 - `WRKF_BIN`: wrkf executable, default `wrkf`.
 - `WRKF_HOOK_CATALOG`: required wrkf hook-catalog path. The launchd-managed
   server uses `config/wrkf-hook-catalog.json`, an explicit empty v0 catalog;
@@ -210,6 +219,24 @@ dispatch steps, or gateway bindings. The input admission path records attempts,
 queue/apply state, session admission sequence, and stale/lease behavior in the
 ACP state store.
 
+For the paginated mobile session index, ACP batches HRC session and runtime
+reads for the page. A live runtime takes precedence over a newer terminated
+runtime in the same generation.
+[Mobile route reference](mobile-gateway-surface.md)
+
+The mobile session input route takes session-scoped image references from
+the sibling `uploads` route. Local terminal sessions use literal input.
+A registered local Codex Desktop
+binding advertises `queueInput` and takes text and images through its queue,
+with host-session and generation fences. For queued input, admission and
+execution are distinct. The input outcome read by `clientInputId` supplies
+the canonical user timeline identity after execution starts. A lost queue
+reply is reconciled with the original HRC key before resubmission.
+[Mobile session input and upload routes](../packages/acp-server/src/routing/param-routes.ts)
+
+The mobile C2 v2 actions advertise `delete` for supported cards. C2 owns the
+fenced ask-row deletion and the terminal `deleted` outcome.
+
 ## Event Webhooks And Jobs
 
 ACP's canonical event webhook envelope is
@@ -247,31 +274,9 @@ wrkq container set P-00000 --add-webhook-url <acp>/v1/webhooks/wrkq --webhook-ev
 Do not register ACP with `wrkq webhook add`. It writes a bare subscription, and
 when the URL is already registered it resets the URL's narrowing to bare (T-12175).
 
-HRC is a canonical producer on `POST /v1/webhooks/events`. Its rev3 envelope
-uses `source: "hrc"`, `<nodeId>:<tripEventSeq>` as `event_id`, the HRC ledger
-sequence as `event_seq`, the HRC reason code as `event` (`first_turn_missing`
-first), and the HRC-recorded timestamp as `occurred_at`. Qualifying the
-producer-local trip sequence with the logical HRC node id prevents two nodes
-sharing this listener from colliding on the durable `source:event_id` inbox key.
-It always carries both:
-
-- `subject: { "type": "hrc-runtime", "id": "<runtimeId>" }`, which gives
-  cooldowns the per-runtime target key `hrc-runtime:<runtimeId>`;
-- `origin`, recording the initiating principal and kind, with
-  `origin.causation_ref` set to the bare ACP job-run id for a job-created
-  dispatch. Unknown principals use `system:hrc` / `system`.
-
-The HRC payload contains only the pointer fields `nodeId`, `runtimeId`,
-`scopeRef`, `generation`, `invocationId`, `runId`, `tripEventId`, and
-`retrievalHint`. It never contains pane text, argv, or prompt material.
-`tripEventId` remains the node-local sequence used for retrieval;
-`retrievalHint` is producer-built and consumers use it verbatim. Since real HRC
-trips are commonly agent-initiated and the event-job default denies agent
-origins, a job intended to observe those trips must declare an explicit
-`originPolicy`; causation-cycle and depth checks still run afterward.
-
-The bridge is activated only for the ACP-co-resident HRC node declared by HRC
-configuration authority in v1.
+HRC retired its `first_turn_missing` webhook bridge in T-14516. The HRC
+watchdog records the failure in its own ledger. ACP's generic normalized
+event ingress remains available at `POST /v1/webhooks/events`.
 
 The wrkq v2 adapter keeps the producer payload and the Discord/system-events
 renderer contract separate. Minimal v2 payloads still require only
@@ -425,3 +430,8 @@ An empty initial page waits; only a version advance triggers a second read.
 A timeout returns the original empty page. The embedded Discord gateway renews
 immediately with a 60 s wait, shortened for pending lifecycle summaries.
 `store_scan.count` debug lines expose cumulative scans for all six consumers.
+
+The delivery, system-events and wrkq project-timeline request logs distinguish
+`read: "warm"` from `read: "poll"`. Their `waitMs` field is measured parked
+time, zero for a warm read. Subtract it from `durationMs` to measure serving
+time.
