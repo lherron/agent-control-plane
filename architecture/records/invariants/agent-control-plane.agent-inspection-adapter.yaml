@@ -10,28 +10,34 @@ predicate: >
   only those identifiers and declared inspection overrides to the Agent Spaces
   authority configured with ACP's trusted project-id resolver. ACP never
   constructs, receives, caches, or forwards filesystem roots, environment
-  snapshots, clocks, probe results, scaffolds, or compile context. Taskboard's
-  same-path routes remain transparent consumers of these ACP endpoints, and an
-  optional ACP operational dossier remains separate enrichment that cannot
-  define roster membership or producer configuration.
+  snapshots, clocks, probe results, scaffolds, or compile context. While Taskboard
+  uses the ACP endpoints, its same-path routes are transparent consumers.
+  Taskboard may move its catalog and inspection producer calls together to its
+  owner-reviewed, identifier-only native Agent Spaces integration while
+  preserving its browser HTTP contract. ACP continues to serve its shared paths
+  until a separately approved ACP route retirement. An optional ACP operational
+  dossier remains separate enrichment that cannot define roster membership or
+  producer configuration.
 authority: hrcchat#20422
 source:
   - hrcchat#20422
+  - wrkq:T-15204
+  - wrkq:EN-70435
   - packages/acp-server/src/handlers/admin-agents.ts
   - package.json
 required_tests:
   - ACP handlers send only validated identifiers and declared inspection overrides to Agent Spaces
   - ACP handlers never construct receive cache or forward evaluation context
-  - Taskboard proxy responses remain field-for-field identical to direct ACP responses for both shared paths
+  - While Taskboard uses ACP, Taskboard proxy responses remain field-for-field identical to direct ACP responses for both shared paths
   - unknown agent unknown project and producer failure remain distinct result shapes
   - optional operational dossier absence cannot remove an agent from the canonical roster
 last_verified:
-  date: 2026-08-23
-  evidence: hrcchat#20422 revision 2 approved by daedalus
+  date: 2026-12-02
+  evidence: EN-70435 approved the Taskboard consumer transition in T-15190 etag 15
 reopen_when:
   - ACP begins owning roster discovery or inspection-context assembly
   - either shared HTTP path or its DTO changes
-  - Taskboard ceases to be a transparent same-path consumer
+  - Taskboard departs from the approved native integration or changes its transparent same-path proxy while it uses ACP
   - operational enrichment becomes authoritative for roster membership or producer configuration
 supersedes: []
 superseded_by: null
