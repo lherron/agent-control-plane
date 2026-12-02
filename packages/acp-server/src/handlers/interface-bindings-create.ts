@@ -38,6 +38,18 @@ export const handleCreateInterfaceBinding: RouteHandler = async ({ request, deps
   const threadRef = readOptionalTrimmedStringField(body, 'threadRef')
   const bodyProjectId = readOptionalTrimmedStringField(body, 'projectId')
   const bodyStatus = parseInterfaceBindingStatus(body['status'])
+  for (const [field, ref] of [
+    ['conversationRef', conversationRef],
+    ['threadRef', threadRef],
+  ] as const) {
+    // A kind prefix with no id ("thread:") would bind a conversation that can never match.
+    if (ref !== undefined && /^[^:]+:$/.test(ref)) {
+      unprocessable('invalid_binding', `${field} has a kind prefix but no id`, {
+        field,
+        value: ref,
+      })
+    }
+  }
 
   const parsedScope = parseScopeRef(sessionRef.scopeRef)
   if (parsedScope.projectId === undefined) {
