@@ -1,5 +1,4 @@
 import { HrcDomainError, isTerminalRuntimeStatus } from 'hrc-core'
-import type { SessionPageItem } from 'hrc-sdk'
 import type { AcpHrcClient } from '../deps.js'
 import { sessionRef } from '../handlers/mobile-session-projection.js'
 import { mapLimit } from './hrc-adapter.js'
@@ -56,70 +55,81 @@ export async function projectThreadSeats(
   threadIds: ReadonlySet<string>,
   now: number
 ): Promise<ProjectedThreadSeat[]> {
-  if (!hrc.listSessionsPage || !hrc.getSessionWork) throw new Error('thread_seats_unavailable')
+  if (!hrc.getSessionByContinuity || !hrc.getSessionWork)
+    throw new Error('thread_seats_unavailable')
+  const getContinuity = hrc.getSessionByContinuity.bind(hrc)
   const getWork = hrc.getSessionWork.bind(hrc)
-  const index = new Map<string, SessionPageItem>()
-  let cursor: string | undefined
-  do {
-    const page = await hrc.listSessionsPage({
-      nodes: 'local',
-      laneRef: 'main',
-      limit: 200,
-      ...(cursor ? { cursor } : {}),
-    })
-    if (!page.complete) throw new Error('thread_seats_incomplete')
-    for (const row of page.items) {
-      if (row.laneRef !== 'main') continue
-      const own = ownScopes.has(row.scopeRef)
-      const eligible =
-        threadIds.size > 0 &&
-        standingThreadSeat(row.scopeRef) &&
-        (row.effectiveStatus === 'active' ||
-          row.disposition === 'parked' ||
-          Date.parse(row.lastActivityAt) > now - THREAD_WINDOW_MS)
-      if (!own && !eligible) continue
-      const prior = index.get(row.scopeRef)
-      if (!prior || prior.generation < row.generation) index.set(row.scopeRef, row)
-    }
-    cursor = page.nextCursor
-  } while (cursor)
-  if (index.size === 0) return []
+
+  // C2's seat document observes live and recent seats. Named own seats retain
+  // their exact continuity even after it ages out of the discovery window.
+  const [recent, runtimeRows, status] = await Promise.all([
+    threadIds.size
+      ? hrc.listSessions({
+          latestGeneration: true,
+          laneRef: 'main',
+          updatedSince: new Date(now - THREAD_WINDOW_MS).toISOString(),
+        })
+      : [],
+    hrc.listRuntimes({ omitState: true }),
+    hrc.getStatus({ includeSessions: false }),
+  ])
+  const scopes = new Set(ownScopes)
+  for (const row of recent) {
+    if (standingThreadSeat(row.scopeRef)) scopes.add(row.scopeRef)
+  }
   const runtimes = new Map(
-    (await hrc.listRuntimes({ omitState: true }))
+    runtimeRows
       .filter((runtime) => !isTerminalRuntimeStatus(runtime.status))
       .map((runtime) => [runtime.hostSessionId, runtime])
   )
-  const seats = await mapLimit([...index.values()], 8, async (row) => {
+
+  const seats = await mapLimit([...scopes], 8, async (scopeRef) => {
     try {
-      const work = ownScopes.has(row.scopeRef) ? undefined : (await getWork(row.scopeRef)).work
+      const work = ownScopes.has(scopeRef) ? undefined : (await getWork(scopeRef)).work
       if (work && (work.kind !== 'workstream' || !threadIds.has(work.workstreamId))) return null
-      const runtime = runtimes.get(row.hostSessionId)
-      const attention = await hrc.getSessionAttention({ scopeRef: row.scopeRef, laneRef: 'main' })
+      const target = { scopeRef, laneRef: 'main' }
+      const [record, attention] = await Promise.all([
+        getContinuity(target),
+        hrc.getSessionAttention(target),
+      ])
+      const { hostSessionId, generation } = record.generation
+      const runtime = runtimes.get(hostSessionId)
+      const { laneRef } = record.continuity
       const session =
-        runtime && runtime.generation === row.generation
+        runtime && runtime.generation === generation
           ? {
-              scopeRef: row.scopeRef,
-              laneRef: row.laneRef,
-              hostSessionId: row.hostSessionId,
-              generation: row.generation,
+              scopeRef,
+              laneRef,
+              hostSessionId,
+              generation,
               runtimeId: runtime.runtimeId,
-              nodeId: row.nodeId,
-              sessionRef: sessionRef(row.scopeRef, row.laneRef),
+              nodeId: status.node.nodeId,
+              sessionRef: sessionRef(scopeRef, laneRef),
             }
           : undefined
+      const lastActivityAt = record.facts.lastActivityAt ?? record.generation.createdAt
       return {
-        scopeRef: row.scopeRef,
-        agentId: row.agentId,
-        laneRef: row.laneRef,
+        scopeRef,
+        agentId: record.identity.agentId,
+        laneRef,
         runtimeStatus: runtime?.status ?? null,
-        disposition: row.disposition,
-        lastActivityAt: runtime?.lastActivityAt ?? row.lastActivityAt,
-        attention: attention.hostSessionId === row.hostSessionId && Boolean(attention.attention),
+        disposition: record.disposition,
+        lastActivityAt:
+          runtime?.lastActivityAt && Date.parse(runtime.lastActivityAt) > Date.parse(lastActivityAt)
+            ? runtime.lastActivityAt
+            : lastActivityAt,
+        attention: attention.hostSessionId === hostSessionId && Boolean(attention.attention),
         session,
         workstreamId: work?.kind === 'workstream' ? work.workstreamId : undefined,
       } satisfies ProjectedThreadSeat
     } catch (error) {
-      if (error instanceof HrcDomainError && error.code === 'unknown_session') return null
+      if (
+        error instanceof HrcDomainError &&
+        (error.code === 'unknown_session' ||
+          error.code === 'unknown_host_session' ||
+          error.code === 'session_home_unknown')
+      )
+        return null
       throw error
     }
   })
