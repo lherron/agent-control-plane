@@ -45,6 +45,9 @@ Routes:
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
 | `GET /v2/mobile/sessions` | http | Paginated session index. |
+| `GET /v2/mobile/sessions/:hostSessionId/revival?generation=N` | http | Read Continue and Recap eligibility for the exact selected host and generation. |
+| `POST /v2/mobile/sessions/:hostSessionId/revival` | http | Continue a retained native session or start a fresh recap of the selected reaped session. |
+| `GET /v2/mobile/sessions/:hostSessionId/revival/requests/:requestId?generation=N` | http | Read the receipt for an exact revival attempt. |
 | `GET /v2/mobile/dashboard` | websocket | Dashboard snapshot over the paginated, federation-aware session index. |
 | `/v1/mobile/c2/v2/*` (`snapshot`, `actions`, `actions/:requestId`, `artifacts/:id`) | http | C2 mobile cards host (`packages/acp-server/src/c2/`). The v1 C2 paths (`/v1/mobile/c2/cards`, `actions`, `artifacts`) answer `410 wire_version_unsupported`. |
 | `GET /v1/mobile/c2/threads`, `GET /v1/mobile/c2/threads/:id` | http | C2 thread rows and thread detail. |
@@ -56,6 +59,30 @@ Routes:
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
 | `POST /v1/mobile/auth/devices/revoke` | http | Loopback-only. Revoke one device's bearer token. |
 | `POST /v1/mobile/auth/enforce` | http | Loopback-only. Arm/disarm bearer enforcement. |
+
+### Reaped-session revival
+
+The eligibility read returns `state`, `canContinue`, `canRecap` and, when
+available, the owner's `currentSession` and `reason`. Both actions can be
+offered only for `state: "reaped"`. A stale selection can carry the current
+identity. The read has no startup effects.
+
+Submit `{requestId, mode, fences: {expectedGeneration}}` with `mode` set to
+`continue` or `recap`. If `fences.expectedHostSessionId` is supplied, it must
+match the host in the URL. HRC owns eligibility, the durable key and the
+successor binding. Continue uses the native continuation. The seat-restart
+module supplies the prompt for Recap from the selected predecessor's transcript.
+
+| Status | Meaning |
+|---|---|
+| `200 started` | `session` is the attempt's exact current interactive successor and includes its `runtimeId`. An optional `firstTurn` reports confirmed recap delivery separately from startup. |
+| `202 unknown` | The attempt is pending or unconfirmed. Read its status with the original host, generation and key. |
+| `503 start_retry` | `session` identifies the staged successor. An explicit retry submits the same original POST with `retryStart: true`. |
+| `409 refused` | The fence, request key or successor conflicts with owner state. Use `currentSession` when the owner supplies it. |
+| `404 refused` with `code: "request_not_found"` | The owner has no receipt for the queried `requestId`. The response omits `mode`. The client can offer an explicit resend of the original POST. |
+
+Status reads never start or resend an attempt. Known receipts carry their
+original `requestId` and `mode`.
 
 ### C2 threads
 

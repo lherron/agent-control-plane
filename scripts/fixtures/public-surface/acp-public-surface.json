@@ -79,6 +79,8 @@
       "GET /v1/wrkq/tasks/:taskId",
       "GET /v2/mobile/dashboard",
       "GET /v2/mobile/sessions",
+      "GET /v2/mobile/sessions/:hostSessionId/revival",
+      "GET /v2/mobile/sessions/:hostSessionId/revival/requests/:requestId",
       "HEAD /v1/mobile/apis/:apiId/*path",
       "HEAD /v1/mobile/plugins/:plugin/pages/:page/asset/*ref",
       "PATCH /v1/admin/agents/:agentId",
@@ -158,6 +160,7 @@
       "POST /v1/workflow-participant-runs/:runId/fail",
       "POST /v1/wrkf/actions/launch",
       "POST /v2/mobile/sessions/:hostSessionId/restart",
+      "POST /v2/mobile/sessions/:hostSessionId/revival",
       "PUT /v1/mobile/apis/:apiId/*path"
     ]
   },

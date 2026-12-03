@@ -48,6 +48,7 @@ import type { AcpHrcSdkClient } from './hrc-client.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
 import type { SeatHandoffCall, SeatRestartCall } from './seat-restart-client.js'
+import type { SessionRevivalOwner, SessionRevivalSdk } from './session-revival-owner.js'
 import type { AcpWrkfWorkflowPort } from './wrkf/port.js'
 
 export const DEFAULT_INTERFACE_DB_PATH = '/Users/lherron/praesidium/var/db/acp-interface.db'
@@ -218,6 +219,9 @@ export type AcpHrcClient = Pick<
   readMobileQueueRun?: import('./hrc-client.js').AcpHrcSdkClient['readMobileQueueRun']
   queryBrokerEvents?: HrcClient['queryBrokerEvents']
   resumeContinuation?: HrcClient['resumeContinuation']
+  getSessionRevivalEligibility?: SessionRevivalSdk['getSessionRevivalEligibility']
+  getSessionRevivalRequest?: SessionRevivalSdk['getSessionRevivalRequest']
+  reviveSession?: SessionRevivalSdk['reviveSession']
   getSessionWork?: (scopeRef: string) => Promise<import('./hrc-client.js').SessionWorkState>
   putSessionWork?: (
     input: import('./hrc-client.js').SessionWorkWrite,
@@ -248,6 +252,7 @@ export type HrcAgentSources = {
 
 export interface AcpServerDeps {
   seatRestartCall?: SeatRestartCall | undefined
+  sessionRevivalOwner?: SessionRevivalOwner | undefined
   seatHandoffCall?: SeatHandoffCall | undefined
   commitBus?: StoreCommitBus | undefined
   coordStore: CoordinationStore

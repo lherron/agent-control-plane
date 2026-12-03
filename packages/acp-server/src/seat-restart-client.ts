@@ -50,6 +50,16 @@ export type SeatHandoffCall = (args: Record<string, unknown>) => Promise<Record<
 export const callSeatHandoff: SeatHandoffCall = (args) =>
   kernelCall('seat-restart.handoff', args) as Promise<Record<string, unknown>>
 
+export function callReapedSessionRecap(args: {
+  seat: string
+  expectedHostSessionId: string
+  expectedGeneration: number
+  requestId: string
+  retryStart?: true
+}): Promise<unknown> {
+  return kernelCall('seat-restart.recap-reaped', args)
+}
+
 /** True when a failed call may still have committed its write. */
 export function effectUnknown(error: unknown): boolean {
   return (

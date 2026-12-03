@@ -71,6 +71,8 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `route:GET /v1/plugins/events/tail @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v2/mobile/dashboard @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v2/mobile/sessions @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v2/mobile/sessions/:hostSessionId/revival @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v2/mobile/sessions/:hostSessionId/revival/requests/:requestId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/gateway/deliveries/:deliveryRequestId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/gateway/deliveries/:deliveryRequestId/ack @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/gateway/deliveries/:deliveryRequestId/fail @ packages/acp-server/src/routing/param-routes.ts`
@@ -89,6 +91,7 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `route:POST /v1/mobile/sessions/:hostSessionId/interrupt @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/sessions/:hostSessionId/restart @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v2/mobile/sessions/:hostSessionId/restart @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v2/mobile/sessions/:hostSessionId/revival @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/plugins/events/resolve-cursor @ packages/acp-server/src/routing/exact-routes.ts`
 
 - Surface: `cli:acp run attachment []`
@@ -112,6 +115,8 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 Use `bun scripts/discover-acp.ts routes mobile`, `acp admin interface binding --help`, and the owned server URL printed by dev-env.
 
 ## Driving it
+
+For reaped-session revival, use a disposable local session archived with continuation keep. Record its host, generation and native context before reading eligibility. Use a separate fixture for each mode. Compare the POST and the read-only status receipt by the original request key, and verify the owner still names the same interactive successor after replay. The mobile gateway runbook describes the request and receipt shapes.
 
 Scratch helper fetches mobile health and verifies an unknown HTTP route is rejected. For mobile timeline ordering, the opt-in `bun run test:acceptance` owns isolated real HRC/wrkq/ACP, writes var/e2e-reports/mobile-timeline-ordering.json, and needs non-loopback IPv4 plus wrkf/wrkqadm. Read its source before running.
 
