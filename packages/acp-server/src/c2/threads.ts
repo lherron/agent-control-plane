@@ -9,6 +9,7 @@ import { createMobileThread, createThread } from './thread-create.js'
 import { editThread } from './thread-edit.js'
 import { openMobileThread, openThread, openVestaThread, steerProposal } from './thread-open.js'
 import {
+  activeThreadPage,
   completedThreads,
   listThreads,
   readThreadView,
@@ -25,7 +26,8 @@ export function createThreads(deps: ThreadsDeps) {
     client: ctx.client,
     read: (id: string) => readThreadView(ctx, id),
     steerProposal: (...args: Rest<typeof steerProposal>) => steerProposal(ctx, ...args),
-    workspace: (id: string, packetOnly = false) => threadWorkspace(ctx, id, packetOnly),
+    workspace: (...args: Rest<typeof threadWorkspace>) => threadWorkspace(ctx, ...args),
+    active: (...args: Rest<typeof activeThreadPage>) => activeThreadPage(ctx, ...args),
     list: (includeFixtures = false) => listThreads(ctx, includeFixtures),
     completed: (cursor: string | null, includeFixtures: boolean) =>
       completedThreads(ctx, cursor, includeFixtures),

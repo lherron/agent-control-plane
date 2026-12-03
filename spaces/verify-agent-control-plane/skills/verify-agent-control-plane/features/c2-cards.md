@@ -27,9 +27,11 @@ Source anchors (repo-relative): packages/acp-server/src/c2 (config, hrc-adapter,
 - Surface: `cli:acp c2 scope []`
 - Surface: `cli:acp c2 scope set [--allow --json --table --vesta-seat]`
 - Surface: `cli:acp c2 scope show [--json --table --vesta-seat]`
+- Surface: `route:GET /v1/c2/cards/members @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/v2/actions/:requestId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/v2/artifacts/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/v2/snapshot @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads/:id/actions @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/v2/actions @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/v2/refresh-trace @ packages/acp-server/src/routing/exact-routes.ts`
 The four v1 routes below answer 410 `wire_version_unsupported` and execute nothing.
@@ -46,6 +48,8 @@ The card routes use the existing mobile bearer tier. The exact paint trace POST 
 The production-Vesta instance also observes out-of-scope seats that hold c2 rows; its one-release legacy prune reaches them. An instance with any other Vesta sees only that Vesta and its scope.
 
 The scope row is `{subject: seat, ns: c2, kind: config, id: scope}` on the Vesta seat, and an absent row allows nothing. Vesta's own asks record is shown whatever the scope says. The fixture instance recipe (port 18471, fixture Vesta) is `var/wrkq-artifacts/T-12207/fixture-instance.md`.
+
+The loopback member supplement uses `GET /v1/c2/cards/members?v=2`. Follow its cursor through the same revision and replace the supplement after the final page. Thread workspace v2 returns scoped Cards. The desktop `GET /v1/c2/threads?v=2` drawer counts the same answerable rows. Submit an assigned scoped fixture answer to `POST /v1/mobile/c2/threads/:id/actions` and reconcile by the original continuity and request ID. The working Ready stays on the completion sheet.
 
 ## Driving it
 

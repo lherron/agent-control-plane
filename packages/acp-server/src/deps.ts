@@ -228,6 +228,7 @@ export type AcpHrcClient = Pick<
     principalRef: string
   ) => Promise<import('./hrc-client.js').SessionWorkState>
   listSessionsPage?: HrcClient['listSessionsPage']
+  readMemberContinuities?: HrcClient['readMemberContinuities']
   /** T-10418: home-routed continuity read behind remote timeline/history lookup. */
   getSessionByContinuity?: HrcClient['getSessionByContinuity']
   getSessionFacets?: HrcClient['getSessionFacets']

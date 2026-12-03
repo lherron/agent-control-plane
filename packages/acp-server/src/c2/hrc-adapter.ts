@@ -22,6 +22,7 @@ import type {
 import { scopePredicate } from '@praesidium/c2-core'
 
 import type { AcpHrcClient } from '../deps.js'
+import { canonicalCardOrigin } from './card-origins.js'
 import { dedicatedThreadId } from './thread-hrc.js'
 
 export type C2HrcClient = Pick<
@@ -106,7 +107,7 @@ function isAsks(row: AnnotationRow): boolean {
 }
 
 export function splitSessionRef(sessionRef: string): { scopeRef: string; laneRef: string } {
-  const match = /^(.*)\/lane:([^/]*)$/.exec(sessionRef)
+  const match = /^(.*)\/lane:([^/]*)$/.exec(canonicalCardOrigin(sessionRef))
   return match
     ? { scopeRef: match[1] ?? sessionRef, laneRef: match[2] || 'main' }
     : { scopeRef: sessionRef, laneRef: 'main' }
@@ -899,8 +900,13 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
     principalRef: string,
     steer: Steer
   ): Promise<Receipt | Refusal> {
-    const scope = splitSessionRef(target.sessionRef).scopeRef
-    if (/:task:W-\d+$/.test(scope) && options.openThreadSeat) {
+    const { scopeRef: scope, laneRef } = splitSessionRef(target.sessionRef)
+    if (
+      !steer.exact &&
+      laneRef === 'main' &&
+      /:task:W-\d+$/.test(scope) &&
+      options.openThreadSeat
+    ) {
       const state = await client.getSessionAttention({ scopeRef: scope, laneRef: 'main' })
       if (!state.runtimeLive) {
         // A thread seat is opened here, by its thread (closed-thread and ownership guards, fresh declaration), not

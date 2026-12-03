@@ -1,5 +1,6 @@
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
+import { existingC2Service } from './controller-host.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
 import {
   ThreadRequestError,
@@ -104,7 +105,10 @@ export function workspaceRoute(operation: Operation): RouteHandler {
     try {
       if (!/^[TW]-\d{5,}$/.test(id)) throw new ThreadRequestError('thread_not_found', 404)
       const service = createThreads(deps)
-      if (operation === 'detail') return Response.json(await service.workspace(id))
+      if (operation === 'detail')
+        return Response.json(
+          await service.workspace(id, false, existingC2Service(deps)?.threadCards)
+        )
       if (operation === 'reopen') {
         const { requestId, expectEtag } = await writeBody(context, operation)
         const result = await service.reopen(id, { requestId, expectEtag })
@@ -201,6 +205,26 @@ export const handleCompletedThreads: RouteHandler = async (context) => {
       await createThreads(deps).completed(
         url.searchParams.get('cursor'),
         url.searchParams.get('fixtures') === 'include'
+      )
+    )
+  } catch (error) {
+    return workspaceRefusal(error, 'detail')
+  }
+}
+
+export const handleDesktopThreads: RouteHandler = async (context) => {
+  const { deps, url } = context
+  if (!isLoopbackPeer(context.peer))
+    return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
+  if (url.searchParams.get('state') === 'completed' || url.searchParams.get('v') !== '2')
+    return handleCompletedThreads(context)
+  logThreadRequestId(context)
+  try {
+    return Response.json(
+      await createThreads(deps).active(
+        url.searchParams.get('cursor'),
+        url.searchParams.get('fixtures') === 'include',
+        existingC2Service(deps)?.threadCards
       )
     )
   } catch (error) {

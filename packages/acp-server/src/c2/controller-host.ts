@@ -13,13 +13,22 @@ import {
   type ActionRequest,
   type ActionResponse,
   Controller,
+  type Input,
   PRODUCTION_VESTA,
   type Refusal,
   type StartedSeat,
+  type ThreadCards,
   WIRE_VERSION,
+  compareItems,
   online,
+  project,
+  projectMemberCards,
+  projectThreadCards,
+  sessionRefOf,
   toWire,
   validateRequest,
+  wireEntry,
+  wireItem,
   wireResponse,
 } from '@praesidium/c2-core'
 import { writeLogLine } from 'acp-core'
@@ -30,11 +39,21 @@ import {
   reconcileQueuedInputContexts,
 } from '../input-admission/expire-queued-input.js'
 import { mintArtifactId, serveArtifact } from './artifacts.js'
+import { READY_ROW_ID, canonicalCardOrigin, isAskRecord } from './card-origins.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
 import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.js'
-import { hasDedicatedThreadBinding } from './thread-bindings.js'
+import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
+import {
+  type ThreadCardsInput,
+  checkThreadCardAdmission,
+  joinThreadCards,
+  readCardReceipt,
+  readyOriginKey,
+  unavailableCardsInput,
+} from './thread-card-owners.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
-import { missingThreadRecord } from './thread-records.js'
+import { type Thread, missingThreadRecord } from './thread-records.js'
+import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace.js'
 import { createThreads } from './threads.js'
 import type { C2WireBody } from './waiting-snapshot.js'
 
@@ -62,6 +81,16 @@ export const LONG_POLL_MAX_MS = 25_000
 export const SNAPSHOT_FRESH_MS = 5_000
 /** Cold start only: how long a GET waits for the first snapshot before home_unavailable. */
 export const COLD_SNAPSHOT_WAIT_MS = 10_000
+
+type WireThreadCards = Omit<ThreadCards, 'entries'> & { entries: ReturnType<typeof wireEntry>[] }
+type MemberCardsBatch = {
+  wire: 2
+  status: ThreadCards['status']
+  revision: string
+  entries: ReturnType<typeof wireEntry>[]
+  feed: MarkedFeedItem[]
+}
+type MarkedFeedItem = ReturnType<typeof wireItem> & { ordinaryThreadAsk?: { threadId: string } }
 
 type Snapshot = {
   body: C2WireBody
@@ -112,9 +141,175 @@ export type C2Service = {
     waitMs?: number | undefined
   }): Promise<SnapshotResult>
   act(raw: unknown): Promise<C2HttpResult>
+  threadCards(threads: readonly Thread[]): Promise<Map<string, WireThreadCards>>
+  memberCards(cursor: string | null): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
   artifact(id: string): Promise<Response>
   stop(): void
+}
+
+function regularFeedItem(
+  item: ReturnType<typeof wireItem>,
+  input: ThreadCardsInput
+): MarkedFeedItem {
+  if (item.rowId !== READY_ROW_ID || item.kind !== 'row') return item
+  const ref = item.seat.sessionRef
+  if (item.task && input.readyOrigins.has(readyOriginKey(ref, item.task))) return item
+  const { actions: _actions, ...row } = item
+  const proof = input.originRows?.find(
+    (entry) => entry.sessionRef === ref && entry.rowId === item.rowId
+  )
+  const record = input.annotations.find(
+    (annotation) => isAskRecord(annotation) && sessionRefOf(annotation) === ref
+  )
+  const threadId =
+    proof?.threadIds.find((id) => id === item.task) ?? proof?.threadIds.slice().sort()[0]
+  const marker =
+    item.answerable && proof?.deliverable && record?.updatedAt === item.recordUpdatedAt && threadId
+      ? { ordinaryThreadAsk: { threadId } }
+      : {}
+  return { ...row, answerable: false, waiting: row.waiting && Boolean(proof), ...marker }
+}
+
+function memberCardsBatch(input: ThreadCardsInput): MemberCardsBatch {
+  const now = new Date().toISOString()
+  const ordinary = project(input, now)
+  const members = projectMemberCards(input, now)
+  const protectedReady = (ref: string, rowId: string | undefined, task: string | undefined) =>
+    rowId === READY_ROW_ID &&
+    task !== undefined &&
+    input.readyOrigins.has(readyOriginKey(ref, task))
+  const entries = new Map(
+    members.entries.map((entry) => [
+      entry.key.sessionRef,
+      wireEntry(
+        {
+          ...entry,
+          rows: entry.rows.filter((row) => !protectedReady(entry.key.sessionRef, row.id, row.task)),
+        },
+        mintArtifactId
+      ),
+    ])
+  )
+  const feed = new Map<string, MarkedFeedItem>()
+  const key = (item: MarkedFeedItem) => JSON.stringify([item.seat.sessionRef, item.itemId])
+  for (const raw of members.feed) {
+    if (!protectedReady(raw.seat.sessionRef, raw.rowId, raw.task)) {
+      const item = regularFeedItem(wireItem(raw, mintArtifactId), input)
+      feed.set(key(item), item)
+    }
+  }
+  const scoped = new Map<string, ThreadCards>()
+  for (const raw of ordinary.feed) {
+    const item = regularFeedItem(wireItem(raw, mintArtifactId), input)
+    const id = item.ordinaryThreadAsk?.threadId
+    if (!id) continue
+    let cards = scoped.get(id)
+    if (!cards) {
+      cards = projectThreadCards(input, id, now)
+      scoped.set(id, cards)
+    }
+    const entry = cards.entries.find(
+      (entry) =>
+        entry.key.sessionRef === item.seat.sessionRef &&
+        entry.expectUpdatedAt === item.recordUpdatedAt &&
+        entry.rows.some((row) => row.id === item.rowId)
+    )
+    if (!entry) continue
+    feed.set(key(item), item)
+    const prior = entries.get(entry.key.sessionRef)
+    if (!prior) entries.set(entry.key.sessionRef, wireEntry(entry, mintArtifactId))
+  }
+  const body = {
+    wire: 2 as const,
+    status: input.ownerReadComplete
+      ? ('ready' as const)
+      : entries.size || feed.size
+        ? ('partial' as const)
+        : ('unavailable' as const),
+    entries: [...entries.values()].filter((entry) => entry.rows.length),
+    feed: [...feed.values()].sort(
+      (a, b) => compareItems(a, b) || a.seat.sessionRef.localeCompare(b.seat.sessionRef)
+    ),
+  }
+  return { ...body, revision: Bun.hash(JSON.stringify(body)).toString(36) }
+}
+
+function memberCardsPager() {
+  const revisions = new Map<string, { batch: MemberCardsBatch; expires: number }>()
+  const originLimit = 50
+  return async (
+    cursor: string | null,
+    input: () => Promise<ThreadCardsInput>
+  ): Promise<C2HttpResult> => {
+    const now = Date.now()
+    for (const [revision, data] of revisions) if (data.expires <= now) revisions.delete(revision)
+    let batch: MemberCardsBatch
+    let offset = 0
+    if (cursor) {
+      let revision: string
+      try {
+        const position = workspaceCursor('member-cards', 'loopback', cursor, (data) => {
+          if (!data || typeof data !== 'object' || !('revision' in data) || !('offset' in data))
+            return null
+          const { revision, offset } = data
+          return typeof revision === 'string' &&
+            typeof offset === 'number' &&
+            Number.isSafeInteger(offset) &&
+            offset >= originLimit &&
+            offset % originLimit === 0
+            ? { revision, offset }
+            : null
+        })
+        if (!position) throw new Error('missing_cursor')
+        ;({ revision, offset } = position)
+      } catch {
+        return { status: 400, body: { ok: false, code: 'invalid_cursor' } }
+      }
+      const retained = revisions.get(revision)
+      if (!retained) return { status: 409, body: { ok: false, code: 'revision_expired' } }
+      batch = retained.batch
+    } else {
+      try {
+        batch = memberCardsBatch(await input())
+      } catch {
+        batch = { wire: 2, status: 'unavailable', revision: 'unavailable', entries: [], feed: [] }
+      }
+    }
+    const refs = [
+      ...new Set([
+        ...batch.entries.map((entry) => entry.key.sessionRef),
+        ...batch.feed.map((item) => item.seat.sessionRef),
+      ]),
+    ].sort()
+    if (offset && offset >= refs.length)
+      return { status: 400, body: { ok: false, code: 'invalid_cursor' } }
+    const page = new Set(refs.slice(offset, offset + originLimit))
+    const nextCursor =
+      refs.length > offset + originLimit
+        ? encodeWorkspaceCursor('member-cards', 'loopback', {
+            revision: batch.revision,
+            offset: offset + originLimit,
+          })
+        : null
+    if (nextCursor && !cursor) {
+      revisions.delete(batch.revision)
+      if (revisions.size >= 8) {
+        const oldest = revisions.keys().next().value
+        if (oldest !== undefined) revisions.delete(oldest)
+      }
+      revisions.set(batch.revision, { batch, expires: now + 60_000 })
+    }
+    return {
+      status: 200,
+      body: {
+        ...batch,
+        entries: batch.entries.filter((entry) => page.has(entry.key.sessionRef)),
+        feed: batch.feed.filter((item) => page.has(item.seat.sessionRef)),
+        nextCursor,
+      },
+    }
+  }
 }
 
 function log(event: string, data: Record<string, unknown>): void {
@@ -188,7 +383,87 @@ export function createC2Service(
       : {}),
     log: (line) => log('c2.host', { line }),
   })
-  const controller = new Controller(host, {
+  const canJoin = workClient !== undefined && hrcClient.readMemberContinuities !== undefined
+  async function ordinaryInput(): Promise<Input> {
+    const [seats, annotations] = await Promise.all([host.seats(), host.annotations()])
+    return {
+      seats,
+      annotations,
+      vestaSeat: config.vestaSeat,
+      ...(config.node ? { node: config.node } : {}),
+    }
+  }
+  async function joinedInput(threads?: readonly Thread[]): Promise<ThreadCardsInput> {
+    const observed = await ordinaryInput().catch((error: unknown) => {
+      log('c2.ordinary.unavailable', { error: String(error) })
+      return undefined
+    })
+    const ordinary = observed ?? { seats: [], annotations: [], vestaSeat: config.vestaSeat }
+    if (!canJoin)
+      return unavailableCardsInput(
+        ordinary,
+        threads?.map((thread) => thread.id)
+      )
+    try {
+      const [work, status] = await Promise.all([
+        workClient(C2_PHONE_PRINCIPAL),
+        hrcClient.getStatus({ includeSessions: false }),
+      ])
+      const joined = await joinThreadCards(hrcClient, work, ordinary, status.node.nodeId, threads)
+      if (observed) return joined
+      return {
+        ...joined,
+        ownerReadComplete: false,
+        threadCoverage: Object.fromEntries(
+          Object.entries(joined.threadCoverage ?? {}).map(([id, coverage]) => [
+            id,
+            coverage === 'ready' ? 'partial' : coverage,
+          ])
+        ),
+      }
+    } catch (error) {
+      log('c2.members.unavailable', { error: String(error) })
+      return unavailableCardsInput(
+        ordinary,
+        threads?.map((thread) => thread.id)
+      )
+    }
+  }
+  const memberPage = memberCardsPager()
+  let joining: Promise<ThreadCardsInput> | undefined
+  function sharedInput(): Promise<ThreadCardsInput> {
+    joining ??= joinedInput().finally(() => {
+      joining = undefined
+    })
+    return joining
+  }
+
+  const cardsHost: C2HrcHost = canJoin
+    ? {
+        ...host,
+        canonicalOrigin: canonicalCardOrigin,
+        readCardsInput: sharedInput,
+        readOriginReceipt: ({ sessionRef, requestId }) =>
+          readCardReceipt(hrcClient, sessionRef, requestId),
+        async checkAnswerAdmission(query) {
+          const [work, ordinary, node] = await Promise.all([
+            workClient(C2_PHONE_PRINCIPAL),
+            ordinaryInput(),
+            host.node(),
+          ])
+          return checkThreadCardAdmission(hrcClient, work, ordinary, node, query)
+        },
+        async openAnswerOrigin({ sessionRef, requestId }) {
+          const { scopeRef, laneRef } = splitSessionRef(sessionRef)
+          const id = dedicatedThreadId(scopeRef)
+          if (laneRef !== 'main' || !id || !openThreadSeat) return null
+          const work = await workClient(C2_PHONE_PRINCIPAL)
+          if ((await seatRecord(work, id)) !== scopeRef) return null
+          return openThreadSeat(scopeRef, requestId)
+        },
+      }
+    : host
+  const controller = new Controller(cardsHost, {
     vestaSeat: config.vestaSeat,
     principal: C2_CONTROLLER_PRINCIPAL,
     actor: C2_PHONE_PRINCIPAL,
@@ -209,12 +484,16 @@ export function createC2Service(
 
   async function readSnapshot(): Promise<Snapshot> {
     // The three controller-facing reads join the same host observation before yielding.
-    const [view, asksReadTimes, node] = await Promise.all([
-      controller.read(),
+    const [input, asksReadTimes, node] = await Promise.all([
+      canJoin ? sharedInput() : undefined,
       host.asksReadTimes(),
       host.node(),
     ])
-    const body = toWire(view, mintArtifactId)
+    const view = input ? project(input, new Date().toISOString()) : await controller.read()
+    const ordinary = toWire(view, mintArtifactId)
+    const body = input
+      ? { ...ordinary, feed: ordinary.feed.map((item) => regularFeedItem(item, input)) }
+      : ordinary
     const revision = Bun.hash(JSON.stringify(body)).toString(36)
     const snapshot: Snapshot = {
       body,
@@ -421,13 +700,35 @@ export function createC2Service(
       }
     },
 
+    async threadCards(threads) {
+      const open = threads.filter((thread) => thread.state === 'open')
+      const input = open.length ? await joinedInput(open) : undefined
+      const now = new Date().toISOString()
+      return new Map(
+        threads.map((thread) => {
+          const scoped =
+            input && thread.state === 'open'
+              ? projectThreadCards(input, thread.id, now)
+              : { wire: 2 as const, status: 'ready' as const, entries: [] }
+          return [
+            thread.id,
+            { ...scoped, entries: scoped.entries.map((entry) => wireEntry(entry, mintArtifactId)) },
+          ]
+        })
+      )
+    },
+
+    async memberCards(cursor) {
+      return memberPage(cursor, sharedInput)
+    },
+
     async act(raw) {
       const invalid = validateRequest(raw)
       if (invalid !== null)
         return { status: 400, body: { ok: false, code: 'invalid_request', reason: invalid } }
       const request = raw as ActionRequest
       const { scopeRef } = splitSessionRef(request.key.sessionRef)
-      if (workClient && dedicatedThreadId(scopeRef)) {
+      if ((!canJoin || request.kind !== 'answer') && workClient && dedicatedThreadId(scopeRef)) {
         try {
           await host.refreshThreadSeat(scopeRef)
         } catch (error) {
@@ -448,6 +749,42 @@ export function createC2Service(
       host.freshen([scopeRef, config.vestaSeat])
       let response: ActionResponse
       try {
+        if (
+          canJoin &&
+          request.kind === 'answer' &&
+          !request.threadId &&
+          request.answers?.some((answer) => answer.id === READY_ROW_ID)
+        ) {
+          const ref = canonicalCardOrigin(request.key.sessionRef)
+          const saved = await readCardReceipt(hrcClient, ref, request.requestId)
+          if (saved && 'code' in saved)
+            return {
+              status: 503,
+              body: toWireResponse({
+                ok: false,
+                outcome: 'not_submitted',
+                requestId: request.requestId,
+                replayed: false,
+                reason: saved.code,
+              }),
+            }
+          if (saved === null) {
+            const input = await joinedInput()
+            const recognized = Object.keys(input.threadCoverage ?? {}).some((id) =>
+              input.readyOrigins.has(readyOriginKey(ref, id))
+            )
+            if (!recognized)
+              return {
+                status: 200,
+                body: toWireResponse({
+                  ok: false,
+                  outcome: 'card_not_open',
+                  requestId: request.requestId,
+                  replayed: false,
+                }),
+              }
+          }
+        }
         response = await controller.act(request)
       } catch (error) {
         // An exception escaping act may follow a delivery: indeterminate, never resent.
@@ -472,7 +809,6 @@ export function createC2Service(
     },
 
     async reconcile(requestId, sessionRef) {
-      host.freshen([splitSessionRef(sessionRef).scopeRef, config.vestaSeat])
       try {
         return {
           status: 200,
@@ -506,6 +842,10 @@ export function createC2Service(
 }
 
 const services = new WeakMap<AcpC2Config, C2Service>()
+
+export function existingC2Service(deps: { c2?: AcpC2Config | undefined }) {
+  return deps.c2 ? services.get(deps.c2) : undefined
+}
 
 /** One always-on service per instance config; created on server construction. */
 export function ensureC2Service(

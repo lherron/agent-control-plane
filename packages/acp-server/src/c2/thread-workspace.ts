@@ -334,9 +334,7 @@ function progressDto(ext: Extension | null) {
     !ext ||
     ext.body['v'] !== 1 ||
     typeof ext.body['summary'] !== 'string' ||
-    ext.body['summary'].length > 280 ||
-    typeof ext.body['waitingOn'] !== 'string' ||
-    !['lance', 'seat', 'task', 'vesta', 'none'].includes(ext.body['waitingOn'])
+    ext.body['summary'].length > 280
   )
     return null
   const by = ext.updatedByPrincipalRef ?? null
@@ -345,25 +343,19 @@ function progressDto(ext: Extension | null) {
     v: 1,
     summary: ext.body['summary'],
     next: boundedText(ext.body['next'], 200),
-    waitingOn: ext.body['waitingOn'],
-    waitingDetail: boundedText(ext.body['waitingDetail'], 160),
     sources: list(ext.body['sources']),
     history: list(ext.body['history'])
       .slice(0, 20)
       .flatMap((value) => {
-        const { summary, next, waitingOn, waitingDetail, by, at } = record(value)
+        const { summary, next, by, at } = record(value)
         return typeof summary === 'string' &&
           summary.length <= 280 &&
           typeof at === 'string' &&
-          typeof by === 'string' &&
-          typeof waitingOn === 'string' &&
-          ['lance', 'seat', 'task', 'vesta', 'none'].includes(waitingOn)
+          typeof by === 'string'
           ? [
               {
                 summary,
                 next: boundedText(next, 200),
-                waitingOn,
-                waitingDetail: boundedText(waitingDetail, 160),
                 by,
                 at,
               },
@@ -590,8 +582,6 @@ export async function workspaceDetail(
     evidenceEtag: evidence?.etag ?? 0,
     systemNotes: { count: system.length, latestAt: system[0]?.at ?? null },
     attention: {
-      needsYou:
-        progress?.waitingOn === 'lance' && progress.waitingDetail ? [progress.waitingDetail] : [],
       outstandingTasks,
       openProposals: 0,
     },

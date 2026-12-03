@@ -2,8 +2,9 @@
  * `/v1/mobile/c2/v2/*` (card contract rev 4.1 §12 "Mobile wire"), behind the existing
  * mobile gate. No client `scope`, home URL or Vesta identity is accepted.
  */
+import { isLoopbackPeer } from '../routing/peer.js'
 import type { RequestLogFields, RouteHandler } from '../routing/route-context.js'
-import { LONG_POLL_MAX_MS, ensureC2Service } from './controller-host.js'
+import { LONG_POLL_MAX_MS, ensureC2Service, existingC2Service } from './controller-host.js'
 import { isTraceUuid } from './refresh-trace.js'
 import { snapshotFenceCounts, waitingFeed } from './waiting-snapshot.js'
 
@@ -79,21 +80,58 @@ export const handleC2Snapshot: RouteHandler = async ({ request, url, deps, logFi
   })
 }
 
-export const handleC2Action: RouteHandler = async ({ request, deps }) => {
-  const service = ensureC2Service(deps)
-  if (service === undefined) return unavailable()
-  let raw: unknown
-  try {
-    raw = await request.json()
-  } catch {
-    return badRequest('body must be JSON')
+function cardsAction(scoped: boolean): RouteHandler {
+  return async ({ request, deps, params }) => {
+    const threadId = scoped ? params['id'] : undefined
+    if (scoped && (!threadId || !/^W-\d{5,}$/.test(threadId)))
+      return badRequest('canonical thread id required')
+    let raw: unknown
+    try {
+      raw = await request.json()
+    } catch {
+      return badRequest('body must be JSON')
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+      return badRequest('request must be an object')
+    const body = raw as Record<string, unknown>
+    if (scoped) {
+      if (body['kind'] !== 'answer' || body['actionId'] !== 'answers')
+        return badRequest('thread actions require answers')
+      if ('threadId' in body && body['threadId'] !== threadId)
+        return badRequest('threadId must match the path')
+    } else if ('threadId' in body) {
+      return badRequest('threadId requires the scoped route')
+    }
+    const service = ensureC2Service(deps)
+    if (!service) return unavailable()
+    const result = await service.act(scoped ? { ...body, threadId } : body)
+    return Response.json(result.body, { status: result.status })
   }
-  const result = await service.act(raw)
+}
+
+export const handleC2Action = cardsAction(false)
+export const handleScopedC2Action = cardsAction(true)
+
+export const handleMemberCards: RouteHandler = async ({ deps, url, peer }) => {
+  if (!isLoopbackPeer(peer))
+    return Response.json({ ok: false, code: 'loopback_required' }, { status: 403 })
+  if (url.searchParams.get('v') !== '2') return badRequest('v=2 required')
+  const service = existingC2Service(deps)
+  if (!service)
+    return Response.json({
+      wire: 2,
+      status: 'unavailable',
+      revision: 'unavailable',
+      entries: [],
+      feed: [],
+      nextCursor: null,
+    })
+  const result = await service.memberCards(url.searchParams.get('cursor'))
   return Response.json(result.body, { status: result.status })
 }
 
 export const handleC2Reconcile: RouteHandler = async ({ url, params, deps }) => {
-  const service = ensureC2Service(deps)
+  const service = existingC2Service(deps)
   if (service === undefined) return unavailable()
   const requestId = params['requestId']
   const sessionRef = url.searchParams.get('sessionRef')

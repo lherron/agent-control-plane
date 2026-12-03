@@ -1,7 +1,8 @@
-import { rowsOf } from '@praesidium/c2-core'
 /** What Lance reads about threads: the record, list rows, completed history, detail and the workspace. */
 import type { WorkClient } from '@wrkq/client'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
+import { recognizedReadyRow } from './card-origins.js'
+import type { C2Service } from './controller-host.js'
 import { mapLimit } from './hrc-adapter.js'
 import { threadArtifactExists } from './thread-artifacts.js'
 import { readSeatRecord, seatRecord } from './thread-bindings.js'
@@ -149,9 +150,29 @@ async function visibleThreads(work: WorkClient, threads: Thread[], includeFixtur
   return threads.filter((_, index) => !fixtures[index])
 }
 
+type ActiveBoundary = { id: string; createdAt: string }
+
+function compareActive(a: ActiveBoundary, b: ActiveBoundary) {
+  return (
+    Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+    a.id.localeCompare(b.id, undefined, { numeric: true })
+  )
+}
+
+function activeBoundary(value: unknown): ActiveBoundary | null {
+  if (!value || typeof value !== 'object' || !('id' in value) || !('createdAt' in value))
+    return null
+  const { id, createdAt } = value
+  return typeof id === 'string' &&
+    /^[TW]-\d+$/.test(id) &&
+    typeof createdAt === 'string' &&
+    Number.isFinite(Date.parse(createdAt))
+    ? { id, createdAt }
+    : null
+}
+
 /** Open threads and those completed inside the window, oldest first. */
-export async function listThreads(ctx: ThreadContext, includeFixtures = false) {
-  const work = await ctx.client()
+async function activeThreads(work: WorkClient, includeFixtures: boolean) {
   const oldestClosed = Date.now() - THREAD_WINDOW_MS
   const threads = (await listWorkstreams(work))
     .filter(
@@ -159,13 +180,59 @@ export async function listThreads(ctx: ThreadContext, includeFixtures = false) {
         thread.state === 'open' ||
         (thread.state === 'completed' && Date.parse(thread.completedAt ?? '') > oldestClosed)
     )
-    .sort(
-      (a, b) =>
-        Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
-        a.id.localeCompare(b.id, undefined, { numeric: true })
-    )
-  const visible = await visibleThreads(work, threads, includeFixtures)
+    .sort(compareActive)
+  return visibleThreads(work, threads, includeFixtures)
+}
+
+export async function listThreads(ctx: ThreadContext, includeFixtures = false) {
+  const work = await ctx.client()
+  const visible = await activeThreads(work, includeFixtures)
   return visible.length ? visibleRows(ctx, work, visible) : []
+}
+
+type ThreadCardsReader = C2Service['threadCards']
+
+export async function activeThreadPage(
+  ctx: ThreadContext,
+  cursor: string | null,
+  includeFixtures: boolean,
+  readCards?: ThreadCardsReader
+) {
+  const filter = includeFixtures ? 'include' : 'exclude'
+  const boundary = workspaceCursor('active', filter, cursor, activeBoundary)
+  const work = await ctx.client()
+  const rows = (await activeThreads(work, includeFixtures)).filter(
+    (thread) => !boundary || compareActive(thread, boundary) > 0
+  )
+  const page = rows.slice(0, 50)
+  const [visible, cards] = await Promise.all([
+    page.length ? visibleRows(ctx, work, page) : [],
+    readCards?.(page.filter((thread) => thread.state === 'open')),
+  ])
+  const last = page.at(-1)
+  return {
+    ok: true,
+    threads: visible.map((row) => {
+      const scoped = cards?.get(row.id)
+      const status = row.closed ? 'ready' : (scoped?.status ?? 'unavailable')
+      const answerable = new Set<string>()
+      for (const entry of scoped?.entries ?? []) {
+        if (!entry.actions.some((action) => action.kind === 'answer')) continue
+        for (const question of entry.rows) {
+          if (question.state === 'open' && !question.unavailable)
+            answerable.add(JSON.stringify([entry.key.sessionRef, question.id]))
+        }
+      }
+      return {
+        ...row,
+        decisions: { status, count: status === 'unavailable' ? null : answerable.size },
+      }
+    }),
+    nextCursor:
+      last && rows.length > page.length
+        ? encodeWorkspaceCursor('active', filter, { id: last.id, createdAt: last.createdAt })
+        : null,
+  }
 }
 
 /** Completed history, newest completion first, paged by an opaque boundary cursor. */
@@ -250,9 +317,7 @@ async function readyToComplete(
         row.kind === 'asks' &&
         row.id === 'open'
     )
-    const ready = rowsOf(asks?.body).find(
-      (row) => row.id === 'ready-to-complete' && row.task === thread.id && !row.sent
-    )
+    const ready = recognizedReadyRow(thread.id, scopeRef, asks)
     if (!ready?.problem || !(await isBound())) return null
     return { rowId: ready.id, draftOutcome: ready.problem }
   } catch (error) {
@@ -271,7 +336,12 @@ const WORKSPACE_SEAT_STATES: Record<string, string> = {
 }
 
 /** The workspace view; `packetOnly` skips seat projection and Vesta exchange reads. */
-export async function threadWorkspace(ctx: ThreadContext, id: string, packetOnly = false) {
+export async function threadWorkspace(
+  ctx: ThreadContext,
+  id: string,
+  packetOnly = false,
+  readCards?: ThreadCardsReader
+) {
   const { hrc } = ctx
   const work = await ctx.client()
   const thread = await readThread(work, id)
@@ -316,14 +386,16 @@ export async function threadWorkspace(ctx: ThreadContext, id: string, packetOnly
   )
   if (packetOnly) return detail
   const vesta = vestaScope(ctx.deps.c2)
-  const [{ exchanges }, busy, ready] = await Promise.all([
+  const [{ exchanges }, busy, ready, cards] = await Promise.all([
     readExchanges(work, thread, vesta),
     observeVestaBusy(hrc, vesta),
     readyToComplete(ctx, work, thread, scopeRef, Boolean(bare)),
+    readCards?.([thread]),
   ])
   return {
     ...detail,
     readyToComplete: ready,
+    ...(cards && { cards: cards.get(thread.id) }),
     vesta: { exchanges: exchanges.length, latestState: exchanges[0]?.state ?? null, busy },
     attention: { ...detail.attention, openProposals: openExchangeProposals(exchanges).length },
   }

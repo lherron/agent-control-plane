@@ -558,7 +558,6 @@
             "latestAt": null
           },
           "attention": {
-            "needsYou": [],
             "outstandingTasks": [
               {
                 "id": "T-00010",
@@ -648,7 +647,6 @@
             "latestAt": null
           },
           "attention": {
-            "needsYou": [],
             "outstandingTasks": [],
             "openProposals": 0
           },
@@ -728,7 +726,6 @@
             "latestAt": null
           },
           "attention": {
-            "needsYou": [],
             "outstandingTasks": [],
             "openProposals": 0
           },
