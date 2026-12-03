@@ -1,0 +1,67 @@
+id: agent-control-plane.thread-cards-owner-admission
+kind: invariant
+status: active
+owner_project: agent-control-plane
+scope: ACP thread Cards owner joins, hosted answer admission and progress projection
+predicate: >
+  ACP supplies C2 with current owner-backed membership per canonical origin
+  continuity and asks row. Membership uses WRKQ working and companion
+  bindings, explicit covers and exact task ancestry, and HRC's exact
+  continuity, role and lane-local work reads. Task seats match each member's
+  own canonical project slug and full task ID. Shared and bookmarked origins
+  require an explicit matching row tag. Absence in an incomplete read leaves
+  membership unknown. Independently proven rows may remain actionable when
+  their delivery authority is verified. The same origin row appears once per
+  thread regardless of membership path. C2 owns row projection, eligibility,
+  receipt and claim policy. HRC owns the origin asks record and delivery.
+  Thread detail and the Mac member supplement preserve the origin continuity,
+  row IDs, owner order and asks fence. They perform no controller tick, wake
+  or mutation. Thread detail excludes basic Cards and Ready. Completed threads
+  expose no scoped actionable Cards. Any thread decision indicator derives
+  from the current verified origin rows.
+  The dedicated scoped POST derives the canonical W from the path and refuses
+  a conflicting body value. Scoped retries use the same route. The global POST
+  refuses a supplied threadId. Hosted actions resolve saved receipts by exact
+  origin and request ID independently of membership before fresh admission.
+  Replay executes no action. Fresh answers verify the asks fence and each
+  addressed row before claiming and recheck the origin and its authority before
+  any explicit Open and again before keyed steer. Scoped answers require that
+  open W. Global exception answers require current proof in a qualifying open
+  W. One C2 claim per origin and row governs all routes and clients. Open and
+  steer preserve the exact origin, including role and lane. An unaddressable
+  home grants no claim, Open or steer. Explicit Open preserves existing
+  working, companion and standing-seat authority.
+  WRKQ thread progress remains v1 with summary, next, sources, history and
+  attribution. ACP accepts both old and retained-only records and ignores the
+  retired attention and waiting properties, including in history. Ordinary
+  task and proposal status and the existing Ready and completion authority
+  are preserved. ACP accepts retained-only progress
+  before the writer cutover. Shared field removal follows paired ordinary
+  progress, status and Ready verification, reduced-shape decoder verification,
+  and the availability receipt for the exact compatible TestFlight build in
+  Internal Testers.
+authority: Daedalus approval of T-15351 specification etag 7 in response to EN-72066, 2026-12-03
+source:
+  - wrkq:T-15351
+  - wrkq:T-15350
+  - wrkq:T-15354
+  - packages/acp-server/src/routing/param-routes.ts
+  - packages/acp-server/src/c2/controller-host.ts
+  - packages/acp-server/src/c2/hrc-adapter.ts
+  - packages/acp-server/src/c2/thread-workspace.ts
+  - packages/acp-server/src/c2/thread-reads.ts
+required_tests:
+  - T-15351 exact owner membership, partial coverage, origin identity and downgrade acceptance
+  - T-15351 hosted replay, concurrent claims, membership loss, exact delivery and unavailable-home acceptance
+  - T-15351 dual-shape consumer, retained progress and ordinary status and Ready cutover acceptance
+last_verified: >
+  2026-12-03 preimplementation design reviewed against ACP, C2 and iOS
+  source, the WRKQ and HRC owner readbacks, and the prior build 141 decoder
+  reproduction. Implementation, consumer release and installed acceptance
+  are pending.
+reopen_when:
+  - Owner membership, origin identity, row proof or partial-read semantics change
+  - Action routing, receipt, claim, Open, steer or home addressability changes
+  - Retained progress, decision authority or Ready and completion semantics change
+supersedes: []
+superseded_by: null
