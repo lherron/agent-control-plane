@@ -213,7 +213,7 @@ or `prae agent schedule status <agent>/<name>` for recent runs of one schedule.
 For an event hook, use `event-hook:<agent>/<name>`. Source files live under
 `var/agents/<agent>/schedules/` and `var/agents/<agent>/event-hooks/`.
 
-For retained ACP job data, see [ACP job history](ACP_JOBS_TASKS_USAGE.md).
+For retained ACP job data, see [ACP job history](/docs/agent-control-plane/retained-acp-job-history).
 
 ## Stale ACP inputs
 

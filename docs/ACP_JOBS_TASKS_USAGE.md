@@ -1,3 +1,13 @@
+---
+id: agent-control-plane/retained-acp-job-history
+title: Retained ACP job history
+kind: guide
+authority: descriptive
+status: active
+visibility: internal
+provenance: authored
+---
+
 # Retained ACP job history
 
 Praesidium kernel schedules and event hooks own automation. Use
