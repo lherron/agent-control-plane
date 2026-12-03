@@ -58,22 +58,24 @@ function mobileThreadRoute(
       const title = body['title']
       const note = body['note']
       const fixture = parseFixture(body['fixture'])
-      if (typeof project !== 'string' || !project.trim())
-        throw new ThreadRequestError('project_required')
-      if (typeof agent !== 'string' || !agent.trim()) throw new ThreadRequestError('agent_required')
+      let selectors: { project: string; agent: string } | undefined
+      if (project !== undefined || agent !== undefined) {
+        if (typeof project !== 'string' || !project.trim())
+          throw new ThreadRequestError('project_required')
+        if (typeof agent !== 'string' || !agent.trim())
+          throw new ThreadRequestError('agent_required')
+        selectors = { project: project.trim(), agent: agent.trim() }
+      }
       if (typeof title !== 'string' || !title.trim()) throw new ThreadRequestError('title_required')
       if (note !== undefined && typeof note !== 'string')
         throw new ThreadRequestError('note_must_be_string')
-      const result = await threads.create(
-        {
-          requestId,
-          project: project.trim(),
-          agent: agent.trim(),
-          prompt: note?.trim() || title.trim(),
-          ...(fixture ? { fixture } : {}),
-        },
-        title.trim()
-      )
+      const result = await threads.createMobile({
+        requestId,
+        title: title.trim(),
+        note: note?.trim() ?? '',
+        ...(selectors ? { selectors } : {}),
+        ...(fixture ? { fixture } : {}),
+      })
       if (result.ok || 'created' in result) return Response.json(result)
       return Response.json(result, { status: 400 })
     } catch (error) {

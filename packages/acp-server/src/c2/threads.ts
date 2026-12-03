@@ -89,6 +89,22 @@ export function missingThreadRecord(error: unknown): boolean {
 export type Thread = Awaited<ReturnType<WorkClient['wrkq']['task']['show']>>
 const LANCE = 'agent:lance'
 const TERMINAL = new Set(['completed', 'archived', 'cancelled', 'deleted'])
+function createPath(title: string, submitSlug: string) {
+  const prefix = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)
+  return `c2/threads/${prefix || 'thread'}-${submitSlug}`
+}
+function mobileCreateMismatch(error: unknown, key: string): boolean {
+  return (
+    error instanceof WorkRpcError &&
+    error.method === 'wrkq.task.create' &&
+    error.domainCode === 'WRKQ_CONFLICT' &&
+    error.data?.['idempotencyKey'] === key
+  )
+}
 export function reason(error: unknown): string {
   if (error instanceof HrcDomainError) return error.code
   if (error instanceof WorkRpcError) return error.domainCode ?? 'owner_protocol'
@@ -110,7 +126,11 @@ async function readSeatRecord(client: WorkClient, id: string) {
     })
     const scope = ext.body['scopeRef']
     return typeof scope === 'string' && dedicatedThreadId(scope) === id
-      ? { scope, mobileInitial: ext.body['mobileInitial'] === true }
+      ? {
+          scope,
+          mobileInitial: ext.body['mobileInitial'] === true,
+          coverageFromOwner: ext.body['coverageFromOwner'] === true,
+        }
       : null
   } catch (error) {
     if (error instanceof WorkRpcError && /NOT_FOUND/.test(error.domainCode ?? '')) return null
@@ -167,6 +187,15 @@ function completedBoundary(value: unknown): CompletedBoundary | null {
 }
 export function threadLine(id: string, project: string): string {
   return `This seat is Lance's thread ${id}. Read it with prae workstream get ${id}. Once you know what it is about, retitle it with prae workstream update. When Lance rules something here that binds the project, mail mable@${project}:primary yourself, reply-required, at the time.`
+}
+function vestaThreadPrompt(thread: Thread): string {
+  return [
+    `This seat is Lance's thread ${thread.id}. Read it with prae workstream get ${thread.id}.`,
+    'C2 is the execution home. Use the thread and its owner task links to determine which projects the work covers. Leave coverage unset until the work calls for it.',
+    '',
+    thread.title,
+    ...(thread.description ? ['', thread.description] : []),
+  ].join('\n')
 }
 export type ThreadsDeps = Pick<
   ResolvedAcpServerDeps,
@@ -417,6 +446,20 @@ export function createThreads(deps: ThreadsDeps) {
       }
     }
   }
+  async function verifyLegacyFixture(work: WorkClient, thread: Thread, purpose: string) {
+    const mark = await workspaceExtension(work, thread.id, 'fixture')
+    if (!mark)
+      return {
+        ok: false,
+        created: true,
+        threadId: thread.id,
+        outcome: 'fixture_mark_refused',
+        reason: 'fixture_mark_unconfirmed',
+      }
+    if (!isFixtureMark(mark) || mark.body['purpose'] !== purpose || mark.body['by'] !== LANCE)
+      throw new ThreadRequestError('fixture_mark_conflict', 409)
+    return null
+  }
   async function requireFixtureMark(work: WorkClient, thread: Thread) {
     if (
       thread.labels.includes(THREAD_FIXTURE_LABEL) &&
@@ -428,18 +471,17 @@ export function createThreads(deps: ThreadsDeps) {
     thread: Thread,
     scope: string,
     requestId: string,
-    ensure = true,
-    mobile = false
+    { ensure = true, mobileInitial = false, coverageFromOwner = false } = {}
   ) {
     const outcomes: Record<string, unknown> = {
       created: true,
       threadId: thread.id,
       seatScopeRef: scope,
     }
-    const initialKey = mobile ? `c2-thread-initial-${thread.id}` : requestId
-    const journal = mobile ? deps.interfaceStore?.c2ThreadRequests : undefined
+    const initialKey = mobileInitial ? `c2-thread-initial-${thread.id}` : requestId
+    const journal = mobileInitial ? deps.interfaceStore?.c2ThreadRequests : undefined
     try {
-      if (mobile && !journal) throw new Error('thread_initial_start_journal_unavailable')
+      if (mobileInitial && !journal) throw new Error('thread_initial_start_journal_unavailable')
       const reserved = journal?.initialStart(thread.id)
       const runs =
         journal && reserved !== 'admitted'
@@ -457,7 +499,9 @@ export function createThreads(deps: ThreadsDeps) {
           reason: 'initial_admission_unconfirmed',
         }
       } else if (reserved !== 'admitted') {
-        const text = `${threadLine(thread.id, await projectFor(thread, scope))}\n\n${thread.description}`
+        const text = coverageFromOwner
+          ? vestaThreadPrompt(thread)
+          : `${threadLine(thread.id, await projectFor(thread, scope))}\n\n${thread.description}`
         const receipt = await submitThreadPrompt(
           host(),
           scope,
@@ -509,7 +553,71 @@ export function createThreads(deps: ThreadsDeps) {
       ...outcomes,
       ok: !outcomes['work_refused'],
       outcome: outcomes['work_refused'] ? 'work_refused' : 'created',
-      ...(mobile && outcomes['work_refused'] ? { reason: 'seat_work_write_failed' } : {}),
+      ...(mobileInitial && outcomes['work_refused'] ? { reason: 'seat_work_write_failed' } : {}),
+    }
+  }
+  async function finishOwnedCreate(
+    work: WorkClient,
+    thread: Thread,
+    scope: string,
+    requestKey: string,
+    { mobileInitial = false, coverageFromOwner = false, fixture = false } = {}
+  ) {
+    const matchesBinding = async () => {
+      const saved = await readSeatRecord(work, thread.id)
+      return (
+        saved?.scope === scope &&
+        (!mobileInitial || (saved.mobileInitial && saved.coverageFromOwner === coverageFromOwner))
+      )
+    }
+    try {
+      if (!(await matchesBinding()))
+        await work.wrkq.ext.put({
+          subject: { task: thread.id },
+          ns: 'acp',
+          kind: 'thread',
+          id: 'seat',
+          body: {
+            scopeRef: scope,
+            ...(mobileInitial ? { mobileInitial: true } : {}),
+            ...(coverageFromOwner ? { coverageFromOwner: true } : {}),
+          },
+          ifMatch: 0,
+          principalRef: LANCE,
+        })
+    } catch (error) {
+      if (!mobileInitial || !(await matchesBinding().catch(() => false))) {
+        return {
+          ok: false,
+          created: true,
+          threadId: thread.id,
+          outcome: 'seat_record_refused',
+          reason: reason(error),
+        }
+      }
+    }
+    if (!mobileInitial && !fixture) return start(thread, scope, requestKey)
+
+    try {
+      const current = await readThread(work, thread.id)
+      if (current.state === 'open')
+        return start(thread, scope, requestKey, { mobileInitial: true, coverageFromOwner })
+      return {
+        ok: true,
+        created: true,
+        outcome: 'created',
+        threadId: thread.id,
+        seatScopeRef: scope,
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        created: true,
+        threadId: thread.id,
+        seatScopeRef: scope,
+        outcome: 'unknown_outcome',
+        reason: reason(error),
+      }
     }
   }
   async function openSeat(id: string, requestId: string) {
@@ -528,7 +636,12 @@ export function createThreads(deps: ThreadsDeps) {
     const everRan =
       history.some((r) => r.scopeRef === scope && r.laneRef === 'main') ||
       Boolean(seat?.continuation)
-    if (!everRan) return start(thread, scope, requestId, !seat, mobileInitial)
+    if (!everRan)
+      return start(thread, scope, requestId, {
+        ensure: !seat,
+        mobileInitial,
+        coverageFromOwner: binding.coverageFromOwner,
+      })
     try {
       if (!host().resumeContinuation) throw new Error('resume_unavailable')
       // A successor without a runtime is already resumed, including after a refused start.
@@ -686,12 +799,12 @@ export function createThreads(deps: ThreadsDeps) {
   async function visibleRows(work: WorkClient, threads: Thread[]) {
     const now = Date.now()
     const [owned, registry] = await Promise.all([
-      mapLimit(threads, 8, (thread) => seatRecord(work, thread.id)),
+      mapLimit(threads, 8, (thread) => readSeatRecord(work, thread.id)),
       loadWrkqProjectRegistry(work),
     ])
     const seats = await projectThreadSeats(
       host(),
-      new Set(owned.filter((scope) => scope !== null)),
+      new Set(owned.flatMap((binding) => (binding ? [binding.scope] : []))),
       new Set(threads.filter((_, index) => !owned[index]).map((thread) => thread.id)),
       now
     )
@@ -700,7 +813,8 @@ export function createThreads(deps: ThreadsDeps) {
     for (const project of registry) byProject.set(project.slug, project.slug)
 
     return threads.map((thread, index) => {
-      const own = owned[index] ?? null
+      const binding = owned[index]
+      const own = binding?.scope ?? null
       const assigned = own
         ? [
             byScope.get(own) ??
@@ -726,7 +840,9 @@ export function createThreads(deps: ThreadsDeps) {
       return {
         id: thread.id,
         title: thread.title,
-        projectId: byProject.get(thread.covers?.container ?? '') ?? own?.split(':')[3] ?? null,
+        projectId:
+          byProject.get(thread.covers?.container ?? '') ??
+          (binding?.coverageFromOwner ? null : (own?.split(':')[3] ?? null)),
         createdAt: thread.createdAt,
         updatedAt: thread.updatedAt,
         completedAt: thread.completedAt ?? null,
@@ -1038,7 +1154,8 @@ export function createThreads(deps: ThreadsDeps) {
     async workspace(id: string, packetOnly = false) {
       const work = await client()
       const thread = await readThread(work, id)
-      const bare = await seatRecord(work, thread.id)
+      const binding = await readSeatRecord(work, thread.id)
+      const bare = binding?.scope ?? null
       const [registry, seats] = await Promise.all([
         loadWrkqProjectRegistry(work),
         hrc && !packetOnly
@@ -1080,7 +1197,7 @@ export function createThreads(deps: ThreadsDeps) {
       const detail = await workspaceDetail(
         work,
         thread,
-        project?.slug ?? scopeRef?.split(':')[3] ?? null,
+        project?.slug ?? (binding?.coverageFromOwner ? null : (scopeRef?.split(':')[3] ?? null)),
         projected,
         (ref) => threadArtifactExists(work, thread, ref)
       )
@@ -1206,18 +1323,97 @@ export function createThreads(deps: ThreadsDeps) {
         bookmarkAvailability: 'running_standing_seats',
       }
     },
-    async create(
-      body: {
-        requestId: string
-        project?: string
-        agent?: string
-        prompt?: string
-        title?: string
-        seat?: string | null
-        fixture?: { purpose: string }
-      },
-      mobileTitle?: string
-    ) {
+    async createMobile({
+      requestId,
+      title,
+      note,
+      selectors,
+      fixture,
+    }: {
+      requestId: string
+      title: string
+      note: string
+      selectors?: { project: string; agent: string }
+      fixture?: { purpose: string }
+    }) {
+      const work = await client()
+      const key = createHash('sha256')
+        .update(`mobile-thread-create:${requestId}`)
+        .digest('hex')
+        .slice(0, 32)
+      // wrkq signs the create parameters. Include the form, selectors and fixture
+      // purpose in the path so owner replay also covers fields outside task.create.
+      const signature = createHash('sha256')
+        .update(
+          JSON.stringify([key, title, note, selectors?.project, selectors?.agent, fixture?.purpose])
+        )
+        .digest('hex')
+        .slice(0, 32)
+      const input = {
+        title,
+        kind: 'workstream' as const,
+        state: 'open' as const,
+        assigneePrincipalRef: LANCE,
+        ...(fixture ? { labels: [THREAD_FIXTURE_LABEL] } : {}),
+        principalRef: LANCE,
+        idempotencyKey: key,
+      }
+      let thread: Thread
+      let project = 'c2'
+      let agent = 'vesta'
+      let coverageFromOwner = true
+      try {
+        thread = await work.wrkq.task.create({
+          ...input,
+          path: createPath(title, `mobile-${signature}`),
+          description: note,
+        })
+      } catch (error) {
+        if (!selectors || !mobileCreateMismatch(error, key)) throw error
+        const registry = await work.wrkq.project.listView({ limit: 500 })
+        const covered = registry.items.find((entry) => entry.slug === selectors.project)
+        if (!covered) throw error
+        // This key already has a receipt. Reconstruct the old owner input
+        // independently of today's local placement and agent picker.
+        const submitSlug = createHash('sha256')
+          .update(JSON.stringify([key, selectors.agent]))
+          .digest('hex')
+          .slice(0, 32)
+        thread = await work.wrkq.task.create({
+          ...input,
+          path: createPath(title, submitSlug),
+          description: note || title,
+          covers: { container: covered.id },
+        })
+        project = selectors.project
+        agent = selectors.agent
+        coverageFromOwner = false
+      }
+      return sequenceThread(hrc ?? work, thread.id, async () => {
+        if (fixture) {
+          const result = coverageFromOwner
+            ? await prepareCreatedFixture(work, thread, fixture.purpose)
+            : await verifyLegacyFixture(work, thread, fixture.purpose)
+          if (result) return result
+          if (!coverageFromOwner && (await readThread(work, thread.id)).state !== 'open')
+            return { ok: true, created: true, outcome: 'created', threadId: thread.id }
+        }
+        const scope = `agent:${agent}:project:${project}:task:${thread.id}`
+        return finishOwnedCreate(work, thread, scope, key, {
+          mobileInitial: true,
+          coverageFromOwner,
+        })
+      })
+    },
+    async create(body: {
+      requestId: string
+      project?: string
+      agent?: string
+      prompt?: string
+      title?: string
+      seat?: string | null
+      fixture?: { purpose: string }
+    }) {
       const work = await client()
       const own = body.prompt !== undefined
       const project = body.seat ? body.seat.split(':')[3] : body.project
@@ -1229,39 +1425,18 @@ export function createThreads(deps: ThreadsDeps) {
         (!body.agent || !(await agents(project)).roster.some((a) => a.agentId === body.agent))
       )
         throw new ThreadRequestError('agent_required')
-      const title =
-        mobileTitle ??
-        (own
-          ? body.prompt?.trim().split(/\s+/).slice(0, 10).join(' ').slice(0, 100)
-          : body.title?.trim())
+      const title = own
+        ? body.prompt?.trim().split(/\s+/).slice(0, 10).join(' ').slice(0, 100)
+        : body.title?.trim()
       if (!title) throw new ThreadRequestError('title_or_prompt_required')
       // Lossless base36 encoding keeps the complete submit identity inside wrkq's slug limit.
-      const requestKey =
-        mobileTitle === undefined
-          ? body.requestId
-          : createHash('sha256')
-              .update(`mobile-thread-create:${body.requestId}`)
-              .digest('hex')
-              .slice(0, 32)
-      const submitSlug =
-        mobileTitle === undefined
-          ? BigInt(`0x${Buffer.from(requestKey).toString('hex')}`).toString(36)
-          : createHash('sha256')
-              .update(JSON.stringify([requestKey, body.agent]))
-              .digest('hex')
-              .slice(0, 32)
-      const slug = `${
-        title
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '')
-          .slice(0, 40) || 'thread'
-      }-${submitSlug}`
+      const submitSlug = BigInt(`0x${Buffer.from(body.requestId).toString('hex')}`).toString(36)
+      const path = createPath(title, submitSlug)
       if (own && body.seat) throw new ThreadRequestError('own_seat_and_bookmark_are_exclusive')
       let existingId: string | undefined
       if (body.seat) {
         try {
-          existingId = (await work.wrkq.task.show({ task: `c2/threads/${slug}` })).id
+          existingId = (await work.wrkq.task.show({ task: path })).id
         } catch (error) {
           if (!(error instanceof WorkRpcError) || !/NOT_FOUND/.test(error.domainCode ?? ''))
             throw error
@@ -1283,7 +1458,7 @@ export function createThreads(deps: ThreadsDeps) {
       const covered = registryProjects.items.find((p) => p.slug === project)
       if (!covered) throw new ThreadRequestError('project_unknown')
       const thread = await work.wrkq.task.create({
-        path: `c2/threads/${slug}`,
+        path,
         title,
         description: body.prompt ?? '',
         kind: 'workstream',
@@ -1292,7 +1467,7 @@ export function createThreads(deps: ThreadsDeps) {
         covers: { container: covered.id },
         ...(body.fixture ? { labels: [THREAD_FIXTURE_LABEL] } : {}),
         principalRef: LANCE,
-        idempotencyKey: requestKey,
+        idempotencyKey: body.requestId,
       })
       if (body.fixture) {
         const result = await prepareCreatedFixture(work, thread, body.fixture.purpose)
@@ -1300,60 +1475,9 @@ export function createThreads(deps: ThreadsDeps) {
       }
       if (own) {
         const scope = `agent:${body.agent}:project:${project}:task:${thread.id}`
-        try {
-          const existing = await seatRecord(work, thread.id)
-          if (existing !== scope)
-            await work.wrkq.ext.put({
-              subject: { task: thread.id },
-              ns: 'acp',
-              kind: 'thread',
-              id: 'seat',
-              body: {
-                scopeRef: scope,
-                ...(mobileTitle === undefined ? {} : { mobileInitial: true }),
-              },
-              ifMatch: 0,
-              principalRef: LANCE,
-            })
-        } catch (error) {
-          if (
-            mobileTitle === undefined ||
-            !(await seatRecord(work, thread.id).then(
-              (saved) => saved === scope,
-              () => false
-            ))
-          ) {
-            return {
-              ok: false,
-              created: true,
-              threadId: thread.id,
-              outcome: 'seat_record_refused',
-              reason: reason(error),
-            }
-          }
-        }
-        if (mobileTitle === undefined && !body.fixture) return start(thread, scope, requestKey)
-
-        try {
-          const current = await readThread(work, thread.id)
-          if (current.state === 'open') return start(thread, scope, requestKey, true, true)
-          return {
-            ok: true,
-            created: true,
-            outcome: 'created',
-            threadId: thread.id,
-            seatScopeRef: scope,
-          }
-        } catch (error) {
-          return {
-            ok: false,
-            created: true,
-            threadId: thread.id,
-            seatScopeRef: scope,
-            outcome: 'unknown_outcome',
-            reason: reason(error),
-          }
-        }
+        return finishOwnedCreate(work, thread, scope, body.requestId, {
+          fixture: Boolean(body.fixture),
+        })
       }
       if (body.seat) {
         try {
