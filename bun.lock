@@ -6,12 +6,12 @@
       "name": "agent-control-plane",
       "dependencies": {
         "@wrkq/client": "latest",
-        "agent-spaces": "0.1.1-dev.20261202144758",
-        "spaces-execution": "0.1.1-dev.20261202144758",
-        "spaces-harness-claude": "0.1.1-dev.20261202144758",
-        "spaces-harness-codex": "0.1.1-dev.20261202144758",
-        "spaces-harness-pi": "0.1.1-dev.20261202144758",
-        "spaces-harness-pi-sdk": "0.1.1-dev.20261202144758",
+        "agent-spaces": "0.1.1-dev.20261203120020",
+        "spaces-execution": "0.1.1-dev.20261203120020",
+        "spaces-harness-claude": "0.1.1-dev.20261203120020",
+        "spaces-harness-codex": "0.1.1-dev.20261203120020",
+        "spaces-harness-pi": "0.1.1-dev.20261203120020",
+        "spaces-harness-pi-sdk": "0.1.1-dev.20261203120020",
       },
       "devDependencies": {
         "@biomejs/biome": "^1.9.4",
@@ -59,10 +59,10 @@
         "acp-interface-store": "*",
         "acp-ops-projection": "*",
         "acp-server": "*",
-        "agent-action-render": "0.5.13-dev.20261203085823",
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-action-render": "0.5.13-dev.20261203144821",
+        "agent-scope": "0.1.1-dev.20261203120020",
         "chalk": "^5.6.2",
-        "cli-kit": "0.1.1-dev.20261202144758",
+        "cli-kit": "0.1.1-dev.20261203120020",
         "commander": "^14.0.0",
         "gateway-discord": "*",
       },
@@ -77,7 +77,7 @@
       "version": "0.1.0",
       "dependencies": {
         "acp-core": "workspace:*",
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-scope": "0.1.1-dev.20261203120020",
         "better-sqlite3": "^11.10.0",
       },
       "devDependencies": {
@@ -90,7 +90,7 @@
       "name": "acp-core",
       "version": "0.1.0",
       "dependencies": {
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-scope": "0.1.1-dev.20261203120020",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -107,11 +107,11 @@
         "acp-interface-store": "*",
         "acp-server": "*",
         "acp-state-store": "*",
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-scope": "0.1.1-dev.20261203120020",
         "coordination-substrate": "*",
-        "hrc-core": "0.5.13-dev.20261203085823",
-        "hrc-sdk": "0.5.13-dev.20261203085823",
-        "spaces-runtime": "0.1.1-dev.20261202144758",
+        "hrc-core": "0.5.13-dev.20261203144821",
+        "hrc-sdk": "0.5.13-dev.20261203144821",
+        "spaces-runtime": "0.1.1-dev.20261203120020",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -123,7 +123,7 @@
       "version": "0.1.0",
       "dependencies": {
         "acp-core": "*",
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-scope": "0.1.1-dev.20261203120020",
         "better-sqlite3": "^11.10.0",
       },
       "devDependencies": {
@@ -136,8 +136,8 @@
       "name": "acp-ops-projection",
       "version": "0.1.0",
       "dependencies": {
-        "agent-action-render": "0.5.13-dev.20261203085823",
-        "hrc-core": "0.5.13-dev.20261203085823",
+        "agent-action-render": "0.5.13-dev.20261203144821",
+        "hrc-core": "0.5.13-dev.20261203144821",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -170,14 +170,14 @@
         "acp-core": "*",
         "acp-interface-store": "*",
         "acp-state-store": "*",
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-scope": "0.1.1-dev.20261203120020",
         "ajv": "8.20.0",
         "coordination-substrate": "*",
-        "hrc-core": "0.5.13-dev.20261203085823",
-        "hrc-sdk": "0.5.13-dev.20261203085823",
-        "spaces-aspc": "0.1.1-dev.20261202144758",
-        "spaces-aspc-protocol": "0.1.1-dev.20261202144758",
-        "spaces-runtime": "0.1.1-dev.20261202144758",
+        "hrc-core": "0.5.13-dev.20261203144821",
+        "hrc-sdk": "0.5.13-dev.20261203144821",
+        "spaces-aspc": "0.1.1-dev.20261203120020",
+        "spaces-aspc-protocol": "0.1.1-dev.20261203120020",
+        "spaces-runtime": "0.1.1-dev.20261203120020",
         "wrkq-lib": "*",
       },
       "devDependencies": {
@@ -190,9 +190,9 @@
       "version": "0.1.0",
       "dependencies": {
         "acp-core": "*",
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-scope": "0.1.1-dev.20261203120020",
         "better-sqlite3": "^11.10.0",
-        "hrc-core": "0.5.13-dev.20261203085823",
+        "hrc-core": "0.5.13-dev.20261203144821",
       },
       "devDependencies": {
         "@types/better-sqlite3": "^7.6.12",
@@ -233,7 +233,7 @@
       "version": "0.1.0",
       "dependencies": {
         "acp-core": "*",
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-scope": "0.1.1-dev.20261203120020",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -251,12 +251,12 @@
         "acp-core": "*",
         "acp-interface-store": "*",
         "acp-ops-projection": "*",
-        "agent-action-render": "0.5.13-dev.20261203085823",
-        "agent-scope": "0.1.1-dev.20261202144758",
+        "agent-action-render": "0.5.13-dev.20261203144821",
+        "agent-scope": "0.1.1-dev.20261203120020",
         "discord.js": "^14.16.0",
-        "hrc-frame-render": "0.5.13-dev.20261203085823",
-        "spaces-aspc-protocol": "0.1.1-dev.20261202144758",
-        "spaces-runtime": "0.1.1-dev.20261202144758",
+        "hrc-frame-render": "0.5.13-dev.20261203144821",
+        "spaces-aspc-protocol": "0.1.1-dev.20261203120020",
+        "spaces-runtime": "0.1.1-dev.20261203120020",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -270,9 +270,9 @@
         "gateway-ios": "./src/main.ts",
       },
       "dependencies": {
-        "agent-scope": "0.1.1-dev.20261202144758",
-        "hrc-core": "0.5.13-dev.20261203085823",
-        "hrc-sdk": "0.5.13-dev.20261203085823",
+        "agent-scope": "0.1.1-dev.20261203120020",
+        "hrc-core": "0.5.13-dev.20261203144821",
+        "hrc-sdk": "0.5.13-dev.20261203144821",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -287,8 +287,8 @@
       },
       "dependencies": {
         "acp-core": "*",
-        "agent-scope": "0.1.1-dev.20261202144758",
-        "hrc-sdk": "0.5.13-dev.20261203085823",
+        "agent-scope": "0.1.1-dev.20261203120020",
+        "hrc-sdk": "0.5.13-dev.20261203144821",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -324,26 +324,26 @@
   },
   "overrides": {
     "@types/bun": "1.4.5",
-    "agent-action-render": "0.5.13-dev.20261203085823",
-    "agent-scope": "0.1.1-dev.20261202144758",
-    "agent-spaces": "0.1.1-dev.20261202144758",
-    "cli-kit": "0.1.1-dev.20261202144758",
-    "hrc-core": "0.5.13-dev.20261203085823",
-    "hrc-frame-render": "0.5.13-dev.20261203085823",
-    "hrc-sdk": "0.5.13-dev.20261203085823",
-    "spaces-aspc": "0.1.1-dev.20261202144758",
-    "spaces-aspc-protocol": "0.1.1-dev.20261202144758",
-    "spaces-config": "0.1.1-dev.20261202144758",
-    "spaces-execution": "0.1.1-dev.20261202144758",
-    "spaces-harness-broker-client": "0.1.1-dev.20261202144758",
-    "spaces-harness-broker-protocol": "0.1.1-dev.20261202144758",
-    "spaces-harness-claude": "0.1.1-dev.20261202144758",
-    "spaces-harness-codex": "0.1.1-dev.20261202144758",
-    "spaces-harness-muse": "0.1.1-dev.20261202144758",
-    "spaces-harness-pi": "0.1.1-dev.20261202144758",
-    "spaces-harness-pi-sdk": "0.1.1-dev.20261202144758",
-    "spaces-runtime": "0.1.1-dev.20261202144758",
-    "spaces-runtime-contracts": "0.1.1-dev.20261202144758",
+    "agent-action-render": "0.5.13-dev.20261203144821",
+    "agent-scope": "0.1.1-dev.20261203120020",
+    "agent-spaces": "0.1.1-dev.20261203120020",
+    "cli-kit": "0.1.1-dev.20261203120020",
+    "hrc-core": "0.5.13-dev.20261203144821",
+    "hrc-frame-render": "0.5.13-dev.20261203144821",
+    "hrc-sdk": "0.5.13-dev.20261203144821",
+    "spaces-aspc": "0.1.1-dev.20261203120020",
+    "spaces-aspc-protocol": "0.1.1-dev.20261203120020",
+    "spaces-config": "0.1.1-dev.20261203120020",
+    "spaces-execution": "0.1.1-dev.20261203120020",
+    "spaces-harness-broker-client": "0.1.1-dev.20261203120020",
+    "spaces-harness-broker-protocol": "0.1.1-dev.20261203120020",
+    "spaces-harness-claude": "0.1.1-dev.20261203120020",
+    "spaces-harness-codex": "0.1.1-dev.20261203120020",
+    "spaces-harness-muse": "0.1.1-dev.20261203120020",
+    "spaces-harness-pi": "0.1.1-dev.20261203120020",
+    "spaces-harness-pi-sdk": "0.1.1-dev.20261203120020",
+    "spaces-runtime": "0.1.1-dev.20261203120020",
+    "spaces-runtime-contracts": "0.1.1-dev.20261203120020",
   },
   "packages": {
     "@anthropic-ai/claude-agent-sdk": ["@anthropic-ai/claude-agent-sdk@0.1.77", "http://mini:4873/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.1.77.tgz", { "optionalDependencies": { "@img/sharp-darwin-arm64": "^0.33.5", "@img/sharp-darwin-x64": "^0.33.5", "@img/sharp-linux-arm": "^0.33.5", "@img/sharp-linux-arm64": "^0.33.5", "@img/sharp-linux-x64": "^0.33.5", "@img/sharp-linuxmusl-arm64": "^0.33.5", "@img/sharp-linuxmusl-x64": "^0.33.5", "@img/sharp-win32-x64": "^0.33.5" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-ZEjWQtkoB2MEY6K16DWMmF+8OhywAynH0m08V265cerbZ8xPD/2Ng2jPzbbO40mPeFSsMDJboShL+a3aObP0Jg=="],
@@ -810,13 +810,13 @@
 
     "adapter-jsonrpc-stdio": ["adapter-jsonrpc-stdio@0.0.0-dev.20261023124042", "http://mini:4873/adapter-jsonrpc-stdio/-/adapter-jsonrpc-stdio-0.0.0-dev.20261023124042.tgz", { "dependencies": { "cap-rpc": "0.0.0-dev.20261023124042", "capability-protocol": "0.0.0-dev.20261023124042", "invoke-engine": "0.0.0-dev.20261023124042" } }, "sha512-iOrLIG8azV8lkpVZkZ8Q0YqLlNWIUaBHuoRQUUV8KBGUNJXtSuKEO6JTg5Nt6j7VAuHeN09FhWRJ6Rsy3bbFZQ=="],
 
-    "agent-action-render": ["agent-action-render@0.5.13-dev.20261203085823", "http://mini:4873/agent-action-render/-/agent-action-render-0.5.13-dev.20261203085823.tgz", {}, "sha512-Ymkzkb84hWGLChifsAKLOucTWkbOfk5pPwabXMCsg4CFgDzZvELvPEV43vd0BrChno41Wm4Tju4rOUfIuEdfuw=="],
+    "agent-action-render": ["agent-action-render@0.5.13-dev.20261203144821", "http://mini:4873/agent-action-render/-/agent-action-render-0.5.13-dev.20261203144821.tgz", {}, "sha512-9gvmcbCAdGPmbs+onTaahLpKE/Vt7mIHSmik31AZbf7Kh5DYWZkSJnARzOjOxU+5SXsvztJ5BzZ9Etl7PGbukQ=="],
 
     "agent-base": ["agent-base@9.0.0", "http://mini:4873/agent-base/-/agent-base-9.0.0.tgz", {}, "sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA=="],
 
-    "agent-scope": ["agent-scope@0.1.1-dev.20261202144758", "http://mini:4873/agent-scope/-/agent-scope-0.1.1-dev.20261202144758.tgz", {}, "sha512-Fx+ljw/nE9964ReL3w/tQHzdxS5S5vNDOpy6xLTczdYVsm0r9oNvCgnbM9uZVpEnlSKfzBcbzz1R61QsR0F2Zg=="],
+    "agent-scope": ["agent-scope@0.1.1-dev.20261203120020", "http://mini:4873/agent-scope/-/agent-scope-0.1.1-dev.20261203120020.tgz", {}, "sha512-u1zr6aF9G1Ml+OVuNtXBhlIIqov2V4yXCEf1YjIklMWFUcUaFGr8afy1yeG/f1D2RzWGuiMzpmlJaV1fdmmkzA=="],
 
-    "agent-spaces": ["agent-spaces@0.1.1-dev.20261202144758", "http://mini:4873/agent-spaces/-/agent-spaces-0.1.1-dev.20261202144758.tgz", { "dependencies": { "agent-scope": "0.1.1-dev.20261202144758", "spaces-config": "0.1.1-dev.20261202144758", "spaces-harness-broker-client": "0.1.1-dev.20261202144758", "spaces-harness-broker-protocol": "0.1.1-dev.20261202144758", "spaces-runtime": "0.1.1-dev.20261202144758", "spaces-runtime-contracts": "0.1.1-dev.20261202144758" } }, "sha512-IbnZj7k0KjvIyQoRkEfT2Qk1CF3p3Zmo7XLYqAafY4RLnjSz6wszGQzsBz8F2EddOHwxvvt/6gRAxlFXmZWNqw=="],
+    "agent-spaces": ["agent-spaces@0.1.1-dev.20261203120020", "http://mini:4873/agent-spaces/-/agent-spaces-0.1.1-dev.20261203120020.tgz", { "dependencies": { "agent-scope": "0.1.1-dev.20261203120020", "spaces-config": "0.1.1-dev.20261203120020", "spaces-harness-broker-client": "0.1.1-dev.20261203120020", "spaces-harness-broker-protocol": "0.1.1-dev.20261203120020", "spaces-runtime": "0.1.1-dev.20261203120020", "spaces-runtime-contracts": "0.1.1-dev.20261203120020" } }, "sha512-4Tj8hOjBNlbBj9+Kcjq7FiOqGUFHrtqY5pxpOih8ZE0T5FEivzW0oFulH1wPYMGooRoNIb5qB3Z1aD7EyFBaeQ=="],
 
     "ajv": ["ajv@8.20.0", "http://mini:4873/ajv/-/ajv-8.20.0.tgz", { "dependencies": { "fast-deep-equal": "^3.1.3", "fast-uri": "^3.0.1", "json-schema-traverse": "^1.0.0", "require-from-string": "^2.0.2" } }, "sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA=="],
 
@@ -880,7 +880,7 @@
 
     "cli-highlight": ["cli-highlight@2.1.11", "http://mini:4873/cli-highlight/-/cli-highlight-2.1.11.tgz", { "dependencies": { "chalk": "^4.0.0", "highlight.js": "^10.7.1", "mz": "^2.4.0", "parse5": "^5.1.1", "parse5-htmlparser2-tree-adapter": "^6.0.0", "yargs": "^16.0.0" }, "bin": { "highlight": "bin/highlight" } }, "sha512-9KDcoEVwyUXrjcJNvHD0NFc/hiwe/WPVYIleQh2O1N2Zro5gWJZ/K+3DGn8w8P/F6FxOgzyC5bxDyHIgCSPhGg=="],
 
-    "cli-kit": ["cli-kit@0.1.1-dev.20261202144758", "http://mini:4873/cli-kit/-/cli-kit-0.1.1-dev.20261202144758.tgz", { "dependencies": { "commander": "^14.0.0" } }, "sha512-TfqRAEB7JnoVSmAEpojQ5rQxJWEENE6HXgFYF70ACqPQS1rBsIgc0Ev5s5yayqMcdYzgYs0txRiee5WtL8DlAg=="],
+    "cli-kit": ["cli-kit@0.1.1-dev.20261203120020", "http://mini:4873/cli-kit/-/cli-kit-0.1.1-dev.20261203120020.tgz", { "dependencies": { "commander": "^14.0.0" } }, "sha512-0xp30bahLyDeYlkd6lRjj0wnf87Px1utIZ1tRVxea7LExbW98uE4iPNi7+LNsP8nLdLn8ajat0CeJLVoKQrbQw=="],
 
     "cliui": ["cliui@7.0.4", "http://mini:4873/cliui/-/cliui-7.0.4.tgz", { "dependencies": { "string-width": "^4.2.0", "strip-ansi": "^6.0.0", "wrap-ansi": "^7.0.0" } }, "sha512-OcRE68cOsVMXp1Yvonl/fzkQOyjLSu/8bhPDfQt0e0/Eb283TKP20Fs2MqoPsr9SwA595rRCA+QMzYc9nBP+JQ=="],
 
@@ -1006,11 +1006,11 @@
 
     "hosted-git-info": ["hosted-git-info@9.0.3", "http://mini:4873/hosted-git-info/-/hosted-git-info-9.0.3.tgz", { "dependencies": { "lru-cache": "^11.1.0" } }, "sha512-Hc+ghLoSt6QaYZUv0WBiIvmMDZuZZ7oaDvdH8MbfOO4lOsxdXLEvuC6ePoGs9H1X9oCLyq6+NVN0MKqD+ydxyg=="],
 
-    "hrc-core": ["hrc-core@0.5.13-dev.20261203085823", "http://mini:4873/hrc-core/-/hrc-core-0.5.13-dev.20261203085823.tgz", { "dependencies": { "agent-scope": "latest", "spaces-runtime-contracts": "latest" } }, "sha512-bVi7sZTrO9kgtYo7YW8SdqCtBgTCvCYiB6hCzWc36Z5d+FIp1/VVS1O2DN9dv+mQMwxA0mMmvbcqtZ7XaDXxOQ=="],
+    "hrc-core": ["hrc-core@0.5.13-dev.20261203144821", "http://mini:4873/hrc-core/-/hrc-core-0.5.13-dev.20261203144821.tgz", { "dependencies": { "agent-scope": "latest", "spaces-runtime-contracts": "latest" } }, "sha512-4g0/qEKqIXIzaM5wQx3PqVU1B0UryqXqyuTaWFE1RLwz42OMwtzG/+RlDs1A9IPqrIpYo/4ywzc7FzWgHBLjyA=="],
 
-    "hrc-frame-render": ["hrc-frame-render@0.5.13-dev.20261203085823", "http://mini:4873/hrc-frame-render/-/hrc-frame-render-0.5.13-dev.20261203085823.tgz", { "dependencies": { "agent-action-render": "0.5.13-dev.20261203085823", "agent-scope": "latest" } }, "sha512-x6eyYllSOLT92ehy4zgJq9vEhMvG8697ydVgDkKo8YYEtuzG03OiEgMJDc7A/8hwBUukmCbYoTuxvIt56kX8pQ=="],
+    "hrc-frame-render": ["hrc-frame-render@0.5.13-dev.20261203144821", "http://mini:4873/hrc-frame-render/-/hrc-frame-render-0.5.13-dev.20261203144821.tgz", { "dependencies": { "agent-action-render": "0.5.13-dev.20261203144821", "agent-scope": "latest" } }, "sha512-Cpnvdv2tCfh3/khhCbRQFdts/h7TuoQ8a093JMKN/MIO8+rSC7NfT6PowbEnzvqcJHnk4xLyOwhHUpmZEJJnGQ=="],
 
-    "hrc-sdk": ["hrc-sdk@0.5.13-dev.20261203085823", "http://mini:4873/hrc-sdk/-/hrc-sdk-0.5.13-dev.20261203085823.tgz", { "dependencies": { "agent-scope": "latest", "hrc-core": "0.5.13-dev.20261203085823", "spaces-harness-broker-protocol": "latest" } }, "sha512-8VO7AeS2JwJh88gQNzG4v2dHWCBiwadnieOuEJH9ypDRqBKfiH1LV2HPkZcfQYJdpXKi2lXorhwE+cUHThjgYw=="],
+    "hrc-sdk": ["hrc-sdk@0.5.13-dev.20261203144821", "http://mini:4873/hrc-sdk/-/hrc-sdk-0.5.13-dev.20261203144821.tgz", { "dependencies": { "agent-scope": "latest", "hrc-core": "0.5.13-dev.20261203144821", "spaces-harness-broker-protocol": "latest" } }, "sha512-NsYWXLogI13+N44uVrUliclhlHgmohtUmMKArfVETeo1WWxWc4PcelNAiiURgcfkCF7uk72meBNEoZbyVf3v+g=="],
 
     "hrc-viewer": ["hrc-viewer@workspace:packages/hrc-viewer"],
 
@@ -1244,31 +1244,31 @@
 
     "source-map-js": ["source-map-js@1.2.1", "http://mini:4873/source-map-js/-/source-map-js-1.2.1.tgz", {}, "sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA=="],
 
-    "spaces-aspc": ["spaces-aspc@0.1.1-dev.20261202144758", "http://mini:4873/spaces-aspc/-/spaces-aspc-0.1.1-dev.20261202144758.tgz", { "dependencies": { "agent-spaces": "0.1.1-dev.20261202144758", "spaces-aspc-protocol": "0.1.1-dev.20261202144758", "spaces-config": "0.1.1-dev.20261202144758", "spaces-execution": "0.1.1-dev.20261202144758", "spaces-harness-broker-client": "0.1.1-dev.20261202144758", "spaces-harness-broker-protocol": "0.1.1-dev.20261202144758", "spaces-runtime-contracts": "0.1.1-dev.20261202144758" }, "bin": { "aspc": "bin/aspc.js" } }, "sha512-IQL4fHSfnX85mh5SqYBA2g6ldCCt2LTin6tslfwhLUM5zrLOlzjQsmS0Tp7kdAigMFgKmmj40CW3bLqF8oquuQ=="],
+    "spaces-aspc": ["spaces-aspc@0.1.1-dev.20261203120020", "http://mini:4873/spaces-aspc/-/spaces-aspc-0.1.1-dev.20261203120020.tgz", { "dependencies": { "agent-spaces": "0.1.1-dev.20261203120020", "spaces-aspc-protocol": "0.1.1-dev.20261203120020", "spaces-config": "0.1.1-dev.20261203120020", "spaces-execution": "0.1.1-dev.20261203120020", "spaces-harness-broker-client": "0.1.1-dev.20261203120020", "spaces-harness-broker-protocol": "0.1.1-dev.20261203120020", "spaces-runtime-contracts": "0.1.1-dev.20261203120020" }, "bin": { "aspc": "bin/aspc.js" } }, "sha512-/RJ8AJALS9WmtiH8l+wPmmXWlVsJS2dZgIiBkcAzzlNw89LO2fk1qoSGu7LSJuqP+0nF5J7o3qjXXWl/kqSdSg=="],
 
-    "spaces-aspc-protocol": ["spaces-aspc-protocol@0.1.1-dev.20261202144758", "http://mini:4873/spaces-aspc-protocol/-/spaces-aspc-protocol-0.1.1-dev.20261202144758.tgz", { "dependencies": { "spaces-harness-broker-client": "0.1.1-dev.20261202144758", "spaces-harness-broker-protocol": "0.1.1-dev.20261202144758", "spaces-runtime-contracts": "0.1.1-dev.20261202144758" } }, "sha512-KLjc+scUR2HtueYDOr0cFYPJa7z9WrapqSgz7TjaLrom9PQ24lhzX2KlGySVE19NKnm+Hzsfm2bD3sdXDSCcjA=="],
+    "spaces-aspc-protocol": ["spaces-aspc-protocol@0.1.1-dev.20261203120020", "http://mini:4873/spaces-aspc-protocol/-/spaces-aspc-protocol-0.1.1-dev.20261203120020.tgz", { "dependencies": { "spaces-harness-broker-client": "0.1.1-dev.20261203120020", "spaces-harness-broker-protocol": "0.1.1-dev.20261203120020", "spaces-runtime-contracts": "0.1.1-dev.20261203120020" } }, "sha512-aVXW6ZjdeaYWNks9uZW03OzDAgID25mRvZWecK/z0eY5We8TBfopmy3AXP0ak/4ORsCPUt8rY/mD884yYmj3JQ=="],
 
-    "spaces-config": ["spaces-config@0.1.1-dev.20261202144758", "http://mini:4873/spaces-config/-/spaces-config-0.1.1-dev.20261202144758.tgz", { "dependencies": { "@iarna/toml": "^2.2.5", "agent-scope": "0.1.1-dev.20261202144758", "ajv": "^8.17.1", "ajv-formats": "^3.0.1", "proper-lockfile": "^4.1.2", "semver": "^7.7.2", "spaces-runtime-contracts": "0.1.1-dev.20261202144758" } }, "sha512-khgbVNSRFdOjlSyseDgK6twAwRWSVT6OLXWse/Mgc8ag9y2DJLCbMrErTeWbf7YDjJM1A00ay8IhUqzKzWnemw=="],
+    "spaces-config": ["spaces-config@0.1.1-dev.20261203120020", "http://mini:4873/spaces-config/-/spaces-config-0.1.1-dev.20261203120020.tgz", { "dependencies": { "@iarna/toml": "^2.2.5", "agent-scope": "0.1.1-dev.20261203120020", "ajv": "^8.17.1", "ajv-formats": "^3.0.1", "proper-lockfile": "^4.1.2", "semver": "^7.7.2", "spaces-runtime-contracts": "0.1.1-dev.20261203120020" } }, "sha512-Ln/fXrUInkmlxrHScQuz/cuJHODHi6YiIOuXrq56P5TOujPL/rfB6OcyawibJLdtAHJytWccchOUgsRyuHqn0w=="],
 
-    "spaces-execution": ["spaces-execution@0.1.1-dev.20261202144758", "http://mini:4873/spaces-execution/-/spaces-execution-0.1.1-dev.20261202144758.tgz", { "dependencies": { "chalk": "^5.3.0", "spaces-config": "0.1.1-dev.20261202144758", "spaces-harness-claude": "0.1.1-dev.20261202144758", "spaces-harness-codex": "0.1.1-dev.20261202144758", "spaces-harness-muse": "0.1.1-dev.20261202144758", "spaces-harness-pi": "0.1.1-dev.20261202144758", "spaces-harness-pi-sdk": "0.1.1-dev.20261202144758", "spaces-runtime": "0.1.1-dev.20261202144758", "spaces-runtime-contracts": "0.1.1-dev.20261202144758" } }, "sha512-cHQaCUN2MX0EgaGBK9yXEfdk471MD3YsXqyQ+rKYk+RkYMqMR5A1NNSXucffRHPZBpM5N9FAAzft5ndzptXzuA=="],
+    "spaces-execution": ["spaces-execution@0.1.1-dev.20261203120020", "http://mini:4873/spaces-execution/-/spaces-execution-0.1.1-dev.20261203120020.tgz", { "dependencies": { "chalk": "^5.3.0", "spaces-config": "0.1.1-dev.20261203120020", "spaces-harness-claude": "0.1.1-dev.20261203120020", "spaces-harness-codex": "0.1.1-dev.20261203120020", "spaces-harness-muse": "0.1.1-dev.20261203120020", "spaces-harness-pi": "0.1.1-dev.20261203120020", "spaces-harness-pi-sdk": "0.1.1-dev.20261203120020", "spaces-runtime": "0.1.1-dev.20261203120020", "spaces-runtime-contracts": "0.1.1-dev.20261203120020" } }, "sha512-sJghKufQZdebQP2h7JesOPGqrd31FzWJj2diVlUY7G/YUprH4rhq9fJyiZuNuOz3ir3kSi5xJllnJrQDQ3UOLA=="],
 
-    "spaces-harness-broker-client": ["spaces-harness-broker-client@0.1.1-dev.20261202144758", "http://mini:4873/spaces-harness-broker-client/-/spaces-harness-broker-client-0.1.1-dev.20261202144758.tgz", { "dependencies": { "spaces-harness-broker-protocol": "0.1.1-dev.20261202144758" } }, "sha512-9cQM0KV3BUjSj41QTCeZzlMJozxprQiSDHJQZc8gL4pLxkMyBVOz80iZPb3rz+nJhmPxLnzHS9+/t4vq7cIMPQ=="],
+    "spaces-harness-broker-client": ["spaces-harness-broker-client@0.1.1-dev.20261203120020", "http://mini:4873/spaces-harness-broker-client/-/spaces-harness-broker-client-0.1.1-dev.20261203120020.tgz", { "dependencies": { "spaces-harness-broker-protocol": "0.1.1-dev.20261203120020" } }, "sha512-X+DXfBLRDu+mpPARmwmF/1bhu8r0NUwtay1Eck7Gq5VeoXa3J5u/xUQd8NgHAPdws/qv88RZQhieGemGKH8FWg=="],
 
-    "spaces-harness-broker-protocol": ["spaces-harness-broker-protocol@0.1.1-dev.20261202144758", "http://mini:4873/spaces-harness-broker-protocol/-/spaces-harness-broker-protocol-0.1.1-dev.20261202144758.tgz", {}, "sha512-DpUB4nCUOVUr3dQ2V+Jc59r64mEMYKohj80VStqTyBOEzHtK1qBT2l0X2nni8gelZTpfvY5rFT/2cBnzpa1aEQ=="],
+    "spaces-harness-broker-protocol": ["spaces-harness-broker-protocol@0.1.1-dev.20261203120020", "http://mini:4873/spaces-harness-broker-protocol/-/spaces-harness-broker-protocol-0.1.1-dev.20261203120020.tgz", {}, "sha512-3oMAEUeLcl0blkJ0X0nnVVZNqxNXjjZuhGnzzL5/gLBL2UrkuFIHp3zc1YwbcMf/NJ7U9LRsani31dxOHnw4EQ=="],
 
-    "spaces-harness-claude": ["spaces-harness-claude@0.1.1-dev.20261202144758", "http://mini:4873/spaces-harness-claude/-/spaces-harness-claude-0.1.1-dev.20261202144758.tgz", { "dependencies": { "@anthropic-ai/claude-agent-sdk": "^0.1.72", "spaces-config": "0.1.1-dev.20261202144758", "spaces-runtime": "0.1.1-dev.20261202144758" } }, "sha512-AHjB4ZUobJ7lUE6ojRcMiElEwDbvC4CYT787wpObxt60Me8YhXSpx/iVamF2gwM6quJqOpBsqJuracCeOBMlew=="],
+    "spaces-harness-claude": ["spaces-harness-claude@0.1.1-dev.20261203120020", "http://mini:4873/spaces-harness-claude/-/spaces-harness-claude-0.1.1-dev.20261203120020.tgz", { "dependencies": { "@anthropic-ai/claude-agent-sdk": "^0.1.72", "spaces-config": "0.1.1-dev.20261203120020", "spaces-runtime": "0.1.1-dev.20261203120020" } }, "sha512-stnlB85aHTwlG8d0cObTqQAquX7uKHsvwKnAqVFfUyIPIUfatpjYyQz359Dlh12gx7cVe5NM4PXnO31764fLbA=="],
 
-    "spaces-harness-codex": ["spaces-harness-codex@0.1.1-dev.20261202144758", "http://mini:4873/spaces-harness-codex/-/spaces-harness-codex-0.1.1-dev.20261202144758.tgz", { "dependencies": { "@iarna/toml": "^2.2.5", "spaces-config": "0.1.1-dev.20261202144758", "spaces-runtime": "0.1.1-dev.20261202144758", "spaces-runtime-contracts": "0.1.1-dev.20261202144758" } }, "sha512-gt/hXX+wW49CovG3KVIi7x+oZXuXasUv0E0BblmY+TwR9SY/4yMMVjsEx2ZKKLNIXbpw/exczlR6ihO4lqZJfA=="],
+    "spaces-harness-codex": ["spaces-harness-codex@0.1.1-dev.20261203120020", "http://mini:4873/spaces-harness-codex/-/spaces-harness-codex-0.1.1-dev.20261203120020.tgz", { "dependencies": { "@iarna/toml": "^2.2.5", "spaces-config": "0.1.1-dev.20261203120020", "spaces-runtime": "0.1.1-dev.20261203120020", "spaces-runtime-contracts": "0.1.1-dev.20261203120020" } }, "sha512-Df2kU489EjEIdfKWp0MWAm82AIAuu30SIY77q2MXzrPkYkCGDoGeBTEUjQRo9Kb+mKdOy+48QNCLLRbMjp6+xg=="],
 
-    "spaces-harness-muse": ["spaces-harness-muse@0.1.1-dev.20261202144758", "http://mini:4873/spaces-harness-muse/-/spaces-harness-muse-0.1.1-dev.20261202144758.tgz", { "dependencies": { "spaces-config": "0.1.1-dev.20261202144758", "spaces-runtime": "0.1.1-dev.20261202144758", "spaces-runtime-contracts": "0.1.1-dev.20261202144758" } }, "sha512-CQNfVFWaepn3FgTAsdfRTE4x3S56pdxpySuQJYh65S8M/O6WKpZ9O2535LfhKtVxKqpQxaUmiqEb63fhjmiqpQ=="],
+    "spaces-harness-muse": ["spaces-harness-muse@0.1.1-dev.20261203120020", "http://mini:4873/spaces-harness-muse/-/spaces-harness-muse-0.1.1-dev.20261203120020.tgz", { "dependencies": { "spaces-config": "0.1.1-dev.20261203120020", "spaces-runtime": "0.1.1-dev.20261203120020", "spaces-runtime-contracts": "0.1.1-dev.20261203120020" } }, "sha512-hlHN2e4rv0jImx/ynUV+7aJ/OnjHnlwreTK3ptjNzzmhYCtynwolH0H4WebVlnCF0+5bCx9RF7c7enZRus2mpg=="],
 
-    "spaces-harness-pi": ["spaces-harness-pi@0.1.1-dev.20261202144758", "http://mini:4873/spaces-harness-pi/-/spaces-harness-pi-0.1.1-dev.20261202144758.tgz", { "dependencies": { "spaces-config": "0.1.1-dev.20261202144758", "spaces-runtime": "0.1.1-dev.20261202144758" } }, "sha512-RmUg6h+A+NEn/laHIvDOoRwT3vo9KIzEZRO/MPQtirPwyMmzXWbKsShKOg5la1niscWYc0+2x9+jnoTCW+QuRA=="],
+    "spaces-harness-pi": ["spaces-harness-pi@0.1.1-dev.20261203120020", "http://mini:4873/spaces-harness-pi/-/spaces-harness-pi-0.1.1-dev.20261203120020.tgz", { "dependencies": { "spaces-config": "0.1.1-dev.20261203120020", "spaces-runtime": "0.1.1-dev.20261203120020" } }, "sha512-SWv4la15d/sXiBuBWLcLj3ys542dcFPhKE48pjr4DJ43EwDHo/xieyawMwAUKYcDHmWUi4YzHMhh4kJKx4hLKQ=="],
 
-    "spaces-harness-pi-sdk": ["spaces-harness-pi-sdk@0.1.1-dev.20261202144758", "http://mini:4873/spaces-harness-pi-sdk/-/spaces-harness-pi-sdk-0.1.1-dev.20261202144758.tgz", { "dependencies": { "@earendil-works/pi-coding-agent": "1.3.0", "@mariozechner/pi-coding-agent": "^0.70.2", "spaces-config": "0.1.1-dev.20261202144758", "spaces-runtime": "0.1.1-dev.20261202144758" } }, "sha512-6yTwH0qvXDFAc0JQGDHT8JUhud2EtETIy1DSw9i7WAJNse53Uw37Q0EiokybNGyBsN9hOegjAaquhh6tgKxJ4w=="],
+    "spaces-harness-pi-sdk": ["spaces-harness-pi-sdk@0.1.1-dev.20261203120020", "http://mini:4873/spaces-harness-pi-sdk/-/spaces-harness-pi-sdk-0.1.1-dev.20261203120020.tgz", { "dependencies": { "@earendil-works/pi-coding-agent": "1.3.0", "@mariozechner/pi-coding-agent": "^0.70.2", "spaces-config": "0.1.1-dev.20261203120020", "spaces-runtime": "0.1.1-dev.20261203120020" } }, "sha512-jjFZP7GqeQzdHB06BDIVjBXrTyJJm4hTH37wX9260BRNxfV+kW5U0hjKqBhg20ju0cxaEkXGxdOY8Ois2i2ElA=="],
 
-    "spaces-runtime": ["spaces-runtime@0.1.1-dev.20261202144758", "http://mini:4873/spaces-runtime/-/spaces-runtime-0.1.1-dev.20261202144758.tgz", { "dependencies": { "@iarna/toml": "^2.2.5", "agent-scope": "0.1.1-dev.20261202144758", "spaces-config": "0.1.1-dev.20261202144758", "spaces-runtime-contracts": "0.1.1-dev.20261202144758" } }, "sha512-qQjo917BsR4mY/N9lZZ47Jm8g5urF6Hdo6gGcfneIhFA/NRk7CIFBEm2Z8TOoiIciFR3U7tDx4vy1MVjzYAquA=="],
+    "spaces-runtime": ["spaces-runtime@0.1.1-dev.20261203120020", "http://mini:4873/spaces-runtime/-/spaces-runtime-0.1.1-dev.20261203120020.tgz", { "dependencies": { "@iarna/toml": "^2.2.5", "agent-scope": "0.1.1-dev.20261203120020", "spaces-config": "0.1.1-dev.20261203120020", "spaces-runtime-contracts": "0.1.1-dev.20261203120020" } }, "sha512-ikRb/50j9HSWpkw9wJk+IjEHkmiih/4hlkyf+r1W1ksfdr6twtPFisylHjwc19ZyfVAnrwC2NuOrMftq0cLiwQ=="],
 
-    "spaces-runtime-contracts": ["spaces-runtime-contracts@0.1.1-dev.20261202144758", "http://mini:4873/spaces-runtime-contracts/-/spaces-runtime-contracts-0.1.1-dev.20261202144758.tgz", { "dependencies": { "spaces-harness-broker-protocol": "0.1.1-dev.20261202144758" } }, "sha512-QI7ELZnQvjg/z44iu84vPSGpQap5zStTX2ustu5WGqfgZrD8PAv5fFTVnhwzQ8Jha62/RvbxX+/36Fn0ZfsmOw=="],
+    "spaces-runtime-contracts": ["spaces-runtime-contracts@0.1.1-dev.20261203120020", "http://mini:4873/spaces-runtime-contracts/-/spaces-runtime-contracts-0.1.1-dev.20261203120020.tgz", { "dependencies": { "spaces-harness-broker-protocol": "0.1.1-dev.20261203120020" } }, "sha512-s/He2G1ui+G9j/w4SMHUiUeZ8oLM2JHJ+D/IMFFSD8a0+mOWCfY/6nmffMswCCSq+zJdTO59hgtL6AwBO8RTNA=="],
 
     "standardwebhooks": ["standardwebhooks@1.1.1", "http://mini:4873/standardwebhooks/-/standardwebhooks-1.1.1.tgz", { "dependencies": { "@stablelib/base64": "^1.0.0", "fast-sha256": "^1.3.0" } }, "sha512-bCbX9ZEyFkWPsRz7Bl3NuQUJohmwGSev/yhr7vhaGPlc4AfIrspIRa6cPTBuI1ItmrTDJ4d/S2hCsfe4+vQGnQ=="],
 

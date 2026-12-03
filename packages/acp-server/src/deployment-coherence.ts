@@ -42,17 +42,17 @@ export type ExpectedConsumerProducer = Readonly<{
 export const EXPECTED_CONSUMER_PRODUCERS = [
   {
     setName: 'asp',
-    setVersion: '0.1.1-dev.20261202144758',
+    setVersion: '0.1.1-dev.20261203120020',
     repository: 'agent-spaces',
     canonicalRemote: 'git@github.com:lherron/agent-spaces.git',
-    sourceCommit: '98cab080dddc8df18c29a5366c4c382a4a6b12b0',
+    sourceCommit: 'dfbd42b4281fb746929054af45dc93536fae53d1',
   },
   {
     setName: 'hrc',
-    setVersion: '0.5.13-dev.20261203085823',
+    setVersion: '0.5.13-dev.20261203144821',
     repository: 'hrc-runtime',
     canonicalRemote: 'git@github.com:lherron/hrc-runtime.git',
-    sourceCommit: '572154236d9e4200f5e1ad39a2ed69b52b1e16c9',
+    sourceCommit: '7298e9c530401482487beabef12e0f26cd5e2095',
   },
 ] as const satisfies readonly ExpectedConsumerProducer[]
 
