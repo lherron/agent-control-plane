@@ -113,8 +113,12 @@ Workspace `thoughts` and `pins` writes use a request ID. Pins, edit
 (`PATCH :id`), close (`POST :id/close`) and reopen (`POST :id/reopen`)
 also require `expectEtag`. Reopen reports its seat result separately from
 the committed open state.
-Close requires a recorded outcome. A committed close still returns HTTP
-200 and `closed:true` when its seat cleanup fails. For request correlation,
+Close accepts an optional `outcome` string. Omitted and whitespace-only
+outcomes are recorded as empty. A committed close returns HTTP 200 and
+`closed:true` when seat cleanup or the Vesta wake fails. For W-threads,
+`vestaWake` reports `{ok:true,runId}` on admission or `{ok:false,reason}`
+on failure. Replaying the same close request returns the recorded wake
+result without submitting a second turn. For request correlation,
 send an optional `X-Request-Id` with 1–128 letters, digits, underscores
 or hyphens. The structured HTTP request log records that ID separately
 from the write's replay key.

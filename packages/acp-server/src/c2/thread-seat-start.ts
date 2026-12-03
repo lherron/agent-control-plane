@@ -58,28 +58,36 @@ export async function startThreadSeat(
     coverageFromOwner = false,
     companion = false,
     evidence,
+    firstPrompt,
   }: {
     ensure?: boolean
     mobileInitial?: boolean
     coverageFromOwner?: boolean
     companion?: boolean
     evidence?: OpenEvidence
+    firstPrompt?: string
   } = {}
 ) {
-  const outcomes: Record<string, unknown> = {
+  const outcomes: Record<string, unknown> & {
+    receipt?: Awaited<ReturnType<typeof submitThreadPrompt>>
+  } = {
     created: true,
     threadId: thread.id,
     seatScopeRef: scope,
   }
   const initialId = companion ? `vesta:${thread.id}` : thread.id
-  const initialKey = companion
-    ? `c2-thread-vesta-initial-${thread.id}`
-    : mobileInitial
-      ? `c2-thread-initial-${thread.id}`
-      : requestId
-  const journal = mobileInitial ? ctx.deps.interfaceStore?.c2ThreadRequests : undefined
+  const initialKey =
+    firstPrompt !== undefined
+      ? requestId
+      : companion
+        ? `c2-thread-vesta-initial-${thread.id}`
+        : mobileInitial
+          ? `c2-thread-initial-${thread.id}`
+          : requestId
+  const recordInitialStart = mobileInitial && firstPrompt === undefined
+  const journal = recordInitialStart ? ctx.deps.interfaceStore?.c2ThreadRequests : undefined
   try {
-    if (mobileInitial && !journal) throw new Error('thread_initial_start_journal_unavailable')
+    if (recordInitialStart && !journal) throw new Error('thread_initial_start_journal_unavailable')
     const reserved = journal?.initialStart(initialId)
     const runs =
       journal && reserved !== 'admitted'
@@ -97,11 +105,13 @@ export async function startThreadSeat(
         reason: 'initial_admission_unconfirmed',
       }
     } else if (reserved !== 'admitted') {
-      const text = companion
-        ? companionPrompt(thread)
-        : coverageFromOwner
-          ? vestaThreadPrompt(thread)
-          : `${threadLine(thread.id, scopeProject(scope))}\n\n${thread.description}`
+      const text =
+        firstPrompt ??
+        (companion
+          ? companionPrompt(thread)
+          : coverageFromOwner
+            ? vestaThreadPrompt(thread)
+            : `${threadLine(thread.id, scopeProject(scope))}\n\n${thread.description}`)
       // The owner-coverage binding identifies a dedicated Vesta from mobile create.
       const preferredMode = coverageFromOwner ? 'interactive' : 'headless'
       const receipt = await submitThreadPrompt(
@@ -188,7 +198,7 @@ export async function openBoundSeat(
   thread: Thread,
   binding: SeatBinding,
   requestId: string,
-  evidence?: OpenEvidence
+  { evidence, firstPrompt }: { evidence?: OpenEvidence; firstPrompt?: string } = {}
 ) {
   const { scope, mobileInitial, coverageFromOwner, companion } = binding
   const seat = (await threadSeats(ctx.host(), scope))[0]
@@ -206,6 +216,7 @@ export async function openBoundSeat(
       coverageFromOwner,
       ...(companion && { companion }),
       ...(evidence && { evidence }),
+      ...(firstPrompt !== undefined && { firstPrompt }),
     })
   try {
     if (!ctx.host().resumeContinuation) throw new Error('resume_unavailable')

@@ -37,7 +37,7 @@
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
-        "wrkq.task.update([{\"task\":\"W-00001\",\"actor\":\"agent:lance\",\"expectEtag\":7,\"idempotencyKey\":\"c-0\",\"patch\":{\"state\":\"completed\"}}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_CONFLICT\"}"
+        "wrkq.task.update([{\"task\":\"W-00001\",\"actor\":\"agent:lance\",\"expectEtag\":7,\"idempotencyKey\":\"c-0\",\"patch\":{\"state\":\"completed\",\"outcome\":\"\"}}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_CONFLICT\"}"
       ]
     },
     {
@@ -74,6 +74,10 @@
             "note": "note one",
             "seatScopeRef": "agent:cody:project:acp:task:W-00001"
           },
+          "vestaWake": {
+            "ok": true,
+            "runId": "run-012"
+          },
           "cleanup": {
             "ok": true
           },
@@ -88,6 +92,7 @@
         }
       },
       "calls": [
+        "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
@@ -96,14 +101,13 @@
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
+        "hrc.steer([{\"target\":\"agent:vesta:project:c2:task:W-00001/lane:main\",\"body\":\"[c2] Lance completed W-00001 from desktop; outcome: Shipped. Document the closure: record what came of the thread, what was spawned and what is still open as a thread comment. Do not reopen it or close it again.\",\"origin\":{\"principalRef\":\"agent:lance\"},\"idempotencyKey\":\"89c2b1e0b89ddfe7bffd9984b775d0d7d2bae2ac994f90dbbec6db7e6db21d7c\"}]) -> ok",
         "hrc.terminate([\"rt-002\",{\"dropContinuation\":false,\"actor\":\"agent:lance\",\"source\":\"c2-threads\",\"reason\":\"Thread W-00001 closed\"}]) -> ok",
-        "hrc.terminate([\"rt-010\",{\"dropContinuation\":false,\"actor\":\"agent:lance\",\"source\":\"c2-threads\",\"reason\":\"Thread W-00001 closed\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
         "wrkq.room.logView([{\"room\":\"W-00001\",\"limit\":200}]) -> ok",
         "wrkq.room.logView([{\"room\":\"W-00001\",\"task\":\"W-00001\",\"limit\":100}]) -> ok",
@@ -152,6 +156,10 @@
             "note": "note one",
             "seatScopeRef": "agent:cody:project:acp:task:W-00001"
           },
+          "vestaWake": {
+            "ok": true,
+            "runId": "run-012"
+          },
           "cleanup": {
             "ok": true
           },
@@ -167,19 +175,14 @@
       },
       "calls": [
         "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
-        "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
         "wrkq.room.logView([{\"room\":\"W-00001\",\"limit\":200}]) -> ok",
         "wrkq.room.logView([{\"room\":\"W-00001\",\"task\":\"W-00001\",\"limit\":100}]) -> ok",
         "wrkq.task.show([{\"task\":\"T-00010\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"T-99999\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
@@ -205,7 +208,7 @@
             "createdAt": "2026-11-30T10:00:00.000Z",
             "updatedAt": "2026-12-01T12:00:00.000Z",
             "completedAt": "2026-12-01T12:00:00.000Z",
-            "outcome": null,
+            "outcome": "",
             "assigneePrincipalRef": "agent:lance",
             "id": "W-00002",
             "title": "Bookmarked",
@@ -214,31 +217,46 @@
             },
             "note": "",
             "seatScopeRef": null
+          },
+          "vestaWake": {
+            "ok": true,
+            "runId": "run-016"
           }
         }
       },
       "calls": [
+        "hrc.ensureTarget([{\"sessionRef\":\"agent:vesta:project:c2:task:W-00002/lane:main\",\"runtimeIntent\":{\"harness\":\"fake\"}}]) -> ok",
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionWork([\"agent:cody:project:acp:task:primary\"]) -> ok",
         "hrc.getSessionWork([\"agent:cody:project:acp:task:primary\"]) -> ok",
         "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
         "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
         "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
         "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
+        "hrc.getSessionWork([\"agent:vesta:project:c2:task:W-00001\"]) -> ok",
+        "hrc.getSessionWork([\"agent:vesta:project:c2:task:W-00001\"]) -> ok",
+        "hrc.invoke([{\"target\":\"agent:vesta:project:c2:task:W-00002/lane:main\",\"body\":\"[c2] Lance completed W-00002 from desktop; outcome: none. Document the closure: record what came of the thread, what was spawned and what is still open as a thread comment. Do not reopen it or close it again.\",\"origin\":{\"principalRef\":\"agent:lance\"},\"runtimeIntent\":{\"harness\":\"fake\"},\"coldBirth\":{\"promptMode\":\"append-to-priming\"},\"turnPolicy\":\"open\",\"idempotencyKey\":\"f245f8ef311c58af91d3987a2f7e65df811c1839ddcb59d89103d0cdfe045cdf\"}]) -> ok",
+        "hrc.listRuntimes([{\"all\":true,\"scope\":\"agent:vesta:project:c2:task:W-00002\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00002\"}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
+        "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00002\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true}]) -> ok",
         "hrc.listSessionsPage([{\"nodes\":\"local\",\"limit\":200}]) -> ok",
         "hrc.listSessionsPage([{\"nodes\":\"local\",\"limit\":200}]) -> ok",
         "hrc.putSessionWork([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"work\":{\"kind\":\"none\"},\"ifMatch\":1},\"agent:lance\"]) -> ok",
+        "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00002\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",
+        "wrkq.ext.put([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\",\"body\":{\"v\":1,\"role\":\"companion\",\"scopeRef\":\"agent:vesta:project:c2:task:W-00002\"},\"ifMatch\":0,\"principalRef\":\"agent:lance\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.room.logView([{\"room\":\"W-00002\",\"limit\":200}]) -> ok",
         "wrkq.room.say([{\"ref\":\"W-00002\",\"to\":[\"agent:mable:project:acp:task:primary\"],\"body\":\"Lance closed thread W-00002.\",\"fyi\":true,\"principalRef\":\"agent:lance\",\"idempotencyKey\":\"c-2:closed:agent:mable:project:acp:task:primary\"}]) -> ok",
@@ -247,7 +265,8 @@
         "wrkq.task.show([{\"task\":\"W-00002\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00002\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00002\"}]) -> ok",
-        "wrkq.task.update([{\"task\":\"W-00002\",\"actor\":\"agent:lance\",\"expectEtag\":1,\"idempotencyKey\":\"c-2\",\"patch\":{\"state\":\"completed\"}}]) -> ok"
+        "wrkq.task.show([{\"task\":\"W-00002\"}]) -> ok",
+        "wrkq.task.update([{\"task\":\"W-00002\",\"actor\":\"agent:lance\",\"expectEtag\":1,\"idempotencyKey\":\"c-2\",\"patch\":{\"state\":\"completed\",\"outcome\":\"\"}}]) -> ok"
       ]
     },
     {
@@ -277,29 +296,49 @@
             },
             "note": "",
             "seatScopeRef": null
+          },
+          "vestaWake": {
+            "ok": true,
+            "runId": "run-019"
           }
         }
       },
       "calls": [
+        "hrc.ensureTarget([{\"sessionRef\":\"agent:vesta:project:c2:task:W-00008/lane:main\",\"runtimeIntent\":{\"harness\":\"fake\"}}]) -> ok",
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00002\",\"laneRef\":\"main\"}]) -> ok",
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00002\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionWork([\"agent:cody:project:acp:task:primary\"]) -> ok",
         "hrc.getSessionWork([\"agent:cody:project:acp:task:primary\"]) -> ok",
         "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
         "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
+        "hrc.getSessionWork([\"agent:vesta:project:c2:task:W-00001\"]) -> ok",
+        "hrc.getSessionWork([\"agent:vesta:project:c2:task:W-00001\"]) -> ok",
+        "hrc.getSessionWork([\"agent:vesta:project:c2:task:W-00002\"]) -> ok",
+        "hrc.getSessionWork([\"agent:vesta:project:c2:task:W-00002\"]) -> ok",
+        "hrc.invoke([{\"target\":\"agent:vesta:project:c2:task:W-00008/lane:main\",\"body\":\"[c2] Lance completed W-00008 from desktop; outcome: meh. Document the closure: record what came of the thread, what was spawned and what is still open as a thread comment. Do not reopen it or close it again.\",\"origin\":{\"principalRef\":\"agent:lance\"},\"runtimeIntent\":{\"harness\":\"fake\"},\"coldBirth\":{\"promptMode\":\"append-to-priming\"},\"turnPolicy\":\"open\",\"idempotencyKey\":\"74712183bc7f5f499b2e1789f92815c40ab1023cd192678ba3a1ed577932f4ee\"}]) -> ok",
+        "hrc.listRuntimes([{\"all\":true,\"scope\":\"agent:vesta:project:c2:task:W-00008\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00008\"}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
+        "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00008\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true}]) -> ok",
         "hrc.listSessionsPage([{\"nodes\":\"local\",\"limit\":200}]) -> ok",
         "hrc.listSessionsPage([{\"nodes\":\"local\",\"limit\":200}]) -> ok",
+        "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00008\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",
+        "wrkq.ext.put([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\",\"body\":{\"v\":1,\"role\":\"companion\",\"scopeRef\":\"agent:vesta:project:c2:task:W-00008\"},\"ifMatch\":0,\"principalRef\":\"agent:lance\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
+        "wrkq.task.show([{\"task\":\"W-00008\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00008\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00008\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00008\"}]) -> ok",
@@ -388,9 +427,9 @@
             "scopeRef": "agent:cody:project:acp:task:W-00005",
             "laneRef": "main",
             "sessionRef": "agent:cody:project:acp:task:W-00005/lane:main",
-            "hostSessionId": "hs-013",
+            "hostSessionId": "hs-020",
             "generation": 2,
-            "runtimeId": "rt-014",
+            "runtimeId": "rt-021",
             "nodeId": "max3"
           }
         }
@@ -407,7 +446,7 @@
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00005\"}]) -> ok",
         "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:cody:project:acp:task:W-00005\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",
         "hrc.resumeContinuation([{\"sessionRef\":\"agent:cody:project:acp:task:W-00005/lane:main\",\"priorHostSessionId\":\"hs-006\"}]) -> ok",
-        "hrc.startRuntime([{\"hostSessionId\":\"hs-013\",\"intent\":{\"harness\":\"fake\"},\"allowStaleGeneration\":false,\"restartStyle\":\"reuse_pty\"}]) -> ok",
+        "hrc.startRuntime([{\"hostSessionId\":\"hs-020\",\"intent\":{\"harness\":\"fake\"},\"allowStaleGeneration\":false,\"restartStyle\":\"reuse_pty\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00005\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00005\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00005\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
@@ -432,9 +471,9 @@
             "scopeRef": "agent:cody:project:acp:task:W-00005",
             "laneRef": "main",
             "sessionRef": "agent:cody:project:acp:task:W-00005/lane:main",
-            "hostSessionId": "hs-013",
+            "hostSessionId": "hs-020",
             "generation": 2,
-            "runtimeId": "rt-014",
+            "runtimeId": "rt-021",
             "nodeId": "max3"
           }
         }
@@ -463,9 +502,9 @@
             "scopeRef": "agent:cody:project:acp:task:W-00001",
             "laneRef": "main",
             "sessionRef": "agent:cody:project:acp:task:W-00001/lane:main",
-            "hostSessionId": "hs-015",
+            "hostSessionId": "hs-022",
             "generation": 2,
-            "runtimeId": "rt-016",
+            "runtimeId": "rt-023",
             "nodeId": "max3"
           }
         }
@@ -482,7 +521,7 @@
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",
         "hrc.resumeContinuation([{\"sessionRef\":\"agent:cody:project:acp:task:W-00001/lane:main\",\"priorHostSessionId\":\"hs-001\"}]) -> ok",
-        "hrc.startRuntime([{\"hostSessionId\":\"hs-015\",\"intent\":{\"harness\":\"fake\"},\"allowStaleGeneration\":false,\"restartStyle\":\"reuse_pty\"}]) -> ok",
+        "hrc.startRuntime([{\"hostSessionId\":\"hs-022\",\"intent\":{\"harness\":\"fake\"},\"allowStaleGeneration\":false,\"restartStyle\":\"reuse_pty\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
@@ -562,7 +601,7 @@
         "createdAt": "2026-11-30T10:00:00.000Z",
         "updatedAt": "2026-12-01T12:00:00.000Z",
         "completedAt": "2026-12-01T12:00:00.000Z",
-        "outcome": null,
+        "outcome": "",
         "assigneePrincipalRef": "agent:lance",
         "id": "W-00002",
         "title": "Bookmarked",
@@ -738,6 +777,22 @@
           "scopeRef": "agent:vesta:project:c2:task:W-00001"
         },
         "etag": 1
+      },
+      "W-00002|vesta": {
+        "body": {
+          "v": 1,
+          "role": "companion",
+          "scopeRef": "agent:vesta:project:c2:task:W-00002"
+        },
+        "etag": 1
+      },
+      "W-00008|vesta": {
+        "body": {
+          "v": 1,
+          "role": "companion",
+          "scopeRef": "agent:vesta:project:c2:task:W-00008"
+        },
+        "etag": 1
       }
     },
     "rooms": [
@@ -818,7 +873,21 @@
       },
       {
         "laneRef": "main",
-        "hostSessionId": "hs-013",
+        "hostSessionId": "hs-014",
+        "generation": 1,
+        "status": "active",
+        "scopeRef": "agent:vesta:project:c2:task:W-00002"
+      },
+      {
+        "laneRef": "main",
+        "hostSessionId": "hs-017",
+        "generation": 1,
+        "status": "active",
+        "scopeRef": "agent:vesta:project:c2:task:W-00008"
+      },
+      {
+        "laneRef": "main",
+        "hostSessionId": "hs-020",
         "generation": 2,
         "status": "active",
         "scopeRef": "agent:cody:project:acp:task:W-00005",
@@ -829,7 +898,7 @@
       },
       {
         "laneRef": "main",
-        "hostSessionId": "hs-015",
+        "hostSessionId": "hs-022",
         "generation": 2,
         "status": "active",
         "scopeRef": "agent:cody:project:acp:task:W-00001",
@@ -876,32 +945,69 @@
         "laneRef": "main",
         "hostSessionId": "hs-009",
         "generation": 1,
-        "status": "terminated",
+        "status": "ready",
         "createdAt": "2026-12-01T12:00:00.000Z",
         "lastActivityAt": "2026-12-01T12:00:00.000Z"
       },
       {
-        "runtimeId": "rt-014",
+        "runtimeId": "rt-015",
+        "scopeRef": "agent:vesta:project:c2:task:W-00002",
+        "laneRef": "main",
+        "hostSessionId": "hs-014",
+        "generation": 1,
+        "status": "busy",
+        "createdAt": "2026-12-01T12:00:00.000Z",
+        "lastActivityAt": "2026-12-01T12:00:00.000Z"
+      },
+      {
+        "runtimeId": "rt-018",
+        "scopeRef": "agent:vesta:project:c2:task:W-00008",
+        "laneRef": "main",
+        "hostSessionId": "hs-017",
+        "generation": 1,
+        "status": "busy",
+        "createdAt": "2026-12-01T12:00:00.000Z",
+        "lastActivityAt": "2026-12-01T12:00:00.000Z"
+      },
+      {
+        "runtimeId": "rt-021",
         "scopeRef": "agent:cody:project:acp:task:W-00005",
         "laneRef": "main",
-        "hostSessionId": "hs-013",
+        "hostSessionId": "hs-020",
         "generation": 2,
         "status": "ready",
         "createdAt": "2026-12-01T12:00:00.000Z",
         "lastActivityAt": "2026-12-01T12:00:00.000Z"
       },
       {
-        "runtimeId": "rt-016",
+        "runtimeId": "rt-023",
         "scopeRef": "agent:cody:project:acp:task:W-00001",
         "laneRef": "main",
-        "hostSessionId": "hs-015",
+        "hostSessionId": "hs-022",
         "generation": 2,
         "status": "ready",
         "createdAt": "2026-12-01T12:00:00.000Z",
         "lastActivityAt": "2026-12-01T12:00:00.000Z"
       }
     ],
-    "runs": [],
+    "runs": [
+      {
+        "runId": "run-016",
+        "scopeRef": "agent:vesta:project:c2:task:W-00002",
+        "laneRef": "main",
+        "generation": 1,
+        "hostSessionId": "hs-014",
+        "runtimeId": "rt-015"
+      },
+      {
+        "runId": "run-019",
+        "scopeRef": "agent:vesta:project:c2:task:W-00008",
+        "laneRef": "main",
+        "generation": 1,
+        "hostSessionId": "hs-017",
+        "runtimeId": "rt-018"
+      }
+    ],
     "work": {
       "agent:cody:project:acp:task:W-00001": {
         "work": {

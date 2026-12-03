@@ -19,12 +19,22 @@ test('close own, bookmarked and unbound threads; reopen and resume', async () =>
   const results = [
     await w.run('close conflict', () => s.close('W-00001', { requestId: 'c-0', expectEtag: 7 })),
     await w.run('close own workspace', () =>
-      s.close('W-00001', { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' }, true)
+      s.close(
+        'W-00001',
+        { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' },
+        { workspace: true }
+      )
     ),
     await w.run('close own workspace replay', () =>
-      s.close('W-00001', { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' }, true)
+      s.close(
+        'W-00001',
+        { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' },
+        { workspace: true }
+      )
     ),
-    await w.run('close bookmarked', () => s.close('W-00002', { requestId: 'c-2', expectEtag: 1 })),
+    await w.run('close bookmarked', () =>
+      s.close('W-00002', { requestId: 'c-2', expectEtag: 1, outcome: '  ' })
+    ),
     await w.run('close unbound', () =>
       s.close('W-00008', { requestId: 'c-3', expectEtag: 1, outcome: 'meh' })
     ),
@@ -41,9 +51,15 @@ test('close own, bookmarked and unbound threads; reopen and resume', async () =>
     ),
     await w.run('reopen unbound', () => s.reopen('W-00008', { requestId: 'r-4', expectEtag: 2 })),
   ]
+  const state = w.state()
+  // The recorded HRC calls already compare the exact dispatch keys.
+  const runs = state.runs.map(({ dispatchIdempotencyKey, ...run }) => {
+    expect(dispatchIdempotencyKey).toMatch(/^[a-f0-9]{64}$/)
+    return run
+  })
   const { expected, actual } = golden(join(import.meta.dir, 'golden/thread-service-close.json'), {
     results,
-    state: w.state(),
+    state: { ...state, runs },
   })
   expect(actual).toEqual(expected)
 })

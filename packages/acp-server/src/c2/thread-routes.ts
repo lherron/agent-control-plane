@@ -3,6 +3,7 @@ import type { RouteHandler } from '../routing/route-context.js'
 import { ThreadRequestError, knownRefusal, reason } from './thread-records.js'
 import {
   handleWorkspaceDetail,
+  logCloseWake,
   logThreadRequestId,
   parseFixture,
   validThreadRequestId,
@@ -52,6 +53,11 @@ function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'clo
         outcome?: string
       }
       const fixture = operation === 'create' ? parseFixture(b['fixture']) : undefined
+      if (operation === 'close') {
+        const result = await service.close(id, input, { workspace: input.outcome !== undefined })
+        if ('vestaWake' in result) logCloseWake(context, id, result)
+        return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
+      }
       const result =
         operation === 'create'
           ? await service.create({
@@ -60,9 +66,7 @@ function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'clo
             })
           : operation === 'edit'
             ? await service.edit(id, input)
-            : operation === 'open'
-              ? await service.open(id, input.requestId)
-              : await service.close(id, input, input.outcome !== undefined)
+            : await service.open(id, input.requestId)
       return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
     } catch (error) {
       const refused =

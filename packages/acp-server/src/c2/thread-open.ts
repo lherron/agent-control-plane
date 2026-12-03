@@ -15,7 +15,14 @@ import {
 import type { ThreadContext } from './thread-context.js'
 import { type ThreadRuntimeIdentity, dedicatedThreadId, sameThreadRuntime } from './thread-hrc.js'
 import { type ThreadSession, projectThreadSeats, rankedThreadSeats } from './thread-projection.js'
-import { LANCE, ThreadRequestError, knownRefusal, readThread, reason } from './thread-records.js'
+import {
+  LANCE,
+  type Thread,
+  ThreadRequestError,
+  knownRefusal,
+  readThread,
+  reason,
+} from './thread-records.js'
 import { liveSession, openBoundSeat, openOwnSeat } from './thread-seat-start.js'
 import { coalesceOpen, sequenceThread } from './thread-sequence.js'
 
@@ -262,15 +269,17 @@ async function openVestaNavigable(
     let identity: ThreadRuntimeIdentity | undefined
     const submitKey = createHash('sha256').update(key).digest('hex')
     const opened = await openBoundSeat(ctx, thread, binding, submitKey, {
-      initial(key, initialId) {
-        save({ initialKey: key, initialId })
-        initialKey = key
-      },
-      rejected(why) {
-        save(openRefusal(id, why, 'start_failed', scope))
-      },
-      runtime(value) {
-        identity = value
+      evidence: {
+        initial(key, initialId) {
+          save({ initialKey: key, initialId })
+          initialKey = key
+        },
+        rejected(why) {
+          save(openRefusal(id, why, 'start_failed', scope))
+        },
+        runtime(value) {
+          identity = value
+        },
       },
     })
     const refused = openedRefusal(
@@ -313,6 +322,60 @@ async function openVestaNavigable(
 
 type VestaWake = { ok: true; runId: string } | { ok: false; reason: string }
 
+const unconfirmedVestaWake = { ok: false, reason: 'vesta_wake_unconfirmed' } as const
+
+/** Reserve before touching HRC, and replay the reported admission across process restarts. */
+async function wakeVestaOnce(
+  ctx: ThreadContext,
+  id: string,
+  key: string,
+  admit: (submitKey: string) => Promise<VestaWake>
+): Promise<VestaWake> {
+  const journal = ctx.deps.interfaceStore?.c2ThreadRequests
+  if (!journal) return { ok: false, reason: 'vesta_wake_journal_unavailable' }
+  try {
+    if (!journal.reserve(key, id, Date.now())) {
+      const saved = journal.get(key)?.session_json
+      return saved ? (JSON.parse(saved) as VestaWake) : unconfirmedVestaWake
+    }
+    const wake = await admit(createHash('sha256').update(key).digest('hex')).catch(
+      (error: unknown): VestaWake =>
+        error instanceof ThreadRequestError
+          ? { ok: false, reason: error.message }
+          : knownRefusal(error)
+            ? { ok: false, reason: reason(error) }
+            : unconfirmedVestaWake
+    )
+    journal.finish(key, Date.now(), JSON.stringify(wake))
+    return wake
+  } catch {
+    return unconfirmedVestaWake
+  }
+}
+
+async function steerVesta(
+  ctx: ThreadContext,
+  session: ThreadSession,
+  text: string,
+  submitKey: string
+): Promise<VestaWake> {
+  const receipt = await steerC2Admission(
+    ctx.host(),
+    session,
+    text,
+    LANCE,
+    submitKey,
+    async () => session.nodeId,
+    C2_DEFAULTS.literalInputTimeoutMs
+  )
+  if ('code' in receipt) {
+    const { detail } = receipt
+    const why = detail && typeof detail === 'object' && 'reason' in detail && detail.reason
+    return { ok: false, reason: typeof why === 'string' ? why : receipt.code }
+  }
+  return receipt.runId ? { ok: true, runId: receipt.runId } : unconfirmedVestaWake
+}
+
 /** A committed mobile thought admits one steer to the exact thread Vesta seat. */
 export async function wakeVestaForThought(
   ctx: ThreadContext,
@@ -321,49 +384,60 @@ export async function wakeVestaForThought(
   requestId: string,
   comment: { id: string; body: string }
 ): Promise<VestaWake> {
-  const unconfirmed: VestaWake = { ok: false, reason: 'vesta_wake_unconfirmed' }
-  const journal = ctx.deps.interfaceStore?.c2ThreadRequests
-  if (!journal) return { ok: false, reason: 'vesta_wake_journal_unavailable' }
   const key = `vesta-thought:${id}:${requestId}`
-  try {
-    return await sequenceThread(ctx.hrc ?? work, id, async () => {
-      // Reserve before opening or steering. Do not repeat an uncertain admission
-      // after a process restart or a change of HRC generation.
-      if (!journal.reserve(key, id, Date.now())) {
-        const saved = journal.get(key)?.session_json
-        return saved ? (JSON.parse(saved) as VestaWake) : unconfirmed
-      }
-      let wake: VestaWake
-      try {
-        const opened = await openVestaNavigable(ctx, work, id, key)
-        if (!opened.ok) wake = { ok: false, reason: opened.reason }
-        else {
-          const receipt = await steerC2Admission(
-            ctx.host(),
-            opened.session,
-            `[c2] Lance added a thought to ${id} (${comment.id}): ${comment.body}`,
-            LANCE,
-            createHash('sha256').update(key).digest('hex'),
-            async () => opened.session.nodeId,
-            C2_DEFAULTS.literalInputTimeoutMs
-          )
-          if ('code' in receipt) {
-            const { detail } = receipt
-            const why = detail && typeof detail === 'object' && 'reason' in detail && detail.reason
-            wake = { ok: false, reason: typeof why === 'string' ? why : receipt.code }
-          } else {
-            wake = receipt.runId ? { ok: true, runId: receipt.runId } : unconfirmed
-          }
-        }
-      } catch (error) {
-        wake = knownRefusal(error) ? { ok: false, reason: reason(error) } : unconfirmed
-      }
-      journal.finish(key, Date.now(), JSON.stringify(wake))
-      return wake
+  return sequenceThread(ctx.hrc ?? work, id, () =>
+    wakeVestaOnce(ctx, id, key, async (submitKey) => {
+      const opened = await openVestaNavigable(ctx, work, id, key)
+      if (!opened.ok) return { ok: false, reason: opened.reason }
+      return steerVesta(
+        ctx,
+        opened.session,
+        `[c2] Lance added a thought to ${id} (${comment.id}): ${comment.body}`,
+        submitKey
+      )
     })
-  } catch {
-    return unconfirmed
-  }
+  )
+}
+
+/** Called inside the close sequence, after wrkq commits the closed state. */
+export function wakeVestaForClose(
+  ctx: ThreadContext,
+  work: WorkClient,
+  committed: Thread,
+  requestId: string,
+  surface: 'desktop' | 'mobile',
+  currentClose: () => Promise<boolean>
+): Promise<VestaWake> {
+  const { id } = committed
+  const key = `vesta-close:${id}:${requestId}`
+  return wakeVestaOnce(ctx, id, key, async (submitKey) => {
+    await requireFixtureMark(work, committed)
+    const scope = threadVestaScope(id)
+    const working = await readSeatRecord(work, id)
+    if (!(await currentClose())) return { ok: false, reason: 'close_state_changed' }
+    const binding: SeatBinding =
+      working?.scope === scope
+        ? working
+        : { scope, companion: true, mobileInitial: true, coverageFromOwner: false }
+    if (binding.companion) await bindVestaCompanion(work, id, scope)
+
+    const text = `[c2] Lance completed ${id} from ${surface}; outcome: ${committed.outcome || 'none'}. Document the closure: record what came of the thread, what was spawned and what is still open as a thread comment. Do not reopen it or close it again.`
+    const opened = await openBoundSeat(ctx, committed, binding, submitKey, { firstPrompt: text })
+    const firstRun = 'receipt' in opened ? opened.receipt : undefined
+    if (
+      (opened.ok || opened.outcome === 'work_refused') &&
+      firstRun &&
+      'runId' in firstRun &&
+      firstRun.runId
+    )
+      return { ok: true, runId: firstRun.runId }
+    if (!opened.ok)
+      return { ok: false, reason: String(('reason' in opened && opened.reason) || opened.outcome) }
+    if (opened.outcome !== 'already_running' && opened.outcome !== 'resumed')
+      return unconfirmedVestaWake
+    const session = await liveSession(ctx, scope)
+    return session ? steerVesta(ctx, session, text, submitKey) : unconfirmedVestaWake
+  })
 }
 
 /** Steer an accepted proposal into the thread's own seat, opening it first. */

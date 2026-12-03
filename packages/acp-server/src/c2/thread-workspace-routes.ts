@@ -38,6 +38,19 @@ export function logThreadRequestId(context: RouteContext) {
   if (validThreadRequestId(header)) context.logFields?.({ requestId: header })
 }
 
+export function logCloseWake(
+  context: RouteContext,
+  id: string,
+  result: { vestaWake?: { ok: true } | { ok: false; reason: string } }
+) {
+  if (result.vestaWake && !result.vestaWake.ok)
+    context.logFields?.({
+      threadId: id,
+      vestaWake: 'failed',
+      vestaWakeReason: result.vestaWake.reason,
+    })
+}
+
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new ThreadRequestError('body_must_be_object')
@@ -118,9 +131,14 @@ export function workspaceRoute(operation: Operation): RouteHandler {
         const { raw, requestId, expectEtag } = await writeBody(context, operation)
         if (operation === 'close') {
           const outcome = raw['outcome']
-          if (typeof outcome !== 'string' || !outcome.trim())
-            throw new ThreadRequestError('outcome_required')
-          const result = await service.close(id, { requestId, expectEtag, outcome }, true)
+          if (outcome !== undefined && typeof outcome !== 'string')
+            throw new ThreadRequestError('outcome_must_be_string')
+          const result = await service.close(
+            id,
+            { requestId, expectEtag, outcome },
+            { workspace: true, surface: 'mobile' }
+          )
+          if ('vestaWake' in result) logCloseWake(context, id, result)
           return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
         }
         const title = raw['title']
