@@ -146,14 +146,23 @@ describe('createWrkfClientLifecycle — fail-closed startup', () => {
     const primary = await lifecycle.clientForPrincipal('agent:acp-server')
     const lanceOne = await lifecycle.clientForPrincipal('agent:lance')
     const lanceTwo = await lifecycle.clientForPrincipal('agent:lance')
+    const workspaceOne = lifecycle.clientForPrincipal('agent:lance', 'thread-workspace')
+    const workspaceTwo = lifecycle.clientForPrincipal('agent:lance', 'thread-workspace')
 
     expect(primary).toBe(lifecycle.client)
     expect(lanceTwo).toBe(lanceOne)
-    expect(seen.map((options) => options.principalRef)).toEqual(['agent:acp-server', 'agent:lance'])
+    expect(workspaceOne).toBe(workspaceTwo)
+    expect(await workspaceOne).not.toBe(lanceOne)
+    expect(seen.map((options) => options.principalRef)).toEqual([
+      'agent:acp-server',
+      'agent:lance',
+      'agent:lance',
+    ])
     expect(seen[1]?.dbLocator).toBe('rpc://mini:7171')
+    expect(seen[2]?.dbLocator).toBe(seen[1]?.dbLocator)
 
     await lifecycle.close()
-    expect(closed.sort()).toEqual(['agent:acp-server', 'agent:lance'])
+    expect(closed.sort()).toEqual(['agent:acp-server', 'agent:lance', 'agent:lance'])
     await expect(lifecycle.clientForPrincipal('agent:mable')).rejects.toThrow(
       'wrkq client lifecycle is closed'
     )

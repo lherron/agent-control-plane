@@ -335,29 +335,29 @@ const WORKSPACE_SEAT_STATES: Record<string, string> = {
   'Seat idle': 'idle',
 }
 
-/** The workspace view; `packetOnly` skips seat projection and Vesta exchange reads. */
-export async function threadWorkspace(
+async function workspaceBody(
   ctx: ThreadContext,
-  id: string,
-  packetOnly = false,
-  readCards?: ThreadCardsReader
+  work: WorkClient,
+  thread: Thread,
+  packetOnly: boolean
 ) {
   const { hrc } = ctx
-  const work = await ctx.client()
-  const thread = await readThread(work, id)
-  const binding = await readSeatRecord(work, thread.id)
-  const bare = binding?.scope ?? null
-  const [registry, seats] = await Promise.all([
+  const bindingRead = readSeatRecord(work, thread.id)
+  const [binding, registry, seats] = await Promise.all([
+    bindingRead,
     loadWrkqProjectRegistry(work),
     hrc && !packetOnly
-      ? projectThreadSeats(
-          hrc,
-          new Set(bare ? [bare] : []),
-          new Set(bare ? [] : [thread.id]),
-          Date.now()
+      ? bindingRead.then((binding) =>
+          projectThreadSeats(
+            hrc,
+            new Set(binding ? [binding.scope] : []),
+            new Set(binding ? [] : [thread.id]),
+            Date.now()
+          )
         )
       : [],
   ])
+  const bare = binding?.scope ?? null
   const seat = bare
     ? seats.find((entry) => entry.scopeRef === bare)
     : rankedThreadSeats(seats.filter((entry) => entry.workstreamId === thread.id))[0]
@@ -377,19 +377,33 @@ export async function threadWorkspace(
   const project = registry.find(
     (row) => row.id === thread.covers?.container || row.slug === thread.covers?.container
   )
-  const detail = await workspaceDetail(
-    work,
-    thread,
-    project?.slug ?? (binding?.coverageFromOwner ? null : (scopeRef?.split(':')[3] ?? null)),
-    projected,
-    (ref) => threadArtifactExists(work, thread, ref)
-  )
-  if (packetOnly) return detail
+  return Promise.all([
+    workspaceDetail(
+      work,
+      thread,
+      project?.slug ?? (binding?.coverageFromOwner ? null : (scopeRef?.split(':')[3] ?? null)),
+      projected,
+      (ref, task) => threadArtifactExists(work, thread, ref, task)
+    ),
+    packetOnly ? null : readyToComplete(ctx, work, thread, scopeRef, Boolean(bare)),
+  ])
+}
+
+/** The workspace view; `packetOnly` skips seat projection and Vesta exchange reads. */
+export async function threadWorkspace(
+  ctx: ThreadContext,
+  id: string,
+  packetOnly = false,
+  readCards?: ThreadCardsReader
+) {
+  const work = await (packetOnly ? ctx.client() : ctx.client('thread-workspace'))
+  const thread = await readThread(work, id)
+  if (packetOnly) return (await workspaceBody(ctx, work, thread, true))[0]
   const vesta = vestaScope(ctx.deps.c2)
-  const [{ exchanges }, busy, ready, cards] = await Promise.all([
+  const [[detail, ready], { exchanges }, busy, cards] = await Promise.all([
+    workspaceBody(ctx, work, thread, false),
     readExchanges(work, thread, vesta),
-    observeVestaBusy(hrc, vesta),
-    readyToComplete(ctx, work, thread, scopeRef, Boolean(bare)),
+    observeVestaBusy(ctx.hrc, vesta),
     readCards?.([thread], 'detail'),
   ])
   return {

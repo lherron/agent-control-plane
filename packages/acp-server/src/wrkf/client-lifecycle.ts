@@ -47,10 +47,11 @@ export interface WrkfLifecycle {
    * caller with a per-request `from` field. Collaboration writes on behalf of
    * a human therefore need their own authenticated connection (for example,
    * `agent:lance`) while ACP's workflow/store traffic keeps using the primary
-   * `agent:acp-server` client. Connections are pooled by principal and closed
-   * with this lifecycle.
+   * `agent:acp-server` client. Interactive workspace reads have a separate
+   * transport so Cards discovery cannot queue ahead of their owner reads.
+   * Connections are pooled by principal and purpose and closed with this lifecycle.
    */
-  clientForPrincipal(principalRef: string): Promise<WorkClient>
+  clientForPrincipal(principalRef: string, purpose?: 'thread-workspace'): Promise<WorkClient>
   close(): Promise<void>
 }
 
@@ -95,7 +96,7 @@ export async function createWrkfClientLifecycle(
       autoInitialize: true,
     })
   const client = await createAttributedClient(primaryPrincipalRef)
-  const clientsByPrincipal = new Map<string, Promise<WorkClient>>([
+  const clients = new Map<string, Promise<WorkClient>>([
     [primaryPrincipalRef, Promise.resolve(client)],
   ])
 
@@ -119,7 +120,7 @@ export async function createWrkfClientLifecycle(
     client,
     commitWaker,
     principalRef: primaryPrincipalRef,
-    clientForPrincipal(principalRef: string): Promise<WorkClient> {
+    clientForPrincipal(principalRef, purpose) {
       if (closed) {
         return Promise.reject(new Error('wrkq client lifecycle is closed'))
       }
@@ -129,15 +130,19 @@ export async function createWrkfClientLifecycle(
           new Error(`wrkq collaboration principal must be an exact agent:<id> ref: ${principalRef}`)
         )
       }
-      const existing = clientsByPrincipal.get(normalized)
+      const key = purpose ? `${normalized}/${purpose}` : normalized
+      const existing = clients.get(key)
       if (existing !== undefined) {
         return existing
       }
-      const created = createAttributedClient(normalized)
-      clientsByPrincipal.set(normalized, created)
+      const created = createAttributedClient(
+        normalized,
+        purpose ? 'acp-server:thread-workspace' : undefined
+      )
+      clients.set(key, created)
       void created.catch(() => {
-        if (clientsByPrincipal.get(normalized) === created) {
-          clientsByPrincipal.delete(normalized)
+        if (clients.get(key) === created) {
+          clients.delete(key)
         }
       })
       return created
@@ -154,13 +159,13 @@ export async function createWrkfClientLifecycle(
         const waiter = await commitWaitClient.catch(() => undefined)
         waiter?.kill()
       }
-      const clients = await Promise.allSettled(clientsByPrincipal.values())
+      const settled = await Promise.allSettled(clients.values())
       await Promise.all(
-        clients.flatMap((result) =>
+        settled.flatMap((result) =>
           result.status === 'fulfilled' ? [closeOrKill(result.value)] : []
         )
       )
-      clientsByPrincipal.clear()
+      clients.clear()
     },
   }
 }

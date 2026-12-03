@@ -166,8 +166,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     ...(wrkfLifecycle.principalRef !== undefined
       ? { workClientPrincipalRef: wrkfLifecycle.principalRef }
       : {}),
-    workClientForPrincipal: (principalRef: string) =>
-      wrkfLifecycle.clientForPrincipal(principalRef),
+    workClientForPrincipal: wrkfLifecycle.clientForPrincipal,
     ...(collaborationLedger !== undefined ? { collaborationLedger } : {}),
     ...(wrkfLifecycle.client !== undefined
       ? {

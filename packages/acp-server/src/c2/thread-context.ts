@@ -14,7 +14,7 @@ export type ThreadContext = {
   /** The HRC home when configured; reads that tolerate its absence check this. */
   hrc: AcpHrcClient | undefined
   /** Lance's work client; every thread write is his. */
-  client(): Promise<WorkClient>
+  client(purpose?: 'thread-workspace'): Promise<WorkClient>
   /** The HRC home, refusing `hrc_unavailable` at the point of use. */
   host(): AcpHrcClient
 }
@@ -24,9 +24,11 @@ export function threadContext(deps: ThreadsDeps): ThreadContext {
   return {
     deps,
     hrc,
-    async client() {
+    async client(purpose) {
       if (!deps.workClientForPrincipal) throw new Error('human_work_client_unavailable')
-      return deps.workClientForPrincipal(LANCE)
+      return purpose
+        ? deps.workClientForPrincipal(LANCE, purpose)
+        : deps.workClientForPrincipal(LANCE)
     },
     host() {
       if (!hrc) throw new Error('hrc_unavailable')

@@ -371,11 +371,27 @@ function progressDto(ext: Extension | null) {
 
 type SourceText = { author: string | null; at: string; text: string }
 
-function sourceContext(work: WorkClient, thread: Thread) {
+function sourceContext(
+  work: WorkClient,
+  thread: Thread,
+  envelopes?: ReadonlyMap<string, Envelope>
+) {
   const ids = new Set([thread.id, ...covers(thread)])
-  const reports = new Map<string, ReturnType<typeof taskReport>>()
+  const reports = new Map<string, Promise<Awaited<ReturnType<typeof taskReport>> | null>>()
+  function reportFor(ref: string) {
+    let report = reports.get(ref)
+    if (!report) {
+      report = taskRecord(work, ref).then((task) => task && taskReport(work, task, null))
+      reports.set(ref, report)
+    }
+    return report
+  }
   return {
     reports,
+    async hasTaskReport(ref: string) {
+      if (!ids.has(ref) || ref === thread.id) return false
+      return Boolean((await reportFor(ref))?.completion)
+    },
     async read(kind: SourceKind, ref: string): Promise<SourceText | null> {
       if ((kind === 'comment' || kind === 'review') && /^C-\d+$/.test(ref)) {
         const comment = await maybe(work.wrkq.comment.show({ id: ref }))
@@ -388,7 +404,9 @@ function sourceContext(work: WorkClient, thread: Thread) {
           : null
       }
       if ((kind === 'envelope' || kind === 'review') && /^EN-\d+$/.test(ref)) {
-        const envelope = await maybe(work.wrkq.envelope.show({ envelope: ref }))
+        const envelope = envelopes
+          ? envelopes.get(ref)
+          : await maybe(work.wrkq.envelope.show({ envelope: ref }))
         if (!envelope || envelope.id !== ref) return null
         const grounded =
           envelope.roomKind === 'task'
@@ -404,14 +422,7 @@ function sourceContext(work: WorkClient, thread: Thread) {
           : null
       }
       if (kind === 'task_report' && ids.has(ref) && ref !== thread.id) {
-        let report = reports.get(ref)
-        if (!report) {
-          const task = await taskRecord(work, ref)
-          if (!task) return null
-          report = taskReport(work, task, null)
-          reports.set(ref, report)
-        }
-        const comment = (await report).completion
+        const comment = (await reportFor(ref))?.completion
         if (!comment) return null
         const original = await maybe(work.wrkq.comment.show({ id: comment.id }))
         return original?.id === comment.id && original.task === ref
@@ -448,12 +459,22 @@ export async function openWorkspaceSource(
   }
 }
 
+async function loadSourceEnvelopes(work: WorkClient, ids: string[]) {
+  const envelopes = new Map<string, Envelope>()
+  for (let offset = 0; offset < ids.length; offset += 500) {
+    const batch = ids.slice(offset, offset + 500)
+    const { items } = await work.wrkq.envelope.listView({ ids: batch, limit: batch.length })
+    for (const item of items) envelopes.set(item.id, item)
+  }
+  return envelopes
+}
+
 export async function workspaceDetail(
   work: WorkClient,
   thread: Thread,
   project: string | null,
   seat: { scopeRef: string; state: string; canOpen: boolean } | null,
-  artifactExists: (ref: string) => Promise<boolean>
+  artifactExists: (ref: string, task: Thread | undefined) => Promise<boolean>
 ) {
   const ids = covers(thread)
   const [comments, room, progressExt, evidence, fixture, tasks] = await Promise.all([
@@ -466,7 +487,30 @@ export async function workspaceDetail(
     workspaceExtension(work, thread.id, 'fixture'),
     mapLimit(ids.slice(0, 10), 5, (id) => taskRecord(work, id)),
   ])
-  const context = sourceContext(work, thread)
+  const entries = validOutputs(thread, evidence)
+  const visibleTasks = new Set(ids.slice(0, 10))
+  const window = entries
+    .filter((entry) => entry.task === null || visibleTasks.has(entry.task))
+    .slice(0, 30)
+  const progress = progressDto(progressExt)
+  const sources = [...window.map((entry) => entry.sources), progress?.sources ?? []]
+  const envelopeIds = [
+    ...new Set(
+      sources.flatMap((values) =>
+        values.slice(0, 30).flatMap((value) => {
+          const source = parseWorkspaceSource(value)
+          return source &&
+            (source.kind === 'envelope' || source.kind === 'review') &&
+            /^EN-\d+$/.test(source.ref)
+            ? [source.ref]
+            : []
+        })
+      )
+    ),
+  ]
+  const sourceEnvelopes = await loadSourceEnvelopes(work, envelopeIds)
+  const context = sourceContext(work, thread, sourceEnvelopes)
+  const taskById = new Map(tasks.flatMap((task) => (task ? ([[task.id, task]] as const) : [])))
   for (const task of tasks) {
     if (task) context.reports.set(task.id, taskReport(work, task, seat?.scopeRef ?? null))
   }
@@ -477,23 +521,23 @@ export async function workspaceDetail(
       source.kind === 'url'
         ? true
         : source.kind === 'artifact'
-          ? await artifactExists(source.ref)
-          : Boolean(await context.read(source.kind, source.ref))
+          ? await artifactExists(source.ref, taskById.get(source.ref.split(':', 1)[0] ?? ''))
+          : source.kind === 'task_report'
+            ? await context.hasTaskReport(source.ref)
+            : Boolean(await context.read(source.kind, source.ref))
     return { ...source, label: outputText(source.label), resolved }
   }
   const resolveAll = async (values: unknown[]) =>
     (await mapLimit(values.slice(0, 30), 5, resolve)).filter((source) => source !== null)
-  const entries = validOutputs(thread, evidence)
-  const visibleTasks = new Set(ids.slice(0, 10))
-  const window = entries
-    .filter((entry) => entry.task === null || visibleTasks.has(entry.task))
-    .slice(0, 30)
-  const rendered = await mapLimit(window, 5, async (entry) => ({
-    ...entry,
-    sources: await resolveAll(entry.sources),
-  }))
+  const [rendered, progressSources] = await Promise.all([
+    mapLimit(window, 5, async (entry) => ({
+      ...entry,
+      sources: await resolveAll(entry.sources),
+    })),
+    resolveAll(progress?.sources ?? []),
+  ])
   const outputs = await mapLimit(ids.slice(0, 10), 5, async (id) => {
-    const task = tasks.find((row) => row?.id === id)
+    const task = taskById.get(id)
     return {
       task: {
         id,
@@ -506,8 +550,6 @@ export async function workspaceDetail(
     }
   })
   const threadEntries = rendered.filter((entry) => entry.task === null)
-  const progress = progressDto(progressExt)
-  const progressSources = progress ? await resolveAll(progress.sources) : []
   const commentRows = comments.items
   const thoughtRows = commentRows.filter((comment) => comment.createdByPrincipalRef === LANCE)
   const commentItems = commentRows.map(commentActivity)

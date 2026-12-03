@@ -49,6 +49,7 @@ import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/stor
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
 import type { SeatHandoffCall, SeatRestartCall } from './seat-restart-client.js'
 import type { SessionRevivalOwner, SessionRevivalSdk } from './session-revival-owner.js'
+import type { WrkfLifecycle } from './wrkf/client-lifecycle.js'
 import type { AcpWrkfWorkflowPort } from './wrkf/port.js'
 
 export const DEFAULT_INTERFACE_DB_PATH = '/Users/lherron/praesidium/var/db/acp-interface.db'
@@ -323,8 +324,8 @@ export interface AcpServerDeps {
    * launch principal (T-10378).
    */
   workClientPrincipalRef?: string | undefined
-  /** Exact-principal wrkq connection for collaboration mutations. */
-  workClientForPrincipal?: ((principalRef: string) => Promise<WorkClient>) | undefined
+  /** Exact-principal wrkq connection for collaboration. */
+  workClientForPrincipal?: WrkfLifecycle['clientForPrincipal'] | undefined
   /** Ledger-first collaboration read port. */
   collaborationLedger?: CollaborationLedger | undefined
   /** Exact-principal collaboration mutation port. */
@@ -360,7 +361,6 @@ export interface ResolvedAcpServerDeps extends AcpServerDeps {
   commitWaker?: CommitWaker | undefined
   workClient?: WorkClient | undefined
   workClientPrincipalRef?: string | undefined
-  workClientForPrincipal?: ((principalRef: string) => Promise<WorkClient>) | undefined
   collaborationLedger?: CollaborationLedger | undefined
   collaborationLedgerForPrincipal?:
     | ((principalRef: string) => Promise<CollaborationLedger>)

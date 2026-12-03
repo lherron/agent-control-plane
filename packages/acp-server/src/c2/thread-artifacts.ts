@@ -80,10 +80,10 @@ function artifactMissing(error: unknown): boolean {
   return ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP', 'ENXIO'].includes(code ?? '')
 }
 
-async function artifactRoot(work: WorkClient, thread: Thread, id: string) {
+async function artifactRoot(work: WorkClient, thread: Thread, id: string, observedTask?: Thread) {
   if (!/^[TW]-\d{5,}$/.test(id) || !thread.covers?.tasks?.includes(id)) return unavailable()
   try {
-    const owner = await work.wrkq.task.show({ task: id })
+    const owner = observedTask ?? (await work.wrkq.task.show({ task: id }))
     if (owner.id !== id) return unavailable()
     const view = await work.call<{ id: string; artifact_dir?: string }>('wrkq.task.catView', {
       task: id,
@@ -262,13 +262,18 @@ export async function readThreadArtifact(
   })
 }
 
-export async function threadArtifactExists(work: WorkClient, thread: Thread, ref: string) {
+export async function threadArtifactExists(
+  work: WorkClient,
+  thread: Thread,
+  ref: string,
+  observedTask?: Thread
+) {
   const colon = ref.indexOf(':')
   if (colon < 0) return false
   const segments = ref.slice(colon + 1).split('/')
   if (!validSegments(segments)) return false
   try {
-    const root = await artifactRoot(work, thread, ref.slice(0, colon))
+    const root = await artifactRoot(work, thread, ref.slice(0, colon), observedTask)
     return Boolean(await fileAt(root, segments))
   } catch (error) {
     if (artifactMissing(error) || (error instanceof ThreadRequestError && error.status === 404))
