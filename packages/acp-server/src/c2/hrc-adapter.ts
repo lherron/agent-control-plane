@@ -75,7 +75,7 @@ export type C2HrcHost = C2Host & {
   node(): Promise<string>
   /** The next read re-reads these seats from HRC and joins no earlier observation. */
   freshen(scopeRefs: readonly string[]): void
-  refreshThreadSeat(scopeRef: string): Promise<void>
+  refreshThreadSeat(scopeRef: string): Promise<boolean | undefined>
   /**
    * Called when an HRC event marks a watched seat dirty, so the caller can
    * start a read now rather than on its next poll (T-12421 amendment b).
@@ -282,7 +282,7 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   const cache = new Map<string, SeatObservation>()
   const threadVisibility = new Map<
     string,
-    { completed?: boolean; checkedAt: number; pending?: Promise<void> | undefined }
+    { completed?: boolean; checkedAt: number; pending?: Promise<boolean> | undefined }
   >()
   /** Seats an event (or a write) touched since they were last read. */
   const dirty = new Set<string>()
@@ -301,23 +301,25 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   /** `<sessionRef>#<generation>` → that generation's host session, from observed c2 rows and seats. */
   const hostSessions = new Map<string, string>()
 
-  async function observeThreadSeat(scopeRef: string, fresh = false): Promise<void> {
+  async function observeThreadSeat(scopeRef: string, fresh = false): Promise<boolean | undefined> {
     const owner = options.completedThreads
     if (!owner) return
     const id = dedicatedThreadId(scopeRef)
     if (!id) return
     const last = threadVisibility.get(scopeRef) ?? { checkedAt: Number.NEGATIVE_INFINITY }
     if (!fresh && (last.pending || Date.now() - last.checkedAt < owner.refreshMs))
-      return last.pending
+      return last.pending ?? last.completed
     // Preflight waits for an in-flight background read, then observes the owner again.
     const pending = (last.pending?.catch(() => undefined) ?? Promise.resolve()).then(async () => {
       last.checkedAt = Date.now()
-      last.completed = await owner.read(scopeRef, id)
+      const completed = await owner.read(scopeRef, id)
+      last.completed = completed
+      return completed
     })
     last.pending = pending
     threadVisibility.set(scopeRef, last)
     try {
-      await pending
+      return await pending
     } finally {
       if (last.pending === pending) last.pending = undefined
     }

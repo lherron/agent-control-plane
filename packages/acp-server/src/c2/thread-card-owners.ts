@@ -399,7 +399,7 @@ function rowQualifies(row: Row, graph: Graph, dedicated: boolean) {
   return dedicated || graph.tasks.has(row.task)
 }
 
-export function ordinaryCardsInput(input: Input): Input {
+function ordinaryCardsInput(input: Input): Input {
   const seats = input.seats.map((seat) => ({
     ...seat,
     sessionRef: canonicalCardOrigin(seat.sessionRef),
@@ -415,6 +415,17 @@ export function ordinaryCardsInput(input: Input): Input {
         ...annotations.filter(isAskRecord).map(sessionRefOf),
       ]),
     ],
+  }
+}
+
+export function ordinaryCardPredicate(observed: Input) {
+  const input = ordinaryCardsInput(observed)
+  const scope = readScope(input.annotations, input.vestaSeat ?? '')
+  const allowedScope = scopePredicate(scope.allow)
+  const origins = new Set(input.ordinarySessionRefs)
+  return (sessionRef: string) => {
+    const scopeRef = scopeOfSession(sessionRef)
+    return origins.has(sessionRef) && (scopeRef === input.vestaSeat || allowedScope(scopeRef))
   }
 }
 
@@ -557,12 +568,7 @@ export async function joinThreadCards(
   const found: GraphRead = onlyOrigin
     ? { items: new Map(), complete: true }
     : await graphCandidates(hrc, graphs)
-  const scopesAllowed = scopePredicate(readScope(input.annotations, input.vestaSeat ?? '').allow)
-  const ordinaryRefs = new Set(input.ordinarySessionRefs)
-  const allowed = (ref: string) => {
-    const scope = scopeOfSession(ref)
-    return ordinaryRefs.has(ref) && (scope === input.vestaSeat || scopesAllowed(scope))
-  }
+  const allowed = ordinaryCardPredicate(input)
   const tags = new Set(graphs.flatMap((graph) => [graph.id, ...graph.tasks.keys()]))
   const selectedRefs = new Set(found.items.keys())
   for (const row of input.annotations) {

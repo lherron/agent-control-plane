@@ -47,6 +47,7 @@ import {
   type ThreadCardsInput,
   checkThreadCardAdmission,
   joinThreadCards,
+  ordinaryCardPredicate,
   readCardReceipt,
   readyOriginKey,
   unavailableCardsInput,
@@ -393,12 +394,16 @@ export function createC2Service(
       ...(config.node ? { node: config.node } : {}),
     }
   }
-  async function joinedInput(threads?: readonly Thread[]): Promise<ThreadCardsInput> {
+  async function joinedInput(
+    threads?: readonly Thread[],
+    captureOrdinary?: (input: Input) => void
+  ): Promise<ThreadCardsInput> {
     const observed = await ordinaryInput().catch((error: unknown) => {
       log('c2.ordinary.unavailable', { error: String(error) })
       return undefined
     })
     const ordinary = observed ?? { seats: [], annotations: [], vestaSeat: config.vestaSeat }
+    captureOrdinary?.(ordinary)
     if (!canJoin)
       return unavailableCardsInput(
         ordinary,
@@ -431,11 +436,64 @@ export function createC2Service(
   }
   const memberPage = memberCardsPager()
   let joining: Promise<ThreadCardsInput> | undefined
+  let joiningOrdinary: ReturnType<typeof ordinaryCardPredicate> | undefined
   function sharedInput(): Promise<ThreadCardsInput> {
-    joining ??= joinedInput().finally(() => {
+    joining ??= joinedInput(undefined, (ordinary) => {
+      joiningOrdinary = ordinaryCardPredicate(ordinary)
+    }).finally(() => {
       joining = undefined
+      joiningOrdinary = undefined
     })
     return joining
+  }
+
+  async function preflightHostedAnswer(request: ActionRequest): Promise<C2HttpResult | undefined> {
+    if (!canJoin || request.kind !== 'answer' || request.threadId) return undefined
+    const ref = canonicalCardOrigin(request.key.sessionRef)
+    const { scopeRef, laneRef } = splitSessionRef(ref)
+    const checkCompletion = laneRef === 'main' && dedicatedThreadId(scopeRef) !== undefined
+    const checkReady = request.answers?.some((answer) => answer.id === READY_ROW_ID)
+    if (!checkCompletion && !checkReady) return undefined
+
+    const refusal = (reason?: string): C2HttpResult => ({
+      status: reason ? 503 : 200,
+      body: wireResponse(
+        {
+          ok: false,
+          outcome: reason ? 'not_submitted' : 'card_not_open',
+          requestId: request.requestId,
+          replayed: false,
+          ...(reason && { reason }),
+        },
+        mintArtifactId
+      ),
+    })
+    const saved = await readCardReceipt(hrcClient, ref, request.requestId)
+    if (saved) return 'code' in saved ? refusal(saved.code) : undefined
+
+    if (checkCompletion) {
+      try {
+        // A joined observation can still be in flight with a pre-close ordinary input.
+        // Check that input or the ordinary HRC observation without awaiting the join.
+        const inFlight = joiningOrdinary
+        const ordinary = inFlight?.(ref) || ordinaryCardPredicate(await ordinaryInput())(ref)
+        if (ordinary && (await host.refreshThreadSeat(scopeRef))) return refusal()
+      } catch (error) {
+        log('c2.thread.preflight_unavailable', { scopeRef, error: String(error) })
+        return refusal('thread_owner_unavailable')
+      }
+    }
+
+    if (checkReady) {
+      const input = await joinedInput()
+      if (
+        !Object.keys(input.threadCoverage ?? {}).some((id) =>
+          input.readyOrigins.has(readyOriginKey(ref, id))
+        )
+      )
+        return refusal()
+    }
+    return undefined
   }
 
   const cardsHost: C2HrcHost = canJoin
@@ -749,42 +807,8 @@ export function createC2Service(
       host.freshen([scopeRef, config.vestaSeat])
       let response: ActionResponse
       try {
-        if (
-          canJoin &&
-          request.kind === 'answer' &&
-          !request.threadId &&
-          request.answers?.some((answer) => answer.id === READY_ROW_ID)
-        ) {
-          const ref = canonicalCardOrigin(request.key.sessionRef)
-          const saved = await readCardReceipt(hrcClient, ref, request.requestId)
-          if (saved && 'code' in saved)
-            return {
-              status: 503,
-              body: toWireResponse({
-                ok: false,
-                outcome: 'not_submitted',
-                requestId: request.requestId,
-                replayed: false,
-                reason: saved.code,
-              }),
-            }
-          if (saved === null) {
-            const input = await joinedInput()
-            const recognized = Object.keys(input.threadCoverage ?? {}).some((id) =>
-              input.readyOrigins.has(readyOriginKey(ref, id))
-            )
-            if (!recognized)
-              return {
-                status: 200,
-                body: toWireResponse({
-                  ok: false,
-                  outcome: 'card_not_open',
-                  requestId: request.requestId,
-                  replayed: false,
-                }),
-              }
-          }
-        }
+        const refused = await preflightHostedAnswer(request)
+        if (refused) return refused
         response = await controller.act(request)
       } catch (error) {
         // An exception escaping act may follow a delivery: indeterminate, never resent.
