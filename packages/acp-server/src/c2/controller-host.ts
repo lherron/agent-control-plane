@@ -45,12 +45,14 @@ import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
   type ThreadCardsInput,
+  cardsDisplayDeadline,
   checkThreadCardAdmission,
   joinThreadCards,
   ordinaryCardPredicate,
   readCardReceipt,
   readyOriginKey,
   unavailableCardsInput,
+  withinOwnerRead,
 } from './thread-card-owners.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
 import { type Thread, missingThreadRecord } from './thread-records.js'
@@ -142,7 +144,10 @@ export type C2Service = {
     waitMs?: number | undefined
   }): Promise<SnapshotResult>
   act(raw: unknown): Promise<C2HttpResult>
-  threadCards(threads: readonly Thread[]): Promise<Map<string, WireThreadCards>>
+  threadCards(
+    threads: readonly Thread[],
+    view?: 'detail' | 'drawer'
+  ): Promise<Map<string, WireThreadCards>>
   memberCards(cursor: string | null): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
   artifact(id: string): Promise<Response>
@@ -396,9 +401,13 @@ export function createC2Service(
   }
   async function joinedInput(
     threads?: readonly Thread[],
-    captureOrdinary?: (input: Input) => void
+    captureOrdinary?: (input: Input) => void,
+    view?: 'detail' | 'drawer'
   ): Promise<ThreadCardsInput> {
-    const observed = await ordinaryInput().catch((error: unknown) => {
+    const deadline = view ? cardsDisplayDeadline(view) : undefined
+    const read = <T>(pending: Promise<T>) =>
+      deadline === undefined ? pending : withinOwnerRead(pending, deadline)
+    const observed = await read(ordinaryInput()).catch((error: unknown) => {
       log('c2.ordinary.unavailable', { error: String(error) })
       return undefined
     })
@@ -410,11 +419,23 @@ export function createC2Service(
         threads?.map((thread) => thread.id)
       )
     try {
-      const [work, status] = await Promise.all([
-        workClient(C2_PHONE_PRINCIPAL),
-        hrcClient.getStatus({ includeSessions: false }),
-      ])
-      const joined = await joinThreadCards(hrcClient, work, ordinary, status.node.nodeId, threads)
+      const [work, status] = await read(
+        Promise.all([
+          workClient(C2_PHONE_PRINCIPAL),
+          hrcClient.getStatus({ includeSessions: false }),
+        ])
+      )
+      const joined = await joinThreadCards(
+        hrcClient,
+        work,
+        ordinary,
+        status.node.nodeId,
+        threads,
+        undefined,
+        view && deadline !== undefined
+          ? { view, deadline, peers: (status.node.peers ?? []).map((peer) => peer.nodeId) }
+          : undefined
+      )
       if (observed) return joined
       return {
         ...joined,
@@ -758,9 +779,9 @@ export function createC2Service(
       }
     },
 
-    async threadCards(threads) {
+    async threadCards(threads, view = 'drawer') {
       const open = threads.filter((thread) => thread.state === 'open')
-      const input = open.length ? await joinedInput(open) : undefined
+      const input = open.length ? await joinedInput(open, undefined, view) : undefined
       const now = new Date().toISOString()
       return new Map(
         threads.map((thread) => {

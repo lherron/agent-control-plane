@@ -33,20 +33,29 @@ import { projectThreadSeats, rankedThreadSeats } from './thread-projection.js'
 import { type Thread, listWorkstreams, missingThreadRecord, readThread } from './thread-records.js'
 
 const READ_CONCURRENCY = 8
-// An unreachable peer can consume HRC's 15-second timeout. A desktop read must
-// return verified local rows before its own deadline even in that case.
 const OWNER_READ_MS = 3_000
+const DETAIL_READ_MS = 200
+const DETAIL_PEER_READ_MS = 100
+const DRAWER_PEER_READ_MS = 750
+const PEER_RETRY_MS = 30_000
 
-async function withinOwnerRead<T>(read: Promise<T>, deadline: number): Promise<T> {
+class OwnerReadTimeout extends Error {
+  constructor() {
+    super('member_read_timeout')
+  }
+}
+
+export function cardsDisplayDeadline(view: 'detail' | 'drawer') {
+  return Date.now() + (view === 'detail' ? DETAIL_READ_MS : OWNER_READ_MS)
+}
+
+export async function withinOwnerRead<T>(read: Promise<T>, deadline: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       read,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('member_read_timeout')),
-          Math.max(0, deadline - Date.now())
-        )
+        timer = setTimeout(() => reject(new OwnerReadTimeout()), Math.max(0, deadline - Date.now()))
       }),
     ])
   } finally {
@@ -71,6 +80,37 @@ type Graph = {
   tasks: Map<string, TaskSelector>
   complete: boolean
   workingKnown: boolean
+}
+
+type DisplayRead = {
+  view: 'detail' | 'drawer'
+  deadline: number
+  peers: readonly string[]
+}
+
+type PeerCooldown = { retryAt: number }
+const peerCooldowns = new WeakMap<AcpHrcClient, Map<string, PeerCooldown>>()
+type MemberPage = Awaited<ReturnType<NonNullable<AcpHrcClient['readMemberContinuities']>>>
+
+function peerAnswered(page: MemberPage, node: string) {
+  const state = page.peerStatus[node]?.state
+  return state === 'healthy' || state === 'incomplete'
+}
+
+function coolDownPeer(
+  peers: Map<string, PeerCooldown>,
+  node: string,
+  pending?: Promise<MemberPage>
+) {
+  if (peers.has(node)) return
+  const cooldown = { retryAt: Date.now() + PEER_RETRY_MS }
+  peers.set(node, cooldown)
+  // A peer slower than the display budget can still prove it is reachable.
+  void pending
+    ?.then((page) => {
+      if (peers.get(node) === cooldown && peerAnswered(page, node)) peers.delete(node)
+    })
+    .catch(() => {})
 }
 
 type Origin = {
@@ -274,27 +314,58 @@ async function readGraph(
   }
 }
 
+function skipPeer(
+  hrc: AcpHrcClient,
+  peers: Map<string, PeerCooldown>,
+  node: string,
+  request: ReadMemberContinuitiesRequest
+) {
+  const cooldown = peers.get(node)
+  if (!cooldown) return false
+  if (Date.now() >= cooldown.retryAt) {
+    // Keep skipping the peer while one recovery request is in flight. Its
+    // response only updates reachability. A display always reads fresh rows.
+    cooldown.retryAt = Number.POSITIVE_INFINITY
+    void Promise.resolve()
+      .then(() => hrc.readMemberContinuities?.({ ...request, limit: 1 }))
+      .then((page) => {
+        if (page && peers.get(node) === cooldown && peerAnswered(page, node)) peers.delete(node)
+      })
+      .catch(() => {})
+      .finally(() => {
+        cooldown.retryAt = Date.now() + PEER_RETRY_MS
+      })
+  }
+  return true
+}
+
 async function discover(
   hrc: AcpHrcClient,
   request: ReadMemberContinuitiesRequest,
-  deadline: number
+  deadline: number,
+  peer?: { node: string; peers: Map<string, PeerCooldown>; deadline: number }
 ) {
   const items = new Map<string, MemberContinuityItem>()
   if (!hrc.readMemberContinuities) return { items, complete: false }
+  if (peer && skipPeer(hrc, peer.peers, peer.node, request)) return { items, complete: false }
+  const readDeadline = Math.min(deadline, peer?.deadline ?? deadline)
   let complete = true
   let cursor: string | undefined
+  let pending: Promise<MemberPage> | undefined
   const consumed = new Set<string>()
   try {
     do {
-      if (Date.now() >= deadline) return { items, complete: false }
-      const page = await withinOwnerRead(
-        hrc.readMemberContinuities({
-          ...request,
-          limit: 100,
-          ...(cursor ? { cursor } : {}),
-        }),
-        deadline
-      )
+      if (Date.now() >= readDeadline) return { items, complete: false }
+      pending = hrc.readMemberContinuities({
+        ...request,
+        limit: 100,
+        ...(cursor ? { cursor } : {}),
+      })
+      const page = await withinOwnerRead(pending, readDeadline)
+      if (peer && page.peerStatus[peer.node]?.state === 'unreachable') {
+        coolDownPeer(peer.peers, peer.node)
+        return { items, complete: false }
+      }
       complete &&= page.complete
       for (const item of page.items) {
         const key = canonicalCardOrigin(item.sessionRef)
@@ -310,7 +381,9 @@ async function discover(
       if (page.nextCursor && page.nextCursor === cursor) return { items, complete: false }
       cursor = page.nextCursor
     } while (cursor)
-  } catch {
+  } catch (error) {
+    if (peer && peer.deadline < deadline && error instanceof OwnerReadTimeout)
+      coolDownPeer(peer.peers, peer.node, pending)
     complete = false
   }
   return { items, complete }
@@ -472,12 +545,28 @@ function mergeDiscovery(reads: readonly GraphRead[]): GraphRead {
 async function readSelectors(
   hrc: AcpHrcClient,
   nodes: readonly string[],
-  selectors: readonly ReadMemberContinuitiesRequest[]
+  selectors: readonly ReadMemberContinuitiesRequest[],
+  display?: DisplayRead
 ): Promise<GraphRead> {
-  const deadline = Date.now() + OWNER_READ_MS
+  const deadline = display?.deadline ?? Date.now() + OWNER_READ_MS
+  let peers = display && peerCooldowns.get(hrc)
+  if (display && !peers) {
+    peers = new Map()
+    peerCooldowns.set(hrc, peers)
+  }
   return mergeDiscovery(
     await Promise.all(
       nodes.map(async (node) => {
+        const peer =
+          display && peers && node !== 'local'
+            ? {
+                node,
+                peers,
+                deadline:
+                  Date.now() +
+                  (display.view === 'detail' ? DETAIL_PEER_READ_MS : DRAWER_PEER_READ_MS),
+              }
+            : undefined
         const pages: GraphRead[] = []
         for (let i = 0; i < selectors.length; i += 150) {
           const group = selectors.slice(i, i + 150)
@@ -490,7 +579,8 @@ async function readSelectors(
                 roleChildrenOf: group.flatMap((part) => part.roleChildrenOf ?? []),
                 workstreamIds: group.flatMap((part) => part.workstreamIds ?? []),
               },
-              deadline
+              deadline,
+              peer
             )
           )
         }
@@ -500,24 +590,34 @@ async function readSelectors(
   )
 }
 
-async function graphCandidates(hrc: AcpHrcClient, graphs: readonly Graph[]): Promise<GraphRead> {
+async function graphCandidates(
+  hrc: AcpHrcClient,
+  graphs: readonly Graph[],
+  display?: DisplayRead
+): Promise<GraphRead> {
   if (!graphs.length) return { items: new Map(), complete: true }
-  const status = await withinOwnerRead(
-    hrc.getStatus({ includeSessions: false }),
-    Date.now() + OWNER_READ_MS
-  ).catch(() => undefined)
-  const nodes = [...new Set(['local', ...(status?.node.peers ?? []).map((peer) => peer.nodeId)])]
+  const peers =
+    display?.peers ??
+    (await withinOwnerRead(hrc.getStatus({ includeSessions: false }), Date.now() + OWNER_READ_MS)
+      .then((status) => (status.node.peers ?? []).map((peer) => peer.nodeId))
+      .catch(() => undefined))
+  const nodes = [...new Set(['local', ...(peers ?? [])])]
   const tasks = new Map<string, TaskSelector>()
   const roots = new Map<string, RoleSelector>()
   for (const graph of graphs) {
     for (const task of graph.tasks.values()) tasks.set(task.taskId, task)
     for (const scopeRef of graph.roots) roots.set(scopeRef, { scopeRef })
   }
-  const first = await readSelectors(hrc, nodes, [
-    ...[...tasks.values()].map((task) => ({ tasks: [task] })),
-    ...[...roots.values()].map((root) => ({ roleChildrenOf: [root] })),
-    ...graphs.map((graph) => ({ workstreamIds: [graph.id] })),
-  ])
+  const first = await readSelectors(
+    hrc,
+    nodes,
+    [
+      ...[...tasks.values()].map((task) => ({ tasks: [task] })),
+      ...[...roots.values()].map((root) => ({ roleChildrenOf: [root] })),
+      ...graphs.map((graph) => ({ workstreamIds: [graph.id] })),
+    ],
+    display
+  )
   // Work is lane-local. An independently attached parent can give that lane's
   // role child a path even if HRC placed the child's scope on a different node.
   const attached = [...first.items.values()].filter(
@@ -528,11 +628,12 @@ async function graphCandidates(hrc: AcpHrcClient, graphs: readonly Graph[]): Pro
     ? await readSelectors(
         hrc,
         nodes,
-        attached.map(({ scopeRef, laneRef }) => ({ roleChildrenOf: [{ scopeRef, laneRef }] }))
+        attached.map(({ scopeRef, laneRef }) => ({ roleChildrenOf: [{ scopeRef, laneRef }] })),
+        display
       )
     : { items: new Map(), complete: true }
   const result = mergeDiscovery([first, descendants])
-  return { ...result, complete: Boolean(status) && result.complete }
+  return { ...result, complete: peers !== undefined && result.complete }
 }
 
 function roleOfAttachment(origin: Origin, attached: readonly Origin[]) {
@@ -554,20 +655,22 @@ export async function joinThreadCards(
   ordinary: Input,
   node: string,
   selected?: readonly Thread[],
-  onlyOrigin?: string
+  onlyOrigin?: string,
+  display?: DisplayRead
 ): Promise<ThreadCardsInput> {
   const input = ordinaryCardsInput(ordinary)
   const readers = taskReaders(work)
-  const graphs = await mapLimit(
+  const graphReads = mapLimit(
     (selected ?? (await listWorkstreams(work, { summary: true }))).filter(
       (thread) => thread.state === 'open' && THREAD_ID.test(thread.id)
     ),
     READ_CONCURRENCY,
     (thread) => readGraph(work, thread, readers)
   )
+  const graphs = await (display ? withinOwnerRead(graphReads, display.deadline) : graphReads)
   const found: GraphRead = onlyOrigin
     ? { items: new Map(), complete: true }
-    : await graphCandidates(hrc, graphs)
+    : await graphCandidates(hrc, graphs, display)
   const allowed = ordinaryCardPredicate(input)
   const tags = new Set(graphs.flatMap((graph) => [graph.id, ...graph.tasks.keys()]))
   const selectedRefs = new Set(found.items.keys())
@@ -592,11 +695,16 @@ export async function joinThreadCards(
   }
   const origins = new Map<string, Origin>()
   let complete = found.complete
-  const deadline = Date.now() + OWNER_READ_MS
+  const deadline = display?.deadline ?? Date.now() + OWNER_READ_MS
+  const blocked = display && peerCooldowns.get(hrc)
+  const observedHomes = blocked?.size
+    ? new Map(input.seats.map((seat) => [seat.sessionRef, seat.node]))
+    : undefined
   await mapLimit([...selectedRefs], READ_CONCURRENCY, async (ref) => {
     const candidate = found.items.get(ref)
+    const home = candidate?.nodeId ?? observedHomes?.get(ref)
     try {
-      if (Date.now() >= deadline) {
+      if (Date.now() >= deadline || (home && blocked?.has(home))) {
         complete = false
         return
       }
@@ -621,7 +729,9 @@ export async function joinThreadCards(
     let readyKnown = graph.workingKnown
     if (!working && readyKnown && mightBeReady) {
       try {
-        const seats = await projectThreadSeats(hrc, new Set(), new Set([graph.id]), Date.now())
+        if (display && Date.now() >= display.deadline) throw new OwnerReadTimeout()
+        const read = projectThreadSeats(hrc, new Set(), new Set([graph.id]), Date.now())
+        const seats = await (display ? withinOwnerRead(read, display.deadline) : read)
         working =
           rankedThreadSeats(seats.filter((seat) => seat.workstreamId === graph.id))[0]?.scopeRef ??
           null

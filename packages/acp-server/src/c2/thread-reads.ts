@@ -390,7 +390,7 @@ export async function threadWorkspace(
     readExchanges(work, thread, vesta),
     observeVestaBusy(hrc, vesta),
     readyToComplete(ctx, work, thread, scopeRef, Boolean(bare)),
-    readCards?.([thread]),
+    readCards?.([thread], 'detail'),
   ])
   return {
     ...detail,
