@@ -14,11 +14,28 @@ predicate: >
   their delivery authority is verified. The same origin row appears once per
   thread regardless of membership path. C2 owns row projection, eligibility,
   receipt and claim policy. HRC owns the origin asks record and delivery.
+  Hosted input supplies the exact canonical ordinary origins from before the
+  membership join, including when the set is empty. A lane introduced by the
+  join receives no ordinary eligibility from a sibling lane.
   Thread detail and the Mac member supplement preserve the origin continuity,
   row IDs, owner order and asks fence. They perform no controller tick, wake
-  or mutation. Thread detail excludes basic Cards and Ready. Completed threads
-  expose no scoped actionable Cards. Any thread decision indicator derives
-  from the current verified origin rows.
+  or mutation. Thread detail excludes basic Cards. The completion sheet's
+  current owner recognition identifies the exact working continuity and row
+  excluded from scoped detail, fresh scoped admission and the Mac member
+  supplement. An otherwise eligible row on a different origin remains
+  answerable even when its ID and thread tag match. The ordinary completion
+  path retains its existing authority.
+  Completed threads expose no scoped actionable Cards. Thread decision
+  indicators derive from current verified origin rows. The desktop active drawer
+  counts distinct answerable rows from the same scoped projection as detail.
+  Ready coverage gives an exact count, partial coverage a verified
+  lower bound, and unavailable coverage a null count. Completed drawer rows
+  give zero. The loopback active drawer is opt-in on desktop Threads GET and
+  binds its page boundary to the fixture filter. The completed-history query
+  retains precedence and its existing cursor and response. The loopback Mac
+  member supplement binds every page to an immutable revision and replaces
+  the previous batch at exhaustion, including for partial coverage. An
+  unavailable supplement has empty entries and feed.
   The dedicated scoped POST derives the canonical W from the path and refuses
   a conflicting body value. Scoped retries use the same route. The global POST
   refuses a supplied threadId. Hosted actions resolve saved receipts by exact
@@ -40,7 +57,9 @@ predicate: >
   progress, status and Ready verification, reduced-shape decoder verification,
   and the availability receipt for the exact compatible TestFlight build in
   Internal Testers.
-authority: Daedalus approval of T-15351 specification etag 7 in response to EN-72066, 2026-12-03
+authority: >
+  Daedalus approval of T-15351 specification etag 7 in response to EN-72066,
+  amended by etag 12 in response to EN-72170, 2026-12-03.
 source:
   - wrkq:T-15351
   - wrkq:T-15350
@@ -49,19 +68,22 @@ source:
   - packages/acp-server/src/c2/controller-host.ts
   - packages/acp-server/src/c2/hrc-adapter.ts
   - packages/acp-server/src/c2/thread-workspace.ts
+  - packages/acp-server/src/c2/thread-workspace-routes.ts
   - packages/acp-server/src/c2/thread-reads.ts
 required_tests:
   - T-15351 exact owner membership, partial coverage, origin identity and downgrade acceptance
   - T-15351 hosted replay, concurrent claims, membership loss, exact delivery and unavailable-home acceptance
   - T-15351 dual-shape consumer, retained progress and ordinary status and Ready cutover acceptance
+  - T-15351 etag 12 exact working Ready versus same-ID child, desktop count and cursor, and immutable member revision acceptance
 last_verified: >
   2026-12-03 preimplementation design reviewed against ACP, C2 and iOS
   source, the WRKQ and HRC owner readbacks, and the prior build 141 decoder
-  reproduction. Implementation, consumer release and installed acceptance
-  are pending.
+  reproduction. The etag 12 two-origin Ready probe passed against corrected
+  C2 source at 30738e2. ACP implementation and installed acceptance are pending.
 reopen_when:
   - Owner membership, origin identity, row proof or partial-read semantics change
   - Action routing, receipt, claim, Open, steer or home addressability changes
+  - Desktop read paging, decision-count coverage or recognized Ready exclusion changes
   - Retained progress, decision authority or Ready and completion semantics change
 supersedes: []
 superseded_by: null
