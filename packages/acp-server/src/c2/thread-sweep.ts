@@ -2,13 +2,18 @@
 import { writeLogLine } from 'acp-core'
 import { isTerminalRuntimeStatus } from 'hrc-core'
 import type { ResolvedAcpServerDeps } from '../deps.js'
-import { archiveThreadSeat, dedicatedThreadId, threadSeats } from './thread-hrc.js'
+import {
+  archiveThreadSeat,
+  dedicatedThreadId,
+  sameThreadRuntime,
+  threadSeats,
+} from './thread-hrc.js'
 import {
   createThreads,
+  hasDedicatedThreadBinding,
   missingThreadRecord,
   readThread,
   reason,
-  seatRecord,
   sequenceThread,
 } from './threads.js'
 
@@ -37,7 +42,7 @@ export function startThreadSweep(deps: ResolvedAcpServerDeps): () => void {
             if (
               thread.id !== id ||
               (thread.state !== 'open' && thread.state !== 'completed') ||
-              (await seatRecord(work, id)) !== scope
+              !(await hasDedicatedThreadBinding(work, id, scope))
             )
               return
             const attention = await hrc.getSessionAttention({ scopeRef: scope, laneRef: 'main' })
@@ -45,9 +50,7 @@ export function startThreadSweep(deps: ResolvedAcpServerDeps): () => void {
             const [seat] = await threadSeats(hrc, scope)
             if (
               seat?.status !== 'active' ||
-              seat.runtimeId !== runtime.runtimeId ||
-              seat.hostSessionId !== runtime.hostSessionId ||
-              seat.generation !== runtime.generation ||
+              !sameThreadRuntime(seat, runtime) ||
               attention.hostSessionId !== seat.hostSessionId ||
               !seat.runtimeStatus ||
               seat.runtimeStatus === 'busy' ||

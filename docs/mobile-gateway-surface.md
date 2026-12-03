@@ -49,6 +49,7 @@ Routes:
 | `/v1/mobile/c2/v2/*` (`snapshot`, `actions`, `actions/:requestId`, `artifacts/:id`) | http | C2 mobile cards host (`packages/acp-server/src/c2/`). The v1 C2 paths (`/v1/mobile/c2/cards`, `actions`, `artifacts`) answer `410 wire_version_unsupported`. |
 | `GET /v1/mobile/c2/threads`, `GET /v1/mobile/c2/threads/:id` | http | C2 thread rows and thread detail. |
 | `GET /v1/mobile/c2/threads/options`, `POST /v1/mobile/c2/threads`, `POST /v1/mobile/c2/threads/:id/open` | http | C2 composer options, dedicated-seat creation and session navigation. |
+| `POST /v1/mobile/c2/threads/:id/vesta/open` | http | Open the canonical W-thread's exact main-lane Vesta session with `{requestId}`. Reuse the dedicated working Vesta when bound, or open a separate discussion seat. Completed threads return `thread_closed`. |
 | `POST /v1/mobile/c2/threads/:id/reopen` | http | Reopen the owner record and resume its dedicated seat from a saved continuation. |
 | `GET /v1/mobile/sessions/:hostSessionId/attach-info` | http | Loopback-only attach descriptor for an embedded terminal (HRCMac). |
 | `POST /v1/mobile/auth/pairing-code` | http | Loopback-only. Mint the single outstanding pairing code. |

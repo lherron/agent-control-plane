@@ -25,6 +25,21 @@ export type ThreadSeat = {
   continuation?: unknown
 }
 
+export type ThreadRuntimeIdentity = Pick<
+  ThreadSeat,
+  'scopeRef' | 'laneRef' | 'hostSessionId' | 'generation' | 'runtimeId'
+>
+
+export function sameThreadRuntime(a: ThreadRuntimeIdentity, b: ThreadRuntimeIdentity): boolean {
+  return (
+    a.scopeRef === b.scopeRef &&
+    a.laneRef === b.laneRef &&
+    a.hostSessionId === b.hostSessionId &&
+    a.generation === b.generation &&
+    a.runtimeId === b.runtimeId
+  )
+}
+
 export async function threadSeats(
   client: AcpHrcClient,
   scopeRef?: string,
@@ -140,7 +155,7 @@ export async function startResumedThreadSeat(
   scopeRef: string,
   hostSessionId: string,
   allowStaleGeneration = true
-): Promise<void> {
+) {
   const { intent } = await client.resolveRuntimeIntent({
     scopeRef,
     runMode: 'task',
@@ -155,6 +170,7 @@ export async function startResumedThreadSeat(
   })
   if (!started.runtimeId || isTerminalRuntimeStatus(started.status))
     throw new Error('runtime_start_not_admitted')
+  return started
 }
 
 export async function archiveThreadSeat(

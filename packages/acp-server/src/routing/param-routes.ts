@@ -1,4 +1,8 @@
-import { handleMobileThreadOpen, handleMobileThreadRead } from '../c2/mobile-thread-routes.js'
+import {
+  handleMobileThreadOpen,
+  handleMobileThreadRead,
+  handleMobileThreadVestaOpen,
+} from '../c2/mobile-thread-routes.js'
 import { handleC2Artifact, handleC2Reconcile, handleC2V1Gone } from '../c2/routes.js'
 import {
   handleThreadAsk,
@@ -267,6 +271,7 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('POST', '/v1/c2/threads/:id/reopen', handleWorkspaceReopen),
     createParamRoute('GET', '/v1/mobile/c2/threads/:id', handleMobileThreadRead),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/open', handleMobileThreadOpen),
+    createParamRoute('POST', '/v1/mobile/c2/threads/:id/vesta/open', handleMobileThreadVestaOpen),
     createParamRoute('GET', '/v1/c2/threads/:id/activity', handleWorkspaceActivity),
     createParamRoute('GET', '/v1/c2/threads/:id/sources', handleWorkspaceSource),
     createParamRoute('GET', '/v1/c2/threads/:id/tasks/:tid/artifacts', handleWorkspaceArtifactList),

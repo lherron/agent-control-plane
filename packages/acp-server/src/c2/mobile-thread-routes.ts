@@ -15,7 +15,7 @@ import {
 } from './threads.js'
 
 function mobileThreadRoute(
-  operation: 'list' | 'read' | 'options' | 'create' | 'open'
+  operation: 'list' | 'read' | 'options' | 'create' | 'open' | 'vesta-open'
 ): RouteHandler {
   return async (context) => {
     const { deps, params, url, request, mobileDeviceId, logFields } = context
@@ -46,8 +46,11 @@ function mobileThreadRoute(
       const requestId = body['requestId']
       if (!validThreadRequestId(requestId)) throw new ThreadRequestError('requestId_required')
 
-      if (operation === 'open') {
-        const result = await threads.openNavigable(id, requestId)
+      if (operation === 'open' || operation === 'vesta-open') {
+        const result =
+          operation === 'open'
+            ? await threads.openNavigable(id, requestId)
+            : await threads.openVestaNavigable(id, requestId)
         return Response.json(result, {
           status: result.ok ? 200 : result.outcome === 'unknown_outcome' ? 503 : 400,
         })
@@ -79,7 +82,10 @@ function mobileThreadRoute(
       if (result.ok || 'created' in result) return Response.json(result)
       return Response.json(result, { status: 400 })
     } catch (error) {
-      if ((operation === 'open' || operation === 'read') && missingThreadRecord(error))
+      if (
+        (operation === 'open' || operation === 'vesta-open' || operation === 'read') &&
+        missingThreadRecord(error)
+      )
         return Response.json(
           { ok: false, outcome: 'refused', reason: 'thread_not_found' },
           { status: 404 }
@@ -121,3 +127,4 @@ export const handleMobileThreadRead = mobileThreadRoute('read')
 export const handleMobileThreadOptions = mobileThreadRoute('options')
 export const handleMobileThreadCreate = mobileThreadRoute('create')
 export const handleMobileThreadOpen = mobileThreadRoute('open')
+export const handleMobileThreadVestaOpen = mobileThreadRoute('vesta-open')

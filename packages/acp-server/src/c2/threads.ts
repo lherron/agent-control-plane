@@ -18,9 +18,11 @@ import {
   vestaScope,
 } from './thread-exchanges.js'
 import {
+  type ThreadRuntimeIdentity,
   type ThreadSeat,
   archiveThreadSeat,
   dedicatedThreadId,
+  sameThreadRuntime,
   startResumedThreadSeat,
   submitThreadPrompt,
   threadSeats,
@@ -69,6 +71,18 @@ type OpenResult =
       threadId: string
       seatScopeRef?: string
     }
+type VestaOpenJournal = OpenResult | { initialKey: string; initialId?: string | undefined }
+type OpenEvidence = {
+  initial: (key: string, initialId: string | undefined) => void
+  rejected: (reason: string) => void
+  runtime: (identity: ThreadRuntimeIdentity) => void
+}
+type SeatBinding = {
+  scope: string
+  mobileInitial: boolean
+  coverageFromOwner: boolean
+  companion?: true
+}
 type ReopenResult = { state: 'open' } & (
   | { seat: 'none' | 'no_continuation' | 'already_running' }
   | { seat: 'resumed'; session: ThreadSession }
@@ -116,7 +130,7 @@ export function knownRefusal(error: unknown): boolean {
     (error instanceof WorkRpcError && error.domainCode !== undefined)
   )
 }
-async function readSeatRecord(client: WorkClient, id: string) {
+async function readSeatRecord(client: WorkClient, id: string): Promise<SeatBinding | null> {
   try {
     const { ext } = await client.wrkq.ext.show({
       subject: { task: id },
@@ -139,6 +153,23 @@ async function readSeatRecord(client: WorkClient, id: string) {
 }
 export async function seatRecord(client: WorkClient, id: string): Promise<string | null> {
   return (await readSeatRecord(client, id))?.scope ?? null
+}
+function threadVestaScope(id: string): string {
+  return `agent:vesta:project:c2:task:${id}`
+}
+async function vestaCompanionRecord(work: WorkClient, id: string) {
+  const ext = await workspaceExtension(work, id, 'vesta')
+  const scope = threadVestaScope(id)
+  if (!ext) return null
+  if (ext.body['v'] !== 1 || ext.body['role'] !== 'companion' || ext.body['scopeRef'] !== scope)
+    throw new ThreadRequestError('vesta_binding_conflict', 409)
+  return scope
+}
+export async function hasDedicatedThreadBinding(work: WorkClient, id: string, scope: string) {
+  return (
+    (await seatRecord(work, id)) === scope ||
+    (scope === threadVestaScope(id) && (await vestaCompanionRecord(work, id)) === scope)
+  )
 }
 export async function readThread(client: WorkClient, id: string): Promise<Thread> {
   const thread = await client.wrkq.task.show({ task: id })
@@ -471,26 +502,43 @@ export function createThreads(deps: ThreadsDeps) {
     thread: Thread,
     scope: string,
     requestId: string,
-    { ensure = true, mobileInitial = false, coverageFromOwner = false } = {}
+    {
+      ensure = true,
+      mobileInitial = false,
+      coverageFromOwner = false,
+      companion = false,
+      evidence,
+    }: {
+      ensure?: boolean
+      mobileInitial?: boolean
+      coverageFromOwner?: boolean
+      companion?: boolean
+      evidence?: OpenEvidence
+    } = {}
   ) {
     const outcomes: Record<string, unknown> = {
       created: true,
       threadId: thread.id,
       seatScopeRef: scope,
     }
-    const initialKey = mobileInitial ? `c2-thread-initial-${thread.id}` : requestId
+    const initialId = companion ? `vesta:${thread.id}` : thread.id
+    const initialKey = companion
+      ? `c2-thread-vesta-initial-${thread.id}`
+      : mobileInitial
+        ? `c2-thread-initial-${thread.id}`
+        : requestId
     const journal = mobileInitial ? deps.interfaceStore?.c2ThreadRequests : undefined
     try {
       if (mobileInitial && !journal) throw new Error('thread_initial_start_journal_unavailable')
-      const reserved = journal?.initialStart(thread.id)
+      const reserved = journal?.initialStart(initialId)
       const runs =
         journal && reserved !== 'admitted'
           ? await host().listRuns({ scopeRef: scope, laneRef: 'main', generation: 1 })
           : []
       const observed = runs.some((run) => run.dispatchIdempotencyKey === initialKey)
       if (observed && journal) {
-        journal.reserveInitialStart(thread.id)
-        journal.admitInitialStart(thread.id)
+        journal.reserveInitialStart(initialId)
+        journal.admitInitialStart(initialId)
       } else if (reserved === 'pending') {
         return {
           ...outcomes,
@@ -499,16 +547,31 @@ export function createThreads(deps: ThreadsDeps) {
           reason: 'initial_admission_unconfirmed',
         }
       } else if (reserved !== 'admitted') {
-        const text = coverageFromOwner
-          ? vestaThreadPrompt(thread)
-          : `${threadLine(thread.id, await projectFor(thread, scope))}\n\n${thread.description}`
+        const text = companion
+          ? [
+              `You are Lance's discussion companion for ${thread.id}. Read it with prae workstream get ${thread.id}.`,
+              'Discuss the thread and its related evidence with Lance. The owner working binding controls worker actions.',
+              thread.title,
+              thread.description,
+            ]
+              .filter(Boolean)
+              .join('\n\n')
+          : coverageFromOwner
+            ? vestaThreadPrompt(thread)
+            : `${threadLine(thread.id, await projectFor(thread, scope))}\n\n${thread.description}`
         const receipt = await submitThreadPrompt(
           host(),
           scope,
           initialKey,
           text,
           ensure,
-          journal && (() => journal.reserveInitialStart(thread.id))
+          journal || evidence
+            ? () => {
+                if (journal && !journal.reserveInitialStart(initialId)) return false
+                evidence?.initial(initialKey, journal ? initialId : undefined)
+                return true
+              }
+            : undefined
         )
         if (!receipt)
           return {
@@ -518,7 +581,10 @@ export function createThreads(deps: ThreadsDeps) {
             reason: 'initial_admission_unconfirmed',
           }
         if (receipt.admission === 'rejected') {
-          journal?.rejectInitialStart(thread.id)
+          // Retire this footer attempt before allowing another initial admission
+          // to use the W-scoped dispatch key.
+          evidence?.rejected(receipt.reason ?? 'start_failed')
+          journal?.rejectInitialStart(initialId)
           return {
             ...outcomes,
             ok: false,
@@ -532,7 +598,7 @@ export function createThreads(deps: ThreadsDeps) {
           !('status' in receipt && (receipt.status === 'accepted' || receipt.status === 'started'))
         )
           return { ...outcomes, ok: false, outcome: 'unknown_outcome', receipt }
-        journal?.admitInitialStart(thread.id)
+        journal?.admitInitialStart(initialId)
         outcomes['receipt'] = receipt
       }
       outcomes['started'] = true
@@ -544,6 +610,7 @@ export function createThreads(deps: ThreadsDeps) {
         reason: reason(error),
       }
     }
+    if (companion) return { ...outcomes, ok: true, outcome: 'created' }
     try {
       await writeThreadWork(host(), scope, { kind: 'workstream', workstreamId: thread.id }, 1)
     } catch (error) {
@@ -626,12 +693,23 @@ export function createThreads(deps: ThreadsDeps) {
     await requireFixtureMark(work, thread)
     const binding = await readSeatRecord(work, id)
     if (!binding) return { ok: false, outcome: 'seat_refused', reason: 'no_own_seat' }
-    const { scope, mobileInitial } = binding
     if (TERMINAL.has(thread.state))
       return { ok: false, outcome: 'seat_refused', reason: 'thread_closed' }
+    return openBoundSeat(thread, binding, requestId)
+  }
+
+  async function openBoundSeat(
+    thread: Thread,
+    binding: SeatBinding,
+    requestId: string,
+    evidence?: OpenEvidence
+  ) {
+    const { scope, mobileInitial, coverageFromOwner, companion } = binding
     const seat = (await threadSeats(host(), scope))[0]
-    if (seat?.status === 'active' && seat.runtimeId && seat.runtimeStatus)
+    if (seat?.status === 'active' && seat.runtimeId && seat.runtimeStatus) {
+      evidence?.runtime(seat)
       return { ok: true, outcome: 'already_running', seatScopeRef: scope }
+    }
     const history = await host().listRuntimes({ all: true, scope })
     const everRan =
       history.some((r) => r.scopeRef === scope && r.laneRef === 'main') ||
@@ -640,7 +718,9 @@ export function createThreads(deps: ThreadsDeps) {
       return start(thread, scope, requestId, {
         ensure: !seat,
         mobileInitial,
-        coverageFromOwner: binding.coverageFromOwner,
+        coverageFromOwner,
+        ...(companion && { companion }),
+        ...(evidence && { evidence }),
       })
     try {
       if (!host().resumeContinuation) throw new Error('resume_unavailable')
@@ -651,7 +731,21 @@ export function createThreads(deps: ThreadsDeps) {
           : seat
       if (!successor) throw new Error('resume_unavailable')
       try {
-        await startResumedThreadSeat(host(), scope, successor.hostSessionId)
+        const started = await startResumedThreadSeat(
+          host(),
+          scope,
+          successor.hostSessionId,
+          !evidence
+        )
+        if (evidence && started.hostSessionId !== successor.hostSessionId)
+          throw new Error('resume_runtime_unconfirmed')
+        evidence?.runtime({
+          scopeRef: successor.scopeRef,
+          laneRef: successor.laneRef,
+          generation: successor.generation,
+          hostSessionId: started.hostSessionId,
+          runtimeId: started.runtimeId,
+        })
       } catch (error) {
         return {
           ok: false,
@@ -1025,6 +1119,144 @@ export function createThreads(deps: ThreadsDeps) {
     return result
   }
 
+  async function bindVestaCompanion(work: WorkClient, id: string, scope: string) {
+    if (await vestaCompanionRecord(work, id)) return
+    try {
+      await work.wrkq.ext.put({
+        subject: { task: id },
+        ns: 'acp',
+        kind: 'thread',
+        id: 'vesta',
+        body: { v: 1, role: 'companion', scopeRef: scope },
+        ifMatch: 0,
+        principalRef: LANCE,
+      })
+    } catch (error) {
+      if (!(await vestaCompanionRecord(work, id))) throw error
+    }
+  }
+
+  async function vestaInitialSession(scope: string, initialKey: string) {
+    const runs = await host().listRuns({ scopeRef: scope, laneRef: 'main', generation: 1 })
+    const run = runs.find((run) => run.dispatchIdempotencyKey === initialKey)
+    const session = run?.runtimeId ? await liveSession(scope) : undefined
+    return run && session && sameThreadRuntime(run, session) ? session : undefined
+  }
+
+  async function openVestaNavigable(
+    work: WorkClient,
+    id: string,
+    requestId: string
+  ): Promise<OpenResult> {
+    const thread = await readThread(work, id)
+    await requireFixtureMark(work, thread)
+    if (thread.state !== 'open') return openRefusal(id, 'thread_closed')
+
+    const journal = deps.interfaceStore?.c2ThreadRequests
+    if (!journal) throw new Error('thread_open_journal_unavailable')
+    const key = `vesta-open:${requestId}`
+    const scope = threadVestaScope(id)
+    const unknown = openRefusal(id, 'open_outcome_unconfirmed', 'unknown_outcome', scope)
+    const save = (entry: VestaOpenJournal) => journal.finish(key, Date.now(), JSON.stringify(entry))
+    if (!journal.reserve(key, id, Date.now())) {
+      const recorded = journal.get(key)
+      if (recorded?.thread_id !== id) throw new ThreadRequestError('request_id_conflict', 409)
+      if (!recorded.session_json) return unknown
+      const entry = JSON.parse(recorded.session_json) as VestaOpenJournal
+      if ('initialKey' in entry) {
+        if (!(await hasDedicatedThreadBinding(work, id, scope).catch(() => false))) return unknown
+        const session = await vestaInitialSession(scope, entry.initialKey).catch(() => undefined)
+        if (!session) return unknown
+        const result = {
+          ok: true,
+          outcome: 'started',
+          threadId: id,
+          seatScopeRef: scope,
+          session,
+        } as const
+        if (entry.initialId) journal.admitInitialStart(entry.initialId)
+        save(result)
+        return { ...result, replayed: true }
+      }
+      if (!entry.ok) return entry
+      const current = await liveSession(scope).catch(() => null)
+      if (current === null) return unknown
+      const bound = await hasDedicatedThreadBinding(work, id, scope).catch(() => null)
+      if (bound === null) return unknown
+      if (
+        entry.seatScopeRef !== scope ||
+        !current ||
+        !sameThreadRuntime(entry.session, current) ||
+        !bound
+      )
+        return openRefusal(id, 'session_changed', 'seat_refused', scope)
+      return { ...entry, replayed: true }
+    }
+
+    let result: OpenResult
+    try {
+      const working = await readSeatRecord(work, id)
+      let binding: SeatBinding
+      if (working?.scope === scope) binding = working
+      else {
+        await bindVestaCompanion(work, id, scope)
+        binding = { scope, companion: true, mobileInitial: true, coverageFromOwner: false }
+      }
+      let initialKey: string | undefined
+      let identity: ThreadRuntimeIdentity | undefined
+      const submitKey = createHash('sha256').update(key).digest('hex')
+      const opened = await openBoundSeat(thread, binding, submitKey, {
+        initial(key, initialId) {
+          save({ initialKey: key, initialId })
+          initialKey = key
+        },
+        rejected(why) {
+          save(openRefusal(id, why, 'start_failed', scope))
+        },
+        runtime(value) {
+          identity = value
+        },
+      })
+      if (!opened.ok && opened.outcome !== 'work_refused') {
+        const outcome =
+          opened.outcome === 'start_failed' || opened.outcome === 'unknown_outcome'
+            ? opened.outcome
+            : 'seat_refused'
+        result = openRefusal(
+          id,
+          String(('reason' in opened && opened.reason) || opened.outcome),
+          outcome,
+          scope
+        )
+      } else {
+        const session = await (initialKey
+          ? vestaInitialSession(scope, initialKey)
+          : identity
+            ? liveSession(scope)
+            : undefined
+        )?.catch(() => undefined)
+        if (!session || (identity && !sameThreadRuntime(identity, session))) return unknown
+        const outcome =
+          opened.outcome === 'already_running' || opened.outcome === 'resumed'
+            ? opened.outcome
+            : 'started'
+        result = { ok: true, outcome, threadId: id, seatScopeRef: scope, session }
+      }
+    } catch (error) {
+      result =
+        knownRefusal(error) || error instanceof ThreadRequestError
+          ? openRefusal(
+              id,
+              error instanceof ThreadRequestError ? error.message : reason(error),
+              'seat_refused',
+              scope
+            )
+          : unknown
+    }
+    if (result.ok || result.outcome !== 'unknown_outcome') save(result)
+    return result
+  }
+
   async function observeCloseSeats(work: WorkClient, thread: Thread) {
     const scope = await seatRecord(work, thread.id)
     const seats = await threadSeats(host(), scope ?? undefined, !scope)
@@ -1035,21 +1267,56 @@ export function createThreads(deps: ThreadsDeps) {
         )
   }
 
+  async function captureCloseSeats(fresh: boolean, observe: () => Promise<ThreadSeat[]>) {
+    if (!fresh) return { seats: null, error: null }
+    try {
+      return { seats: await observe(), error: null }
+    } catch (error) {
+      return { seats: [], error: reason(error) }
+    }
+  }
+
   function closeSeatMatches(observed: ThreadSeat[] | null, current: ThreadSeat, committed: Thread) {
     if (observed) {
       return observed.some(
-        (seat) =>
-          seat.scopeRef === current.scopeRef &&
-          seat.hostSessionId === current.hostSessionId &&
-          seat.generation === current.generation &&
-          seat.runtimeId === current.runtimeId &&
-          seat.workEtag === current.workEtag
+        (seat) => sameThreadRuntime(seat, current) && seat.workEtag === current.workEtag
       )
     }
     if (!current.runtimeId) return true
     const createdAt = Date.parse(current.runtimeCreatedAt ?? '')
     const completedAt = Date.parse(committed.completedAt ?? '')
     return Number.isFinite(createdAt) && createdAt < completedAt
+  }
+
+  async function archiveClosedSeat(
+    scope: string,
+    committed: Thread,
+    observed: ThreadSeat[] | null,
+    currentClose: () => Promise<boolean>,
+    currentBinding: () => Promise<string | null>
+  ) {
+    const [seat] = await threadSeats(host(), scope)
+    if (!seat) return
+    if (
+      !(await currentClose()) ||
+      (await currentBinding()) !== scope ||
+      !closeSeatMatches(observed, seat, committed)
+    )
+      throw new Error('close_cleanup_runtime_changed')
+    await archiveThreadSeat(host(), seat, `Thread ${committed.id} closed`)
+  }
+
+  async function archiveClosedCompanion(
+    work: WorkClient,
+    committed: Thread,
+    primary: string | null | undefined,
+    observed: ThreadSeat[] | null,
+    currentClose: () => Promise<boolean>
+  ) {
+    if (primary === threadVestaScope(committed.id)) return
+    const binding = () => vestaCompanionRecord(work, committed.id)
+    const companion = await binding()
+    if (companion) await archiveClosedSeat(companion, committed, observed, currentClose, binding)
   }
 
   async function clearClosedBookmarks(
@@ -1313,6 +1580,14 @@ export function createThreads(deps: ThreadsDeps) {
         const thread = await readThread(work, id)
         return sequenceThread(hrc ?? work, thread.id, () => openNavigable(thread.id, requestId))
       })
+    },
+    async openVestaNavigable(id: string, requestId: string) {
+      if (!/^W-\d+$/.test(id)) throw new ThreadRequestError('not_a_workstream_id')
+      const work = await client()
+      const thread = await readThread(work, id)
+      if (thread.id !== id) throw new ThreadRequestError('not_a_workstream_id')
+      await requireFixtureMark(work, thread)
+      return sequenceThread(hrc ?? work, id, () => openVestaNavigable(work, id, requestId))
     },
     async options(project?: string) {
       const [options, seats] = await Promise.all([composerOptions(project), bookmarks()])
@@ -1652,12 +1927,14 @@ export function createThreads(deps: ThreadsDeps) {
           (thread.state !== 'completed' || thread.etag === body.expectEtag)
         )
           return { ok: false, outcome: 'conflict', current: await read(id) }
-        const observed =
-          thread.state === 'open' && thread.etag === body.expectEtag
-            ? await observeCloseSeats(work, thread)
-                .then((seats) => ({ seats, error: null }))
-                .catch((error: unknown) => ({ seats: [], error: reason(error) }))
-            : { seats: null, error: null }
+        const fresh = thread.state === 'open' && thread.etag === body.expectEtag
+        const [observed, observedVesta] = await Promise.all([
+          captureCloseSeats(fresh, () => observeCloseSeats(work, thread)),
+          captureCloseSeats(fresh, async () => {
+            const scope = await vestaCompanionRecord(work, id)
+            return scope ? threadSeats(host(), scope) : []
+          }),
+        ])
         let committed: Thread
         try {
           committed = await work.wrkq.task.update({
@@ -1691,25 +1968,29 @@ export function createThreads(deps: ThreadsDeps) {
           errors.push(code)
         }
         if (observed.error) cleanupRefused(observed.error)
-        let scope: string | null = null
+        if (observedVesta.error) cleanupRefused(observedVesta.error)
+        let scope: string | null | undefined
         let cleanupEligible = true
         try {
           cleanupEligible = await currentClose()
-          if (cleanupEligible) scope = await seatRecord(work, id)
         } catch (error) {
           cleanupRefused(error)
           cleanupEligible = false
+        }
+        if (cleanupEligible) {
+          try {
+            scope = await seatRecord(work, id)
+          } catch (error) {
+            cleanupRefused(error)
+          }
         }
         if (!cleanupEligible) {
           if (!cleanupErrors.length) cleanupRefused('close_state_changed')
         } else if (scope) {
           try {
-            const seat = (await threadSeats(host(), scope))[0]
-            if (seat) {
-              if (!(await currentClose()) || !closeSeatMatches(observed.seats, seat, committed))
-                throw new Error('close_cleanup_runtime_changed')
-              await archiveThreadSeat(host(), seat, `Thread ${id} closed`)
-            }
+            await archiveClosedSeat(scope, committed, observed.seats, currentClose, () =>
+              seatRecord(work, id)
+            )
           } catch (error) {
             cleanupRefused(error)
           }
@@ -1725,7 +2006,7 @@ export function createThreads(deps: ThreadsDeps) {
           } catch (error) {
             errors.push(reason(error))
           }
-        } else {
+        } else if (scope === null) {
           await clearClosedBookmarks(
             work,
             committed,
@@ -1736,8 +2017,15 @@ export function createThreads(deps: ThreadsDeps) {
             errors
           )
         }
+        if (cleanupEligible) {
+          try {
+            await archiveClosedCompanion(work, committed, scope, observedVesta.seats, currentClose)
+          } catch (error) {
+            cleanupRefused(error)
+          }
+        }
         const threadResult = workspace
-          ? { ...committed, note: committed.description, seatScopeRef: scope }
+          ? { ...committed, note: committed.description, seatScopeRef: scope ?? null }
           : await read(id)
         const outstandingTasks = workspace
           ? (

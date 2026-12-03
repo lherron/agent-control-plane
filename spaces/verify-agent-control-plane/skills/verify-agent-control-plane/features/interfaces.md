@@ -44,6 +44,7 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `route:POST /v1/mobile/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/open @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads/:id/vesta/open @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/interface/bindings @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/media/attachments/:spoolId/:filename @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:DELETE /v1/mobile/apis/:apiId/*path @ packages/acp-server/src/routing/param-routes.ts`

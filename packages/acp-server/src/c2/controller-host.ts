@@ -33,7 +33,7 @@ import { mintArtifactId, serveArtifact } from './artifacts.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
 import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
-import { createThreads, missingThreadRecord, seatRecord } from './threads.js'
+import { createThreads, hasDedicatedThreadBinding, missingThreadRecord } from './threads.js'
 import type { C2WireBody } from './waiting-snapshot.js'
 
 export const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
@@ -168,7 +168,7 @@ export function createC2Service(
               thread.kind === 'workstream' &&
               thread.id === id &&
               thread.state === 'completed' &&
-              (await seatRecord(work, id)) === scopeRef
+              (await hasDedicatedThreadBinding(work, id, scopeRef))
             )
           } catch (error) {
             if (missingThreadRecord(error)) return false
