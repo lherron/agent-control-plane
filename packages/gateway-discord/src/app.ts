@@ -448,12 +448,13 @@ export class GatewayDiscordApp {
       { signal: this.deliveryLoopAbort.signal }
     )
 
-    if (payload.nextCursor) {
-      this.deliveryCursor = payload.nextCursor
-    }
-
     for (const delivery of payload.deliveries) {
       await this.processDelivery(delivery)
+    }
+
+    // An interrupted batch leaves its unprocessed rows queued for the next poll.
+    if (payload.nextCursor) {
+      this.deliveryCursor = payload.nextCursor
     }
 
     return payload.deliveries.length
