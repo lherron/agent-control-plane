@@ -162,7 +162,7 @@
         "acp-server": "./src/cli.ts",
       },
       "dependencies": {
-        "@praesidium/c2-core": "0.10.2",
+        "@praesidium/c2-core": "0.10.3",
         "@wrkq/client": "latest",
         "acp-admin-store": "*",
         "acp-capability-host": "*",
@@ -608,7 +608,7 @@
 
     "@opentelemetry/semantic-conventions": ["@opentelemetry/semantic-conventions@1.43.0", "http://mini:4873/@opentelemetry/semantic-conventions/-/semantic-conventions-1.43.0.tgz", {}, "sha512-eSYWTm620tTk45EKSedaUL8MFYI8hW164hIXsgIHyxu3VobUB3fFCu5t0hQby6OoWRPsG1KkKUG2M5UadiLiVg=="],
 
-    "@praesidium/c2-core": ["@praesidium/c2-core@0.10.2", "http://mini:4873/@praesidium/c2-core/-/c2-core-0.10.2.tgz", {}, "sha512-nkzRiWEYObXXzbDyTECJCVh/PkTgvuHLYgdIu7XgPOM31f4c1P5v90X3NXQrCfOL0UvzWmP5/x7VDJk5pH11DA=="],
+    "@praesidium/c2-core": ["@praesidium/c2-core@0.10.3", "http://mini:4873/@praesidium/c2-core/-/c2-core-0.10.3.tgz", {}, "sha512-V8j+zqzpksoGgK3aPmybsw9pUzv6XrurNLJGTYzXI+PLAWaNEg914mEKQQz9rmj4Cjkjvj4H0dtON3zWynV0yg=="],
 
     "@protobufjs/aspromise": ["@protobufjs/aspromise@1.1.2", "http://mini:4873/@protobufjs/aspromise/-/aspromise-1.1.2.tgz", {}, "sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ=="],
 
