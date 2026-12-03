@@ -13,9 +13,12 @@ export const handleMobileProjects: RouteHandler = async ({ deps }) => {
   }
   const registry = await loadWrkqProjectRegistry(deps.workClient)
   const ids = new Set<string>()
+  const shortNames = new Map<string, string>()
   for (const entry of registry) {
     const id = entry.slug?.trim()
-    if (id) ids.add(id)
+    if (!id) continue
+    ids.add(id)
+    if (entry.short) shortNames.set(id, entry.short)
   }
-  return json({ projects: [...ids].sort() })
+  return json({ projects: [...ids].sort(), shortByProject: Object.fromEntries(shortNames) })
 }

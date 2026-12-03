@@ -73,8 +73,10 @@ prompt includes `initialPrompt: { delivered: true, runId, submissionId }`,
 [Mobile session request and delivery contract](mobile-gateway-surface.md#mobile-session-creation)
 
 The mobile projects endpoint supplies the New Session picker with
-`{ projects }`, the sorted, deduplicated wrkq project slugs. Its registry
-read is independent of the sessions visible on the phone. The route returns
+`{ projects, shortByProject }`. The `projects` array contains sorted,
+deduplicated wrkq project slugs. The `shortByProject` map keys configured wrkq
+short names by canonical project slug and omits projects with no short name.
+The registry read is independent of the sessions visible on the phone. The route returns
 `503 wrkq_unavailable` when the wrkq client is unconfigured.
 [Project picker handler](../packages/acp-server/src/handlers/mobile-projects.ts)
 
