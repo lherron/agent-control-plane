@@ -102,12 +102,15 @@ export async function startThreadSeat(
         : coverageFromOwner
           ? vestaThreadPrompt(thread)
           : `${threadLine(thread.id, scopeProject(scope))}\n\n${thread.description}`
+      // The owner-coverage binding identifies a dedicated Vesta from mobile create.
+      const preferredMode = coverageFromOwner ? 'interactive' : 'headless'
       const receipt = await submitThreadPrompt(
         ctx.host(),
         scope,
         initialKey,
         text,
         ensure,
+        preferredMode,
         journal || evidence
           ? () => {
               if (journal && !journal.reserveInitialStart(initialId)) return false

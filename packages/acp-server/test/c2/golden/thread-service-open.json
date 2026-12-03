@@ -344,7 +344,7 @@
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
         "hrc.putSessionWork([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"work\":{\"kind\":\"workstream\",\"workstreamId\":\"W-00009\"},\"ifMatch\":1},\"agent:lance\"]) -> ok",
-        "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",
+        "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"interactive\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00009\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00009\"}]) -> ok"

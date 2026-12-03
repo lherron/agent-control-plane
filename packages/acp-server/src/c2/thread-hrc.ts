@@ -113,6 +113,7 @@ export async function submitThreadPrompt(
   requestId: string,
   body: string,
   ensure: boolean,
+  preferredMode: 'headless' | 'interactive',
   reserveInitialStart?: () => boolean
 ) {
   if (!client.invoke || ((ensure || reserveInitialStart) && !client.ensureTarget))
@@ -121,7 +122,7 @@ export async function submitThreadPrompt(
     scopeRef,
     runMode: 'task',
     interactive: true,
-    preferredMode: 'headless',
+    preferredMode,
   })
   const sessionRef = `${scopeRef}/lane:main`
   let target = sessionRef
