@@ -34,6 +34,18 @@ export const MOBILE_IMAGE_INPUT = {
 } as const
 
 export type MobileImageType = (typeof IMAGE_TYPES)[number]
+export const THOUGHT_UPLOAD_SCOPE_PREFIX = 'thought-thread:'
+export type ThoughtImagePlan = {
+  contentType: MobileImageType
+  sizeBytes: number
+  width: number
+  height: number
+  checksum: string
+}
+type ThoughtUploadRequest = {
+  fingerprint: string
+  images: ThoughtImagePlan[]
+}
 export type MobileImage = {
   uploadId: string
   contentType: MobileImageType
@@ -160,6 +172,12 @@ export class MobileImageInputStore {
       CREATE INDEX IF NOT EXISTS mobile_upload_key
         ON mobile_uploads (host_session_id, upload_key, expires_at DESC);
       CREATE INDEX IF NOT EXISTS mobile_upload_expiry ON mobile_uploads (expires_at);
+
+      CREATE TABLE IF NOT EXISTS mobile_thought_requests (
+        owner_key TEXT PRIMARY KEY,
+        fingerprint TEXT NOT NULL,
+        images_json TEXT NOT NULL
+      );
 
       CREATE TABLE IF NOT EXISTS mobile_inputs (
         id INTEGER PRIMARY KEY,
@@ -347,6 +365,31 @@ export class MobileImageInputStore {
         }
       })
       .immediate()
+  }
+
+  readThoughtRequest(key: string): ThoughtUploadRequest | undefined {
+    const row = this.db
+      .query<{ fingerprint: string; images_json: string }, [string]>(`
+        SELECT fingerprint, images_json FROM mobile_thought_requests WHERE owner_key = ?
+      `)
+      .get(key)
+    if (row === null) return undefined
+    return {
+      fingerprint: row.fingerprint,
+      images: JSON.parse(row.images_json) as ThoughtImagePlan[],
+    }
+  }
+
+  reserveThoughtRequest(key: string, request: ThoughtUploadRequest): ThoughtUploadRequest {
+    this.db
+      .query(`
+        INSERT INTO mobile_thought_requests (owner_key, fingerprint, images_json) VALUES (?, ?, ?)
+        ON CONFLICT(owner_key) DO NOTHING
+      `)
+      .run(key, request.fingerprint, JSON.stringify(request.images))
+    const reserved = this.readThoughtRequest(key)
+    if (reserved === undefined) throw new Error('Thought image reservation could not be read')
+    return reserved
   }
 
   reserve(

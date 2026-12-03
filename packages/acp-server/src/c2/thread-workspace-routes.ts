@@ -1,3 +1,4 @@
+import { storeMobileImageUpload } from '../handlers/mobile-image-upload.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import { existingC2Service } from './controller-host.js'
@@ -9,6 +10,12 @@ import {
   readThread,
   reason,
 } from './thread-records.js'
+import { sequenceThread } from './thread-sequence.js'
+import {
+  parseThoughtImageUploads,
+  readThoughtImage,
+  thoughtUploadScope,
+} from './thread-thought-images.js'
 import {
   addWorkspaceThought,
   openWorkspaceSource,
@@ -25,6 +32,8 @@ type Operation =
   | 'artifacts'
   | 'artifact'
   | 'thought'
+  | 'thought-image-upload'
+  | 'thought-image'
   | 'pin'
   | 'edit'
   | 'close'
@@ -108,7 +117,9 @@ function workspaceRefusal(error: unknown, operation: Operation): Response {
   return Response.json({ ok: false, outcome, reason: code }, { status })
 }
 
-export function workspaceRoute(operation: Operation): RouteHandler {
+export function workspaceRoute(
+  operation: Exclude<Operation, 'thought' | 'thought-image-upload' | 'thought-image'>
+): RouteHandler {
   return async (context) => {
     const { deps, params, url } = context
     if (!url.pathname.startsWith('/v1/mobile/') && !isLoopbackPeer(context.peer))
@@ -159,29 +170,6 @@ export function workspaceRoute(operation: Operation): RouteHandler {
         })
         return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
       }
-      if (operation === 'thought') {
-        const { raw, requestId } = await writeBody(context, operation)
-        const work = await service.client()
-        const thread = await readThread(work, id)
-        const body = raw['body']
-        if (typeof body !== 'string' || !body.trim()) throw new ThreadRequestError('body_required')
-        const result = await addWorkspaceThought(work, thread, requestId, body)
-        if (!url.pathname.startsWith('/v1/mobile/')) return Response.json(result)
-        const vestaWake = await service.wakeVestaForThought(
-          work,
-          thread.id,
-          requestId,
-          result.comment
-        )
-        if (!vestaWake.ok)
-          context.logFields?.({
-            threadId: thread.id,
-            commentId: result.comment.id,
-            vestaWake: 'failed',
-            vestaWakeReason: vestaWake.reason,
-          })
-        return Response.json({ ...result, vestaWake })
-      }
       if (operation === 'pin') {
         const { raw, expectEtag } = await writeBody(context, operation)
         const work = await service.client()
@@ -222,7 +210,6 @@ export const handleWorkspaceActivity = workspaceRoute('activity')
 export const handleWorkspaceSource = workspaceRoute('source')
 export const handleWorkspaceArtifactList = workspaceRoute('artifacts')
 export const handleWorkspaceArtifact = workspaceRoute('artifact')
-export const handleWorkspaceThought = workspaceRoute('thought')
 export const handleWorkspacePin = workspaceRoute('pin')
 export const handleWorkspaceEdit = workspaceRoute('edit')
 export const handleWorkspaceClose = workspaceRoute('close')
@@ -266,3 +253,68 @@ export const handleDesktopThreads: RouteHandler = async (context) => {
     return workspaceRefusal(error, 'detail')
   }
 }
+
+export const handleWorkspaceThought: RouteHandler = async (context) => {
+  const { deps, params, url } = context
+  if (!url.pathname.startsWith('/v1/mobile/') && !isLoopbackPeer(context.peer))
+    return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
+  logThreadRequestId(context)
+  try {
+    const id = params['id'] ?? ''
+    if (!/^[TW]-\d{5,}$/.test(id)) throw new ThreadRequestError('thread_not_found', 404)
+    const service = createThreads(deps)
+    const { raw, requestId } = await writeBody(context, 'thought')
+    const work = await service.client()
+    const thread = await readThread(work, id)
+    const mobile = url.pathname.startsWith('/v1/mobile/')
+    const uploadIds = mobile ? parseThoughtImageUploads(raw['imageUploadIds']) : []
+    const body = raw['body']
+    if (typeof body !== 'string' || (!body.trim() && !uploadIds.length))
+      throw new ThreadRequestError('body_required')
+    const result = await sequenceThread(deps.hrcClient ?? deps, thread.id, () =>
+      addWorkspaceThought(work, thread, requestId, body, uploadIds, deps.mobileImageInputStore)
+    )
+    if (!mobile) return Response.json(result)
+    const vestaWake = await service.wakeVestaForThought(work, thread.id, requestId, result.comment)
+    if (!vestaWake.ok)
+      context.logFields?.({
+        threadId: thread.id,
+        commentId: result.comment.id,
+        vestaWake: 'failed',
+        vestaWakeReason: vestaWake.reason,
+      })
+    return Response.json({ ...result, vestaWake })
+  } catch (error) {
+    return workspaceRefusal(error, 'thought')
+  }
+}
+
+function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'): RouteHandler {
+  return async ({ deps, params, request, url }) => {
+    try {
+      const id = params['id'] ?? ''
+      if (!/^[TW]-\d{5,}$/.test(id)) throw new ThreadRequestError('thread_not_found', 404)
+      const work = await createThreads(deps).client()
+      const thread = await readThread(work, id)
+      if (operation === 'thought-image') {
+        return await readThoughtImage(
+          work,
+          thread,
+          params['attachmentId'] ?? '',
+          url.searchParams.get('commentId')
+        )
+      }
+      if (!deps.mobileImageInputStore) throw new ThreadRequestError('upload_unavailable', 503)
+      return await storeMobileImageUpload(
+        request,
+        deps.mobileImageInputStore,
+        thoughtUploadScope(thread)
+      )
+    } catch (error) {
+      return workspaceRefusal(error, operation)
+    }
+  }
+}
+
+export const handleWorkspaceThoughtImageUpload = thoughtImageRoute('thought-image-upload')
+export const handleWorkspaceThoughtImage = thoughtImageRoute('thought-image')

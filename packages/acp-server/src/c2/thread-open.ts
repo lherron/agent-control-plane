@@ -382,9 +382,13 @@ export async function wakeVestaForThought(
   work: WorkClient,
   id: string,
   requestId: string,
-  comment: { id: string; body: string }
+  comment: { id: string; body: string; refs: { id: string }[] }
 ): Promise<VestaWake> {
   const key = `vesta-thought:${id}:${requestId}`
+  const images = comment.refs.map(({ id }) => id)
+  const attachments = images.length
+    ? `\nImage attachments (fetch with prae task attachment get <id> --output-file <path>): ${images.join(', ')}`
+    : ''
   return sequenceThread(ctx.hrc ?? work, id, () =>
     wakeVestaOnce(ctx, id, key, async (submitKey) => {
       const opened = await openVestaNavigable(ctx, work, id, key)
@@ -392,7 +396,7 @@ export async function wakeVestaForThought(
       return steerVesta(
         ctx,
         opened.session,
-        `[c2] Lance added a thought to ${id} (${comment.id}): ${comment.body}`,
+        `[c2] Lance added a thought to ${id} (${comment.id}): ${comment.body}${attachments}`,
         submitKey
       )
     })

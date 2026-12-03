@@ -32,6 +32,8 @@ import {
   handleWorkspaceReopen,
   handleWorkspaceSource,
   handleWorkspaceThought,
+  handleWorkspaceThoughtImage,
+  handleWorkspaceThoughtImageUpload,
 } from '../c2/thread-workspace-routes.js'
 import { handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js'
 import { handleGetAdminAgentSystemPrompt } from '../handlers/admin-agent-system-prompt.js'
@@ -306,6 +308,16 @@ export function buildParamRoutes(): ParamRoute[] {
       handleWorkspaceArtifact
     ),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/thoughts', handleWorkspaceThought),
+    createParamRoute(
+      'POST',
+      '/v1/mobile/c2/threads/:id/thought-image-uploads',
+      handleWorkspaceThoughtImageUpload
+    ),
+    createParamRoute(
+      'GET',
+      '/v1/mobile/c2/threads/:id/thought-images/:attachmentId',
+      handleWorkspaceThoughtImage
+    ),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/pins', handleWorkspacePin),
     createParamRoute('PATCH', '/v1/mobile/c2/threads/:id', handleWorkspaceEdit),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/close', handleWorkspaceClose),

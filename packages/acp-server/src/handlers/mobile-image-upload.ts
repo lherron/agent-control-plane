@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto'
 import { json } from '../http.js'
-import { MOBILE_IMAGE_INPUT, type MobileImageType } from '../mobile-image-input-store.js'
+import {
+  MOBILE_IMAGE_INPUT,
+  type MobileImageInputStore,
+  type MobileImageType,
+} from '../mobile-image-input-store.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import {
   findLocalMobileSessionByHostSessionId,
@@ -65,11 +69,12 @@ async function readImage(request: Request): Promise<Uint8Array | undefined> {
   return bytes
 }
 
-export const handleMobileImageUpload: RouteHandler = async ({ deps, request, params }) => {
-  const store = deps.mobileImageInputStore
-  const hrc = deps.hrcClient
-  if (store === undefined || hrc === undefined) return storageUnavailable()
-  const host = requireHostSessionIdParam(params)
+export async function storeMobileImageUpload(
+  request: Request,
+  store: MobileImageInputStore,
+  scope: string,
+  refuse?: () => Promise<Response | undefined>
+): Promise<Response> {
   const key = request.headers.get('idempotency-key')?.trim()
   if (key === undefined || key.length === 0 || key.length > 128) {
     return uploadError(
@@ -93,23 +98,14 @@ export const handleMobileImageUpload: RouteHandler = async ({ deps, request, par
       )
     }
     const digest = createHash('sha256').update(bytes).digest('hex')
-    const replay = store.replayUpload(host, key, contentType, digest)
+    const replay = store.replayUpload(scope, key, contentType, digest)
     if (replay !== undefined) {
       return replay.kind === 'replay' ? json(replay.upload) : uploadConflict()
     }
 
-    const target = await findLocalMobileSessionByHostSessionId(hrc, host)
-    if (target === undefined) {
-      return uploadError(404, 'session_not_found', 'Local session not found.')
-    }
-    if (!supportsMobileImageInput(target.runtime) && !supportsMobileQueueInput(target.runtime)) {
-      return uploadError(
-        409,
-        'image_input_unsupported',
-        'This session cannot accept mobile images.'
-      )
-    }
-    const result = store.upload(host, key, contentType, digest, bytes)
+    const refusal = await refuse?.()
+    if (refusal !== undefined) return refusal
+    const result = store.upload(scope, key, contentType, digest, bytes)
     switch (result.kind) {
       case 'conflict':
         return uploadConflict()
@@ -121,6 +117,26 @@ export const handleMobileImageUpload: RouteHandler = async ({ deps, request, par
   } catch {
     return storageUnavailable()
   }
+}
+
+export const handleMobileImageUpload: RouteHandler = async ({ deps, request, params }) => {
+  const store = deps.mobileImageInputStore
+  const hrc = deps.hrcClient
+  if (store === undefined || hrc === undefined) return storageUnavailable()
+  const host = requireHostSessionIdParam(params)
+  return storeMobileImageUpload(request, store, host, async () => {
+    const target = await findLocalMobileSessionByHostSessionId(hrc, host)
+    if (target === undefined) {
+      return uploadError(404, 'session_not_found', 'Local session not found.')
+    }
+    if (!supportsMobileImageInput(target.runtime) && !supportsMobileQueueInput(target.runtime)) {
+      return uploadError(
+        409,
+        'image_input_unsupported',
+        'This session cannot accept mobile images.'
+      )
+    }
+  })
 }
 
 export const handleMobileImageRead: RouteHandler = ({ deps, params }) => {

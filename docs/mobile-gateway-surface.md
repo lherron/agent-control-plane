@@ -54,6 +54,9 @@ Routes:
 | `GET /v1/mobile/c2/threads/options`, `POST /v1/mobile/c2/threads`, `POST /v1/mobile/c2/threads/:id/open` | http | C2 composer options, dedicated-seat creation and session navigation. |
 | `POST /v1/mobile/c2/threads/:id/vesta/open` | http | Open the canonical W-thread's exact main-lane Vesta session with `{requestId}`. Reuse the dedicated working Vesta when bound, or open a separate discussion seat. Completed threads return `thread_closed`. |
 | `POST /v1/mobile/c2/threads/:id/reopen` | http | Reopen the owner record and resume its dedicated seat from a saved continuation. |
+| `POST /v1/mobile/c2/threads/:id/thought-image-uploads` | http | Stage one PNG or JPEG for a thought. |
+| `POST /v1/mobile/c2/threads/:id/thoughts` | http | Add a thought with optional staged images. |
+| `GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId?commentId=...` | http | Read an image from a published thought. |
 | `GET /v1/mobile/sessions/:hostSessionId/attach-info` | http | Loopback-only attach descriptor for an embedded terminal (HRCMac). |
 | `POST /v1/mobile/auth/pairing-code` | http | Loopback-only. Mint the single outstanding pairing code. |
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
@@ -97,6 +100,21 @@ with the same fields plus `note`, `outcome` and `coveredTasks`
 Use `?fixtures=include` to see them.
 
 Use `GET /v1/mobile/c2/threads/:id?v=2` for owner-backed workspace detail.
+
+Upload a raw PNG or JPEG with the matching `Content-Type` and a stable
+`Idempotency-Key` of 1–128 characters. The staging response includes
+`uploadId`, `contentType`, `sizeBytes`, and `expiresAt`. Images may be up to
+10 MiB at upload and must be submitted on the same thread before the staging
+receipt expires. A thought accepts up to four distinct `imageUploadIds` in
+display order alongside `requestId` and `body`. Send an empty `body` for an
+image-only thought. Retry with the same request ID, text, and ordered upload
+IDs after an uncertain outcome.
+
+The thought response and workspace include image refs with `kind: "image"`,
+`id`, `contentType`, `sizeBytes`, `width`, `height`, and a relative `url`.
+Follow the returned URL to read the stored bytes. ACP may resize or re-encode
+an image to fit the 512 KiB wrkq attachment limit. Image uploads and reads
+require an unscoped paired-device bearer from remote peers.
 It uses the same v2 document as loopback C2. The workspace and its activity,
 source and covered-task artifact reads do not start a seat. Activity and
 artifact listings page with `cursor` and return `nextCursor`. Source reads

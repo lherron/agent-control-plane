@@ -15,6 +15,7 @@ import {
   type MobileInputFailure,
   type MobileInputOutcome,
   type StoredMobileInput,
+  THOUGHT_UPLOAD_SCOPE_PREFIX,
 } from '../mobile-image-input-store.js'
 import {
   isRecord,
@@ -200,6 +201,7 @@ export function requireHostSessionIdParam(params: Record<string, string>): strin
   if (typeof value !== 'string' || value.trim().length === 0) {
     badRequest('hostSessionId path segment is required')
   }
+  if (value.startsWith(THOUGHT_UPLOAD_SCOPE_PREFIX)) badRequest('Invalid hostSessionId')
   return value
 }
 

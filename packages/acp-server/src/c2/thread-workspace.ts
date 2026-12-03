@@ -1,11 +1,21 @@
-import type { WorkClient } from '@wrkq/client'
+import type { WorkClient, WrkqAttachment } from '@wrkq/client'
+import type { MobileImageInputStore } from '../mobile-image-input-store.js'
 import { mapLimit } from './hrc-adapter.js'
 import { activityNote } from './thread-exchange-ledger.js'
-import { type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
+import { LANCE, type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
+import {
+  type ThoughtImageRef,
+  attachedThoughtRefs,
+  commitThoughtComment,
+  thoughtImageMetadata,
+  threadAttachments,
+} from './thread-thought-images.js'
 
 type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
 type ReadComment = Pick<Comment, 'id' | 'body' | 'createdAt' | 'createdByPrincipalRef'> & {
   scope?: string | undefined
+  meta?: unknown
+  refs?: ThoughtImageRef[]
 }
 type OwnerComment = {
   id: string
@@ -13,6 +23,7 @@ type OwnerComment = {
   created_at: string
   created_by_principal_ref?: string
   created_by_scope_ref?: string
+  meta?: string
   task_id: string
 }
 type Envelope = Awaited<ReturnType<WorkClient['wrkq']['envelope']['show']>>
@@ -33,6 +44,7 @@ type Activity = {
   text: string
   ref: string
   etag?: number
+  refs?: ThoughtImageRef[]
 }
 type History = {
   id: number
@@ -55,7 +67,6 @@ const SOURCE_KINDS = new Set([
   'revision',
   'url',
 ])
-const LANCE = 'agent:lance'
 export const THREAD_FIXTURE_LABEL = 'acp-thread-fixture'
 
 function record(value: unknown): Record<string, unknown> {
@@ -160,8 +171,26 @@ function commentDto(comment: ReadComment, clean = false) {
     body: clean ? outputText(comment.body) : comment.body,
     author: comment.createdByPrincipalRef ?? null,
     at: normalizeAt(comment.createdAt),
-    refs: [],
+    refs: comment.refs ?? [],
   }
+}
+
+async function projectThought(
+  work: WorkClient,
+  thread: Thread,
+  comment: ReadComment,
+  attachments?: ReadonlyMap<string, WrkqAttachment>
+): Promise<ReadComment | null> {
+  const metadata = thoughtImageMetadata(comment)
+  if (metadata === undefined) return comment
+  if (metadata === null) return null
+  const refs = attachedThoughtRefs(
+    thread,
+    comment.id,
+    metadata,
+    attachments ?? (await threadAttachments(work, thread))
+  )
+  return refs && { ...comment, body: metadata.imageOnly ? '' : comment.body, refs }
 }
 
 function commentActivity(comment: ReadComment): Activity {
@@ -171,6 +200,7 @@ function commentActivity(comment: ReadComment): Activity {
     at: normalizeAt(comment.createdAt),
     text: comment.body,
     ref: comment.id,
+    ...(comment.refs?.length ? { refs: comment.refs } : {}),
   }
 }
 
@@ -231,9 +261,19 @@ async function recentComments(work: WorkClient, id: string, limit: number) {
           ? { createdByPrincipalRef: comment.created_by_principal_ref }
           : {}),
         scope: comment.created_by_scope_ref,
+        meta: parseCommentMeta(comment.meta),
       })
     )
   return { items, hasMore: Boolean(page.next_cursor) }
+}
+
+function parseCommentMeta(value: string | undefined): unknown {
+  if (value === undefined) return undefined
+  try {
+    return JSON.parse(value)
+  } catch {
+    return undefined
+  }
 }
 
 async function taskReport(work: WorkClient, task: Thread, seatScope: string | null) {
@@ -369,7 +409,7 @@ function progressDto(ext: Extension | null) {
   }
 }
 
-type SourceText = { author: string | null; at: string; text: string }
+type SourceText = { author: string | null; at: string; text: string; refs?: ThoughtImageRef[] }
 
 function sourceContext(
   work: WorkClient,
@@ -395,13 +435,18 @@ function sourceContext(
     async read(kind: SourceKind, ref: string): Promise<SourceText | null> {
       if ((kind === 'comment' || kind === 'review') && /^C-\d+$/.test(ref)) {
         const comment = await maybe(work.wrkq.comment.show({ id: ref }))
-        return comment?.id === ref && comment.task && ids.has(comment.task) && !comment.deletedAt
-          ? {
-              author: comment.createdByPrincipalRef ?? null,
-              at: normalizeAt(comment.createdAt),
-              text: comment.body,
-            }
-          : null
+        if (comment?.id !== ref || !comment.task || !ids.has(comment.task) || comment.deletedAt)
+          return null
+        const projected =
+          comment.task === thread.id ? await projectThought(work, thread, comment) : comment
+        return (
+          projected && {
+            author: projected.createdByPrincipalRef ?? null,
+            at: normalizeAt(projected.createdAt),
+            text: projected.body,
+            ...('refs' in projected && projected.refs?.length ? { refs: projected.refs } : {}),
+          }
+        )
       }
       if ((kind === 'envelope' || kind === 'review') && /^EN-\d+$/.test(ref)) {
         const envelope = envelopes
@@ -456,6 +501,7 @@ export async function openWorkspaceSource(
     author: found.author,
     at: found.at,
     ...utf8Excerpt(found.text, 4096),
+    ...(found.refs?.length ? { refs: found.refs } : {}),
   }
 }
 
@@ -550,7 +596,14 @@ export async function workspaceDetail(
     }
   })
   const threadEntries = rendered.filter((entry) => entry.task === null)
-  const commentRows = comments.items
+  const attachments = comments.items.some((comment) => thoughtImageMetadata(comment))
+    ? await threadAttachments(work, thread)
+    : undefined
+  const commentRows = (
+    await Promise.all(
+      comments.items.map((comment) => projectThought(work, thread, comment, attachments))
+    )
+  ).filter((comment) => comment !== null)
   const thoughtRows = commentRows.filter((comment) => comment.createdByPrincipalRef === LANCE)
   const commentItems = commentRows.map(commentActivity)
   const envelopes = (room?.items ?? []).filter((envelope) => envelope.taskId === thread.id)
@@ -812,7 +865,9 @@ export async function workspaceActivity(work: WorkClient, thread: Thread, cursor
     }
     if (event.event_type === 'comment.created' && ref) {
       const comment = await maybe(work.wrkq.comment.show({ id: ref }))
-      return comment?.id === ref && comment.task === thread.id ? commentActivity(comment) : null
+      if (comment?.id !== ref || comment.task !== thread.id || comment.deletedAt) return null
+      const projected = await projectThought(work, thread, comment)
+      return projected && commentActivity(projected)
     }
     if (event.event_type === 'envelope.created' && ref) {
       const envelope = await maybe(work.wrkq.envelope.show({ envelope: ref }))
@@ -893,15 +948,14 @@ export async function addWorkspaceThought(
   work: WorkClient,
   thread: Thread,
   requestId: string,
-  body: string
+  body: string,
+  uploadIds: string[],
+  store: MobileImageInputStore | undefined
 ) {
-  const comment = await work.wrkq.comment.add({
-    task: thread.id,
-    actor: LANCE,
-    body,
-    idempotencyKey: `acp/thread/${thread.id}/thought/${requestId}`,
-  })
-  return { ok: true, comment: commentDto(comment) }
+  const comment = await commitThoughtComment(work, thread, requestId, body, uploadIds, store)
+  const projected = await projectThought(work, thread, comment)
+  if (!projected) throw new ThreadRequestError('thought_attachment_unconfirmed', 503)
+  return { ok: true, comment: commentDto(projected) }
 }
 
 export async function pinWorkspaceSource(

@@ -47,6 +47,7 @@ export function classifyMobileRoute(pathname: string): MobileRouteClass | undefi
   }
   if (
     pathname === '/v1/mobile/c2/v2/refresh-trace' ||
+    /^\/v1\/mobile\/c2\/threads\/[^/]+\/thought-(?:image-uploads|images\/[^/]+)$/.test(pathname) ||
     pathname.startsWith('/v1/mobile/jobhunt/') ||
     pathname.startsWith(MOBILE_API_ROOT)
   ) {

@@ -23,7 +23,9 @@ The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads
 - Surface: `route:GET /v1/mobile/c2/threads/:id/sources @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts/*path @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/pins @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/threads/:id/thought-image-uploads @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/thoughts @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:PATCH /v1/mobile/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/close @ packages/acp-server/src/routing/param-routes.ts`
