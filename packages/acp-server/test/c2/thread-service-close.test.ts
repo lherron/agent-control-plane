@@ -1,0 +1,49 @@
+/** Characterization: thread close and reopen (T-15333 golden master). */
+import { afterAll, beforeAll, expect, setSystemTime, test } from 'bun:test'
+import { join } from 'node:path'
+
+import { CLOCK, golden, seededWorld } from './thread-service-world.js'
+
+beforeAll(() => setSystemTime(CLOCK))
+afterAll(() => setSystemTime())
+
+test('close own, bookmarked and unbound threads; reopen and resume', async () => {
+  const w = seededWorld()
+  w.putExt('W-00001', 'vesta', {
+    v: 1,
+    role: 'companion',
+    scopeRef: 'agent:vesta:project:c2:task:W-00001',
+  })
+  w.runtime(w.session({ scopeRef: 'agent:vesta:project:c2:task:W-00001' }))
+  const s = w.service()
+  const results = [
+    await w.run('close conflict', () => s.close('W-00001', { requestId: 'c-0', expectEtag: 7 })),
+    await w.run('close own workspace', () =>
+      s.close('W-00001', { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' }, true)
+    ),
+    await w.run('close own workspace replay', () =>
+      s.close('W-00001', { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' }, true)
+    ),
+    await w.run('close bookmarked', () => s.close('W-00002', { requestId: 'c-2', expectEtag: 1 })),
+    await w.run('close unbound', () =>
+      s.close('W-00008', { requestId: 'c-3', expectEtag: 1, outcome: 'meh' })
+    ),
+    await w.run('reopen stale etag', () =>
+      s.reopen('W-00005', { requestId: 'r-0', expectEtag: 4 })
+    ),
+    await w.run('reopen open thread', () =>
+      s.reopen('W-00003', { requestId: 'r-1', expectEtag: 1 })
+    ),
+    await w.run('reopen resumes', () => s.reopen('W-00005', { requestId: 'r-2', expectEtag: 1 })),
+    await w.run('reopen replay', () => s.reopen('W-00005', { requestId: 'r-2', expectEtag: 1 })),
+    await w.run('reopen closed own', () =>
+      s.reopen('W-00001', { requestId: 'r-3', expectEtag: 2 })
+    ),
+    await w.run('reopen unbound', () => s.reopen('W-00008', { requestId: 'r-4', expectEtag: 2 })),
+  ]
+  const { expected, actual } = golden(join(import.meta.dir, 'golden/thread-service-close.json'), {
+    results,
+    state: w.state(),
+  })
+  expect(actual).toEqual(expected)
+})

@@ -1,0 +1,39 @@
+/** Characterization: desktop, mobile and Vesta opens plus proposal steer (T-15333 golden master). */
+import { afterAll, beforeAll, expect, setSystemTime, test } from 'bun:test'
+import { join } from 'node:path'
+
+import { CLOCK, OWN, golden, seededWorld } from './thread-service-world.js'
+
+beforeAll(() => setSystemTime(CLOCK))
+afterAll(() => setSystemTime())
+
+test('open, navigable open, Vesta open and steer', async () => {
+  const w = seededWorld()
+  const s = w.service()
+  const results = [
+    await w.run('open running', () => s.open('W-00001', 'open-1')),
+    await w.run('open resumes parked', () => s.open('W-00003', 'open-2')),
+    await w.run('open starts unstarted', () => s.open('W-00004', 'open-3')),
+    await w.run('open unbound refused', () => s.open('W-00008', 'open-4')),
+    await w.run('open closed refused', () => s.open('W-00005', 'open-5')),
+    await w.run('navigable own', () => s.openNavigable('W-00001', 'nav-1')),
+    await w.run('navigable own replay', () => s.openNavigable('W-00001', 'nav-1')),
+    await w.run('navigable request conflict', () => s.openNavigable('W-00003', 'nav-1')),
+    await w.run('navigable bookmark', () => s.openNavigable('W-00002', 'nav-2')),
+    await w.run('navigable no seat', () => s.openNavigable('W-00008', 'nav-3')),
+    await w.run('navigable closed', () => s.openNavigable('W-00005', 'nav-4')),
+    await w.run('vesta open companion', () => s.openVestaNavigable('W-00001', 'ves-1')),
+    await w.run('vesta open companion replay', () => s.openVestaNavigable('W-00001', 'ves-1')),
+    await w.run('vesta open working seat', () => s.openVestaNavigable('W-00009', 'ves-2')),
+    await w.run('vesta open bad id', () => s.openVestaNavigable('T-00010', 'ves-3')),
+    await w.run('steer own', () => s.steerProposal('W-00001', OWN('W-00001'), 'steer-1', 'Do it')),
+    await w.run('steer wrong scope', () =>
+      s.steerProposal('W-00001', OWN('W-00003'), 'steer-2', 'Do it')
+    ),
+  ]
+  const { expected, actual } = golden(join(import.meta.dir, 'golden/thread-service-open.json'), {
+    results,
+    state: w.state(),
+  })
+  expect(actual).toEqual(expected)
+})
