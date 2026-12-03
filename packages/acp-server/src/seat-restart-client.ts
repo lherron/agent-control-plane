@@ -20,7 +20,7 @@ export type SeatRestartResult =
       scopeRef: string
       replayed?: boolean
       firstTurn?: FirstTurn
-      summonDirectives?: { model?: string; reasoning_effort?: string }
+      summonDirectives?: { harness?: string; model?: string; reasoning_effort?: string }
     })
   | { outcome: 'unknown'; active?: ActiveSession | null }
   | { outcome: 'armed' }

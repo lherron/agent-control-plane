@@ -37,6 +37,7 @@ import {
   parseMobileInitialPrompt,
 } from './mobile-initial-prompt.js'
 import { parseMobileProvision, unpreservedProvision } from './mobile-provision.js'
+import { restartRefusal } from './mobile-sessions-restart.js'
 
 const IDEMPOTENCY_KEY_PREFIX = 'acp-mobile-session:v1:'
 const DEFAULT_MOBILE_TASK_ID = 'primary'
@@ -45,6 +46,7 @@ const ALLOWED_FIELDS = new Set([
   'projectId',
   'taskId',
   'viewerWindow',
+  'harness',
   'model',
   'reasoningEffort',
   'requestId',
@@ -281,6 +283,11 @@ function mobileSessionErrorResponse(input: {
   projectId: string
   taskId: string
 }): Response | undefined {
+  const { code }: { code: string } = input.error
+  if (code === 'successor_provision_conflict') {
+    const refused = restartRefusal(input.error)
+    return json({ ...refused.body, requestId: input.requestId }, refused.status)
+  }
   if (!isMobileSessionErrorCode(input.error.code)) return undefined
 
   if (input.error.code === HrcErrorCode.IDEMPOTENCY_KEY_CONFLICT) {
@@ -398,6 +405,9 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
     ...baseIntent,
     harness: resolved.intent.harness,
     execution: resolved.intent.execution,
+    ...(provision?.harness !== undefined && resolved.intent.selection !== undefined
+      ? { selection: resolved.intent.selection }
+      : {}),
     ...(provision !== undefined && resolved.intent.provision !== undefined
       ? { provision: resolved.intent.provision }
       : {}),

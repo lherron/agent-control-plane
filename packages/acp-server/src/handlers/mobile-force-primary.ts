@@ -1,3 +1,4 @@
+import { writeLogLine } from 'acp-core'
 import { parseScopeRef } from 'agent-scope'
 import { HrcDomainError, HrcErrorCode } from 'hrc-core'
 
@@ -55,18 +56,14 @@ export function parseMobileForce(
 }
 
 /**
- * A force's directives are exactly what the phone asked for. A field the phone
- * omits (Default sends neither) is sent as null, which HRC treats as "drop the
- * inherited summon directive", so the successor compiles that field from the
- * agent's current declaration instead of carrying an earlier explicit pin.
+ * Legacy model/effort patches keep their explicit clears. A harness pair uses
+ * the fresh declaration selection and carries only the supplied fields.
  */
-function forceProvision(provision: MobileProvision | undefined): {
-  model: string | null
-  reasoning_effort: string | null
-} {
+function forceProvision(provision: MobileProvision) {
+  if (provision.harness !== undefined) return provision
   return {
-    model: provision?.model ?? null,
-    reasoning_effort: provision?.reasoning_effort ?? null,
+    model: provision.model ?? null,
+    reasoning_effort: provision.reasoning_effort ?? null,
   }
 }
 
@@ -79,6 +76,13 @@ export async function handleForcePrimary(input: {
   provision: MobileProvision | undefined
 }): Promise<Response> {
   const { force, requestId, initialPrompt, provision } = input
+  if (
+    force.mode === 'launch_successor' &&
+    provision?.harness !== undefined &&
+    initialPrompt !== undefined
+  ) {
+    malformed('an explicit successor repair cannot include initialPrompt', 'initialPrompt')
+  }
   const target = { seat: input.sessionRef, idempotencyKey: requestId }
   const reconcile = { ...target, mode: 'reconcile' }
   try {
@@ -88,7 +92,9 @@ export async function handleForcePrimary(input: {
       {
         ...target,
         ...force,
-        ...(force.mode !== 'reconcile' ? { provision: forceProvision(provision) } : {}),
+        ...(force.mode !== 'reconcile' && provision !== undefined
+          ? { provision: forceProvision(provision) }
+          : {}),
         ...(force.mode !== 'reconcile' && initialPrompt !== undefined
           ? { firstTurn: initialPrompt }
           : {}),
@@ -113,21 +119,34 @@ export async function handleForcePrimary(input: {
       )
     }
     const { launch, firstTurn } = result
-    // HRC's force door refuses model_not_preserved itself; it does not check
-    // the effort. The restart has committed, so a dropped effort is reported.
+    // Legacy model preservation is enforced by HRC. Explicit pairs also
+    // carry enough owner readback to verify all requested directives here.
+    const requested =
+      provision?.harness !== undefined
+        ? provision
+        : provision?.reasoning_effort !== undefined
+          ? { reasoning_effort: provision.reasoning_effort }
+          : undefined
     const unpreserved =
-      force.mode === 'reconcile' || provision?.reasoning_effort === undefined
+      force.mode === 'reconcile' || requested === undefined
         ? []
-        : unpreservedProvision(
-            { reasoning_effort: provision.reasoning_effort },
-            result.summonDirectives
-          )
-    if (unpreserved.length > 0) {
+        : unpreservedProvision(requested, result.summonDirectives)
+    if (unpreserved.length > 0 && provision?.harness !== undefined && launch.status === 'failed') {
+      writeLogLine({
+        level: 'warn',
+        component: 'mobile',
+        event: 'mobile.session.force_directives_not_preserved',
+        data: { requestId, hostSessionId: result.hostSessionId, unpreserved },
+      })
+    } else if (unpreserved.length > 0) {
       return json(
         {
           ok: false,
           requestId,
-          code: 'reasoning_effort_not_preserved',
+          code:
+            unpreserved.includes('harness') || unpreserved.includes('model')
+              ? 'model_not_preserved'
+              : 'reasoning_effort_not_preserved',
           message: `HRC did not preserve the requested ${unpreserved.join(' and ')} directive`,
           // The committed-restart shape the phone already parses.
           detail: {

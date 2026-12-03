@@ -127,16 +127,14 @@ describe('POST /v1/mobile/sessions with force', () => {
     expect(result.body).not.toHaveProperty('runtimeId')
   })
 
-  test('Default (no model, no effort) clears both inherited directives (T-14665)', async () => {
+  test('Default omits provision so HRC uses the current declaration', async () => {
     const calls: Record<string, unknown>[] = []
     const result = await postForce(async (_op, args) => {
       calls.push(args)
       return { ...restarted, outcome: 'restarted', replayed: false }
     })
     expect(result.status).toBe(200)
-    expect(calls).toEqual([
-      { ...target, ...force, provision: { model: null, reasoning_effort: null } },
-    ])
+    expect(calls).toEqual([{ ...target, ...force }])
   })
 
   test('reconcile sends no provision (T-14665)', async () => {

@@ -175,8 +175,8 @@ the lead again after an uncertain write. These errors use
 ### Mobile session creation
 
 `POST /v1/mobile/sessions` accepts `agentId`, `projectId`, `requestId`, and
-optional `taskId`, `viewerWindow`, `model`, `force`, `scopeConfirmation`, and
-`initialPrompt`. The server derives an HRC idempotency
+optional `taskId`, `viewerWindow`, `harness`, `model`, `reasoningEffort`,
+`force`, `scopeConfirmation`, and `initialPrompt`. The server derives an HRC idempotency
 key from `requestId`, names the
 `agent:<agentId>:project:<projectId>:task:<taskId>` scope, and returns the scope
 HRC actually claimed. `taskId` is trimmed and defaults to `primary`; it is not
@@ -210,8 +210,8 @@ fresh runtime, HRC appends the prompt to priming and delivers both in one
 first turn. A self-brokered claim or a start response without prompt delivery
 evidence can still use ACP's steer as `agent:lance`, provided the start is
 unreplayed and ACP finds the matching runtime created at or after request
-arrival. Force restart and successor launch use their existing start doors
-and follow the same guarded steer path.
+arrival. Acting Force requests that support an opening prompt pass it to HRC
+as `firstTurn` and report the owner's delivery receipt.
 
 When the request includes a nonempty prompt, a successful session response
 includes `initialPrompt: { delivered: true, runId, submissionId }` when HRC
@@ -236,14 +236,36 @@ downstream with `stale_context`, not by ACP. Exact starts are refused with
 
 `viewerWindow` has no ACP default: when the client omits it, HRC derives the
 presentation from the scope shape; a supplied value is forwarded as
-`presentation.viewerWindow`. `model` is passed to declaration resolution as the
-provision model. `force` (`{ mode: "new_context" | "reconcile" |
-"launch_successor" }`, primary scope only, never with `model`) is the "Force new
-session" path in `handlers/mobile-force-primary.ts`: ACP resolves the exact
-`primary` scope through HRC and either force-restarts its context or
-exact-claims an absent scope, without walking the suffix roster. The route
-carries no auth of its own; it sits in the bearer tier described below like
-every other non-exempt mobile route.
+`presentation.viewerWindow`. Explicit selection takes a `harness` of
+`claude-hrcpty` or `codex-hrcpty` and a nonempty `model`. The optional
+`reasoningEffort` accepts `low`, `medium`, `high`, or `xhigh`. The Fable picker
+sends `medium`. Requests with only model or effort remain supported.
+Ordinary creation forwards the supplied fields to declaration resolution as
+`provision.harness`, `provision.model`, and `provision.reasoning_effort`. ACP
+checks the requested directives before forwarding the resolved intent to HRC.
+After successful admission, the response includes the returned
+`summonDirectives`. If HRC refuses an incompatible live runtime, the route
+returns HTTP 409 `successor_provision_conflict` with the owner’s detail,
+including the committed identity.
+
+`force` acts on the exact `primary` scope. The route uses the same bearer tier
+as other non-exempt mobile routes.
+
+| `force.mode` | Provision and request behavior |
+|---|---|
+| `new_context` | With no selection, ACP omits provision and HRC uses the current declaration defaults. An explicit pair uses the current declaration with the requested selection. |
+| `launch_successor` | Requires `force.expectedHostSessionId` and `force.expectedGeneration`. With no selection, ACP omits provision and HRC reopens the saved successor intent. To repair the selection, send an explicit pair with a new `requestId` and omit `initialPrompt`. |
+| `reconcile` | A read-only lookup by the original `requestId` and exact scope. ACP forwards only the scope, mode, and key. |
+
+Acting Force responses retain the owner’s host, generation, and `launch`
+receipt. A committed startup failure returns HTTP 200 with `launch.status:
+"failed"` and any staged `summonDirectives` the owner reports. An owner refusal
+of `stale_context` or `successor_provision_conflict` returns HTTP 409 with the
+owner’s detail. An explicit reconcile with an unknown key and a current head
+returns HTTP 502 `force_outcome_unknown` with the original `requestId` and
+`detail.active` containing `sessionRef`, `hostSessionId`, and `generation`.
+Only a promptless exact Launch with the same key and all three matching
+identity fields is eligible for a user-initiated resend after that response.
 
 Before any HRC claim or start request, the route obtains the runtime-intent
 `harness` and `execution` from HRC declaration resolution

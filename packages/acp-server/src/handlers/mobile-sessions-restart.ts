@@ -21,6 +21,7 @@ const MOBILE_CODES: Record<string, { code: string; status: number }> = {
   remote_scope_unsupported: { code: 'remote_scope_unsupported', status: 422 },
   not_authorized: { code: 'not_authorized', status: 403 },
   stale_context: { code: 'stale_context', status: 409 },
+  successor_provision_conflict: { code: 'successor_provision_conflict', status: 409 },
   missing_runtime_intent: { code: 'not_restartable', status: 422 },
 }
 
