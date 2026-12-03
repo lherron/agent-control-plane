@@ -141,16 +141,33 @@ export function workspaceRoute(operation: Operation): RouteHandler {
         })
         return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
       }
-      if (operation === 'thought' || operation === 'pin') {
-        const { raw, requestId, expectEtag } = await writeBody(context, operation)
+      if (operation === 'thought') {
+        const { raw, requestId } = await writeBody(context, operation)
         const work = await service.client()
         const thread = await readThread(work, id)
-        if (operation === 'thought') {
-          const body = raw['body']
-          if (typeof body !== 'string' || !body.trim())
-            throw new ThreadRequestError('body_required')
-          return Response.json(await addWorkspaceThought(work, thread, requestId, body))
-        }
+        const body = raw['body']
+        if (typeof body !== 'string' || !body.trim()) throw new ThreadRequestError('body_required')
+        const result = await addWorkspaceThought(work, thread, requestId, body)
+        if (!url.pathname.startsWith('/v1/mobile/')) return Response.json(result)
+        const vestaWake = await service.wakeVestaForThought(
+          work,
+          thread.id,
+          requestId,
+          result.comment
+        )
+        if (!vestaWake.ok)
+          context.logFields?.({
+            threadId: thread.id,
+            commentId: result.comment.id,
+            vestaWake: 'failed',
+            vestaWakeReason: vestaWake.reason,
+          })
+        return Response.json({ ...result, vestaWake })
+      }
+      if (operation === 'pin') {
+        const { raw, expectEtag } = await writeBody(context, operation)
+        const work = await service.client()
+        const thread = await readThread(work, id)
         const source = parseWorkspaceSource(raw['source'])
         if (!source) throw new ThreadRequestError('invalid_source')
         const result = await pinWorkspaceSource(work, thread, expectEtag, source)

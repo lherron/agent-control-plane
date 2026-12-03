@@ -311,6 +311,61 @@ async function openVestaNavigable(
   return result
 }
 
+type VestaWake = { ok: true; runId: string } | { ok: false; reason: string }
+
+/** A committed mobile thought admits one steer to the exact thread Vesta seat. */
+export async function wakeVestaForThought(
+  ctx: ThreadContext,
+  work: WorkClient,
+  id: string,
+  requestId: string,
+  comment: { id: string; body: string }
+): Promise<VestaWake> {
+  const unconfirmed: VestaWake = { ok: false, reason: 'vesta_wake_unconfirmed' }
+  const journal = ctx.deps.interfaceStore?.c2ThreadRequests
+  if (!journal) return { ok: false, reason: 'vesta_wake_journal_unavailable' }
+  const key = `vesta-thought:${id}:${requestId}`
+  try {
+    return await sequenceThread(ctx.hrc ?? work, id, async () => {
+      // Reserve before opening or steering. Do not repeat an uncertain admission
+      // after a process restart or a change of HRC generation.
+      if (!journal.reserve(key, id, Date.now())) {
+        const saved = journal.get(key)?.session_json
+        return saved ? (JSON.parse(saved) as VestaWake) : unconfirmed
+      }
+      let wake: VestaWake
+      try {
+        const opened = await openVestaNavigable(ctx, work, id, key)
+        if (!opened.ok) wake = { ok: false, reason: opened.reason }
+        else {
+          const receipt = await steerC2Admission(
+            ctx.host(),
+            opened.session,
+            `[c2] Lance added a thought to ${id} (${comment.id}): ${comment.body}`,
+            LANCE,
+            createHash('sha256').update(key).digest('hex'),
+            async () => opened.session.nodeId,
+            C2_DEFAULTS.literalInputTimeoutMs
+          )
+          if ('code' in receipt) {
+            const { detail } = receipt
+            const why = detail && typeof detail === 'object' && 'reason' in detail && detail.reason
+            wake = { ok: false, reason: typeof why === 'string' ? why : receipt.code }
+          } else {
+            wake = receipt.runId ? { ok: true, runId: receipt.runId } : unconfirmed
+          }
+        }
+      } catch (error) {
+        wake = knownRefusal(error) ? { ok: false, reason: reason(error) } : unconfirmed
+      }
+      journal.finish(key, Date.now(), JSON.stringify(wake))
+      return wake
+    })
+  } catch {
+    return unconfirmed
+  }
+}
+
 /** Steer an accepted proposal into the thread's own seat, opening it first. */
 export async function steerProposal(
   ctx: ThreadContext,
