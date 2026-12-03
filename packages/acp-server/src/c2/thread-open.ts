@@ -1,0 +1,350 @@
+/** Opening a thread's seat for Lance: desktop open, mobile navigable open, Vesta companion open, proposal steer. */
+import { createHash } from 'node:crypto'
+import type { WorkClient } from '@wrkq/client'
+import { C2_DEFAULTS } from './config.js'
+import { steerC2Admission } from './hrc-adapter.js'
+import {
+  type SeatBinding,
+  bindVestaCompanion,
+  hasDedicatedThreadBinding,
+  readSeatRecord,
+  requireFixtureMark,
+  seatRecord,
+  threadVestaScope,
+} from './thread-bindings.js'
+import type { ThreadContext } from './thread-context.js'
+import { type ThreadRuntimeIdentity, dedicatedThreadId, sameThreadRuntime } from './thread-hrc.js'
+import { type ThreadSession, projectThreadSeats, rankedThreadSeats } from './thread-projection.js'
+import { LANCE, ThreadRequestError, knownRefusal, readThread, reason } from './thread-records.js'
+import { liveSession, openBoundSeat, openOwnSeat } from './thread-seat-start.js'
+import { coalesceOpen, sequenceThread } from './thread-sequence.js'
+
+const OPEN_REPLAY_MS = 2 * 60 * 1000
+type OpenResult =
+  | {
+      ok: true
+      outcome: 'already_running' | 'resumed' | 'started'
+      threadId: string
+      seatScopeRef: string
+      session: ThreadSession
+      replayed?: true
+    }
+  | {
+      ok: false
+      outcome: 'seat_refused' | 'start_failed' | 'unknown_outcome'
+      reason: string
+      threadId: string
+      seatScopeRef?: string
+    }
+type VestaOpenJournal = OpenResult | { initialKey: string; initialId?: string | undefined }
+type Opened = Awaited<ReturnType<typeof openOwnSeat>>
+
+function openRefusal(
+  id: string,
+  reason: string,
+  outcome: 'seat_refused' | 'start_failed' | 'unknown_outcome' = 'seat_refused',
+  scope?: string
+): OpenResult {
+  return { ok: false, outcome, reason, threadId: id, ...(scope ? { seatScopeRef: scope } : {}) }
+}
+/** A failed seat open as a navigable refusal; a refused work write still opens. */
+function openedRefusal(id: string, opened: Opened, why: string, scope: string): OpenResult | null {
+  if (opened.ok || opened.outcome === 'work_refused') return null
+  const outcome =
+    opened.outcome === 'start_failed' || opened.outcome === 'unknown_outcome'
+      ? opened.outcome
+      : 'seat_refused'
+  return openRefusal(id, why, outcome, scope)
+}
+function openedOutcome(opened: Opened) {
+  return opened.outcome === 'already_running' || opened.outcome === 'resumed'
+    ? opened.outcome
+    : 'started'
+}
+
+/** Desktop open of the thread's own seat. */
+export async function openThread(ctx: ThreadContext, selector: string, requestId: string) {
+  const work = await ctx.client()
+  const { id } = await readThread(work, selector)
+  return coalesceOpen(ctx.hrc ?? work, id, () =>
+    sequenceThread(ctx.hrc ?? work, id, () => openOwnSeat(ctx, id, requestId))
+  )
+}
+
+/** Mobile open: the own seat or a running bookmark, journaled for replay by request id. */
+export function openMobileThread(ctx: ThreadContext, id: string, requestId: string) {
+  const key = `mobile-open:${requestId}:${id}`
+  const owner = ctx.deps.interfaceStore ?? ctx.deps
+  return coalesceOpen(owner, key, async () => {
+    const work = await ctx.client()
+    const thread = await readThread(work, id)
+    return sequenceThread(ctx.hrc ?? work, thread.id, () =>
+      openNavigable(ctx, thread.id, requestId)
+    )
+  })
+}
+
+async function openNavigable(
+  ctx: ThreadContext,
+  id: string,
+  requestId: string
+): Promise<OpenResult> {
+  const journal = ctx.deps.interfaceStore?.c2ThreadRequests
+  if (!journal) throw new Error('thread_open_journal_unavailable')
+  const work = await ctx.client()
+  const thread = await readThread(work, id)
+  await requireFixtureMark(work, thread)
+  if (!journal.reserve(requestId, id, Date.now())) {
+    const recorded = journal.get(requestId)
+    if (recorded?.thread_id !== id) throw new ThreadRequestError('request_id_conflict', 409)
+    const result = recorded.session_json
+      ? (JSON.parse(recorded.session_json) as OpenResult)
+      : undefined
+    if (result && !result.ok && result.outcome !== 'unknown_outcome') return result
+    if (thread.state !== 'open') return openRefusal(id, 'thread_closed')
+
+    if (result?.ok) {
+      if (Date.now() - recorded.recorded_at >= OPEN_REPLAY_MS)
+        return openRefusal(id, 'session_changed')
+      const current = await liveSession(ctx, result.seatScopeRef)
+      if (
+        current?.hostSessionId !== result.session.hostSessionId ||
+        current.generation !== result.session.generation ||
+        current.runtimeId !== result.session.runtimeId
+      )
+        return openRefusal(id, 'session_changed')
+      if (dedicatedThreadId(result.seatScopeRef) !== id) {
+        const binding = await ctx.host().getSessionWork?.(result.seatScopeRef)
+        if (binding?.work.kind !== 'workstream' || binding.work.workstreamId !== id)
+          return openRefusal(id, 'session_changed')
+      }
+      return { ...result, replayed: true }
+    }
+
+    // Reconcile an interrupted Open by reading only. A reserved key never
+    // authorizes another resume or initial prompt.
+    const scope = await seatRecord(work, id)
+    const session = scope ? await liveSession(ctx, scope) : undefined
+    if (!session) return result ?? openRefusal(id, 'open_outcome_unconfirmed', 'unknown_outcome')
+    const observed = {
+      ok: true,
+      outcome: 'already_running',
+      threadId: id,
+      seatScopeRef: session.scopeRef,
+      session,
+    } satisfies OpenResult
+    journal.finish(requestId, Date.now(), JSON.stringify(observed))
+    return { ...observed, replayed: true }
+  }
+
+  async function attempt(): Promise<OpenResult> {
+    if (thread.state !== 'open') return openRefusal(id, 'thread_closed')
+    const scope = await seatRecord(work, id)
+    if (!scope) {
+      if (!/^W-\d+$/.test(id)) return openRefusal(id, 'no_openable_seat')
+      const bookmarks = rankedThreadSeats(
+        await projectThreadSeats(ctx.host(), new Set(), new Set([id]), Date.now())
+      )
+      const bookmark = bookmarks.find((seat) => seat.session)
+      if (!bookmark?.session)
+        return openRefusal(id, bookmarks.length ? 'bookmark_not_running' : 'no_openable_seat')
+      return {
+        ok: true,
+        outcome: 'already_running',
+        threadId: id,
+        seatScopeRef: bookmark.scopeRef,
+        session: bookmark.session,
+      }
+    }
+    const submitKey = createHash('sha256').update(`mobile-thread-open:${requestId}`).digest('hex')
+    const opened = await openOwnSeat(ctx, id, submitKey)
+    const refused = openedRefusal(
+      id,
+      opened,
+      'reason' in opened && typeof opened.reason === 'string' ? opened.reason : opened.outcome,
+      scope
+    )
+    if (refused) return refused
+    const session = await liveSession(ctx, scope)
+    if (!session) return openRefusal(id, 'session_not_ready', 'unknown_outcome', scope)
+    return { ok: true, outcome: openedOutcome(opened), threadId: id, seatScopeRef: scope, session }
+  }
+
+  const result = await attempt().catch((error: unknown) =>
+    openRefusal(
+      id,
+      knownRefusal(error) ? reason(error) : 'open_outcome_unconfirmed',
+      knownRefusal(error) ? 'seat_refused' : 'unknown_outcome'
+    )
+  )
+  journal.finish(requestId, Date.now(), JSON.stringify(result))
+  return result
+}
+
+/** Mobile open of the thread's Vesta seat: its working seat if Vesta owns it, else a companion. */
+export async function openVestaThread(ctx: ThreadContext, id: string, requestId: string) {
+  if (!/^W-\d+$/.test(id)) throw new ThreadRequestError('not_a_workstream_id')
+  const work = await ctx.client()
+  const thread = await readThread(work, id)
+  if (thread.id !== id) throw new ThreadRequestError('not_a_workstream_id')
+  await requireFixtureMark(work, thread)
+  return sequenceThread(ctx.hrc ?? work, id, () => openVestaNavigable(ctx, work, id, requestId))
+}
+
+async function vestaInitialSession(ctx: ThreadContext, scope: string, initialKey: string) {
+  const runs = await ctx.host().listRuns({ scopeRef: scope, laneRef: 'main', generation: 1 })
+  const run = runs.find((run) => run.dispatchIdempotencyKey === initialKey)
+  const session = run?.runtimeId ? await liveSession(ctx, scope) : undefined
+  return run && session && sameThreadRuntime(run, session) ? session : undefined
+}
+
+async function openVestaNavigable(
+  ctx: ThreadContext,
+  work: WorkClient,
+  id: string,
+  requestId: string
+): Promise<OpenResult> {
+  const thread = await readThread(work, id)
+  await requireFixtureMark(work, thread)
+  if (thread.state !== 'open') return openRefusal(id, 'thread_closed')
+
+  const journal = ctx.deps.interfaceStore?.c2ThreadRequests
+  if (!journal) throw new Error('thread_open_journal_unavailable')
+  const key = `vesta-open:${requestId}`
+  const scope = threadVestaScope(id)
+  const unknown = openRefusal(id, 'open_outcome_unconfirmed', 'unknown_outcome', scope)
+  const save = (entry: VestaOpenJournal) => journal.finish(key, Date.now(), JSON.stringify(entry))
+  if (!journal.reserve(key, id, Date.now())) {
+    const recorded = journal.get(key)
+    if (recorded?.thread_id !== id) throw new ThreadRequestError('request_id_conflict', 409)
+    if (!recorded.session_json) return unknown
+    const entry = JSON.parse(recorded.session_json) as VestaOpenJournal
+    if ('initialKey' in entry) {
+      if (!(await hasDedicatedThreadBinding(work, id, scope).catch(() => false))) return unknown
+      const session = await vestaInitialSession(ctx, scope, entry.initialKey).catch(() => undefined)
+      if (!session) return unknown
+      const result = {
+        ok: true,
+        outcome: 'started',
+        threadId: id,
+        seatScopeRef: scope,
+        session,
+      } as const
+      if (entry.initialId) journal.admitInitialStart(entry.initialId)
+      save(result)
+      return { ...result, replayed: true }
+    }
+    if (!entry.ok) return entry
+    const current = await liveSession(ctx, scope).catch(() => null)
+    if (current === null) return unknown
+    const bound = await hasDedicatedThreadBinding(work, id, scope).catch(() => null)
+    if (bound === null) return unknown
+    if (
+      entry.seatScopeRef !== scope ||
+      !current ||
+      !sameThreadRuntime(entry.session, current) ||
+      !bound
+    )
+      return openRefusal(id, 'session_changed', 'seat_refused', scope)
+    return { ...entry, replayed: true }
+  }
+
+  let result: OpenResult
+  try {
+    const working = await readSeatRecord(work, id)
+    let binding: SeatBinding
+    if (working?.scope === scope) binding = working
+    else {
+      await bindVestaCompanion(work, id, scope)
+      binding = { scope, companion: true, mobileInitial: true, coverageFromOwner: false }
+    }
+    let initialKey: string | undefined
+    let identity: ThreadRuntimeIdentity | undefined
+    const submitKey = createHash('sha256').update(key).digest('hex')
+    const opened = await openBoundSeat(ctx, thread, binding, submitKey, {
+      initial(key, initialId) {
+        save({ initialKey: key, initialId })
+        initialKey = key
+      },
+      rejected(why) {
+        save(openRefusal(id, why, 'start_failed', scope))
+      },
+      runtime(value) {
+        identity = value
+      },
+    })
+    const refused = openedRefusal(
+      id,
+      opened,
+      String(('reason' in opened && opened.reason) || opened.outcome),
+      scope
+    )
+    if (refused) result = refused
+    else {
+      const session = await (initialKey
+        ? vestaInitialSession(ctx, scope, initialKey)
+        : identity
+          ? liveSession(ctx, scope)
+          : undefined
+      )?.catch(() => undefined)
+      if (!session || (identity && !sameThreadRuntime(identity, session))) return unknown
+      result = {
+        ok: true,
+        outcome: openedOutcome(opened),
+        threadId: id,
+        seatScopeRef: scope,
+        session,
+      }
+    }
+  } catch (error) {
+    result =
+      knownRefusal(error) || error instanceof ThreadRequestError
+        ? openRefusal(
+            id,
+            error instanceof ThreadRequestError ? error.message : reason(error),
+            'seat_refused',
+            scope
+          )
+        : unknown
+  }
+  if (result.ok || result.outcome !== 'unknown_outcome') save(result)
+  return result
+}
+
+/** Steer an accepted proposal into the thread's own seat, opening it first. */
+export async function steerProposal(
+  ctx: ThreadContext,
+  id: string,
+  scope: string,
+  requestId: string,
+  text: string,
+  timeoutMs: number = C2_DEFAULTS.literalInputTimeoutMs
+) {
+  const work = await ctx.client()
+  const current = await readThread(work, id)
+  if (current.state !== 'open' || (await seatRecord(work, id)) !== scope)
+    return { code: 'not_submitted', detail: { reason: 'thread_binding_changed' } } as const
+  const opened = await sequenceThread(ctx.host(), id, () => openOwnSeat(ctx, id, requestId))
+  if (!opened.ok) {
+    if (opened.outcome === 'unknown_outcome') throw new Error('thread_open_unconfirmed')
+    return {
+      code: 'not_submitted',
+      detail: { reason: String(('reason' in opened && opened.reason) || opened.outcome) },
+    } as const
+  }
+  const session = await liveSession(ctx, scope)
+  if (!session)
+    return { code: 'not_submitted', detail: { reason: 'thread_seat_unavailable' } } as const
+  const fresh = await readThread(work, id)
+  if (fresh.state !== 'open' || (await seatRecord(work, id)) !== scope)
+    return { code: 'not_submitted', detail: { reason: 'thread_binding_changed' } } as const
+  return steerC2Admission(
+    ctx.host(),
+    session,
+    text,
+    LANCE,
+    requestId,
+    async () => session.nodeId,
+    timeoutMs
+  )
+}

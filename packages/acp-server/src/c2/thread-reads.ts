@@ -1,0 +1,330 @@
+import { rowsOf } from '@praesidium/c2-core'
+/** What Lance reads about threads: the record, list rows, completed history, detail and the workspace. */
+import type { WorkClient } from '@wrkq/client'
+import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
+import { mapLimit } from './hrc-adapter.js'
+import { threadArtifactExists } from './thread-artifacts.js'
+import { readSeatRecord, seatRecord } from './thread-bindings.js'
+import type { ThreadContext } from './thread-context.js'
+import {
+  observeVestaBusy,
+  openExchangeProposals,
+  readExchanges,
+  vestaScope,
+} from './thread-exchanges.js'
+import {
+  type ProjectedThreadSeat,
+  THREAD_WINDOW_MS,
+  projectThreadSeats,
+  rankedThreadSeats,
+  threadSeatState,
+} from './thread-projection.js'
+import {
+  type Thread,
+  knownRefusal,
+  listWorkstreams,
+  missingThreadRecord,
+  readThread,
+} from './thread-records.js'
+import {
+  THREAD_FIXTURE_LABEL,
+  encodeWorkspaceCursor,
+  isFixtureMark,
+  workspaceCursor,
+  workspaceDetail,
+  workspaceExtension,
+} from './thread-workspace.js'
+
+/** The thread record with its note and own-seat scope. */
+export async function readThreadView(ctx: ThreadContext, id: string) {
+  const work = await ctx.client()
+  const thread = await readThread(work, id)
+  return { ...thread, note: thread.description, seatScopeRef: await seatRecord(work, id) }
+}
+
+type CompletedBoundary = { id: string; completedAt?: string | null }
+
+function compareCompleted(a: CompletedBoundary, b: CompletedBoundary): number {
+  if (!a.completedAt && b.completedAt) return 1
+  if (!b.completedAt && a.completedAt) return -1
+  return (
+    (a.completedAt && b.completedAt
+      ? Date.parse(b.completedAt) - Date.parse(a.completedAt) ||
+        (b.completedAt.match(/\.(\d+)Z$/)?.[1] ?? '')
+          .replace(/0+$/, '')
+          .localeCompare((a.completedAt.match(/\.(\d+)Z$/)?.[1] ?? '').replace(/0+$/, ''))
+      : 0) || b.id.localeCompare(a.id, undefined, { numeric: true })
+  )
+}
+
+function completedBoundary(value: unknown): CompletedBoundary | null {
+  if (!value || typeof value !== 'object' || !('id' in value) || !('completedAt' in value))
+    return null
+  const { id, completedAt } = value
+  return typeof id === 'string' &&
+    /^[TW]-\d+$/.test(id) &&
+    (completedAt === null ||
+      (typeof completedAt === 'string' && Number.isFinite(Date.parse(completedAt))))
+    ? { id, completedAt }
+    : null
+}
+
+async function visibleRows(ctx: ThreadContext, work: WorkClient, threads: Thread[]) {
+  const now = Date.now()
+  const [owned, registry] = await Promise.all([
+    mapLimit(threads, 8, (thread) => readSeatRecord(work, thread.id)),
+    loadWrkqProjectRegistry(work),
+  ])
+  const seats = await projectThreadSeats(
+    ctx.host(),
+    new Set(owned.flatMap((binding) => (binding ? [binding.scope] : []))),
+    new Set(threads.filter((_, index) => !owned[index]).map((thread) => thread.id)),
+    now
+  )
+  const byScope = new Map(seats.map((seat) => [seat.scopeRef, seat]))
+  const byProject = new Map(registry.map((project) => [project.id, project.slug]))
+  for (const project of registry) byProject.set(project.slug, project.slug)
+
+  return threads.map((thread, index) => {
+    const binding = owned[index]
+    const own = binding?.scope ?? null
+    const assigned = own
+      ? [
+          byScope.get(own) ??
+            ({
+              scopeRef: own,
+              agentId: own.split(':')[1] ?? '',
+              laneRef: 'main',
+              runtimeStatus: null,
+            } satisfies ProjectedThreadSeat),
+        ]
+      : rankedThreadSeats(seats.filter((seat) => seat.workstreamId === thread.id))
+    const first = assigned[0]
+    const closed = thread.state !== 'open'
+    const lastActivityAt = new Date(
+      Math.max(
+        Date.parse(thread.createdAt),
+        Date.parse(thread.updatedAt),
+        ...assigned.flatMap((seat) =>
+          seat.lastActivityAt ? [Date.parse(seat.lastActivityAt)] : []
+        )
+      )
+    ).toISOString()
+    return {
+      id: thread.id,
+      title: thread.title,
+      projectId:
+        byProject.get(thread.covers?.container ?? '') ??
+        (binding?.coverageFromOwner ? null : (own?.split(':')[3] ?? null)),
+      createdAt: thread.createdAt,
+      updatedAt: thread.updatedAt,
+      completedAt: thread.completedAt ?? null,
+      lastActivityAt,
+      state: closed ? null : first ? threadSeatState(first) : 'No seat',
+      closed,
+      seatKind: own ? 'own' : first ? 'bookmark' : 'none',
+      canOpen:
+        !closed &&
+        /^W-\d+$/.test(thread.id) &&
+        (Boolean(own) || assigned.some((seat) => seat.session)),
+      seats: assigned.map(({ scopeRef, agentId, laneRef, runtimeStatus }) => ({
+        scopeRef,
+        agentId,
+        laneRef,
+        runtimeStatus,
+      })),
+    }
+  })
+}
+
+async function visibleThreads(work: WorkClient, threads: Thread[], includeFixtures: boolean) {
+  if (includeFixtures) return threads
+  const fixtures = await mapLimit(
+    threads,
+    8,
+    async (thread) =>
+      thread.labels.includes(THREAD_FIXTURE_LABEL) ||
+      isFixtureMark(await workspaceExtension(work, thread.id, 'fixture'))
+  )
+  return threads.filter((_, index) => !fixtures[index])
+}
+
+/** Open threads and those completed inside the window, oldest first. */
+export async function listThreads(ctx: ThreadContext, includeFixtures = false) {
+  const work = await ctx.client()
+  const oldestClosed = Date.now() - THREAD_WINDOW_MS
+  const threads = (await listWorkstreams(work))
+    .filter(
+      (thread) =>
+        thread.state === 'open' ||
+        (thread.state === 'completed' && Date.parse(thread.completedAt ?? '') > oldestClosed)
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+        a.id.localeCompare(b.id, undefined, { numeric: true })
+    )
+  const visible = await visibleThreads(work, threads, includeFixtures)
+  return visible.length ? visibleRows(ctx, work, visible) : []
+}
+
+/** Completed history, newest completion first, paged by an opaque boundary cursor. */
+export async function completedThreads(
+  ctx: ThreadContext,
+  cursor: string | null,
+  includeFixtures: boolean
+) {
+  const filter = includeFixtures ? 'include' : 'exclude'
+  const boundary = workspaceCursor('completed', filter, cursor, completedBoundary)
+  const work = await ctx.client()
+  const completed = await listWorkstreams(work, { state: 'completed', summary: true })
+  const candidates = completed
+    .filter((thread) => !boundary || compareCompleted(thread, boundary) > 0)
+    .sort(compareCompleted)
+  const visible = await visibleThreads(work, candidates, includeFixtures)
+  const page = visible.slice(0, 50)
+  const last = page.at(-1)
+  const rows = page.length ? await visibleRows(ctx, work, page) : []
+  return {
+    ok: true,
+    threads: rows.map((row, index) => ({ ...row, outcome: page[index]?.outcome ?? null })),
+    nextCursor:
+      last && visible.length > page.length
+        ? encodeWorkspaceCursor('completed', filter, {
+            id: last.id,
+            completedAt: last.completedAt ?? null,
+          })
+        : null,
+  }
+}
+
+/** One list row with the note, outcome and covered tasks. */
+export async function threadDetail(ctx: ThreadContext, id: string) {
+  const work = await ctx.client()
+  const thread = await readThread(work, id)
+  const [rows, coveredTasks] = await Promise.all([
+    visibleRows(ctx, work, [thread]),
+    mapLimit(thread.covers?.tasks ?? [], 8, async (taskId) => {
+      try {
+        const task = await work.wrkq.task.show({ task: taskId })
+        return { id: taskId, title: task.title, state: task.state }
+      } catch (error) {
+        if (!missingThreadRecord(error)) throw error
+        return { id: taskId, title: null, state: null }
+      }
+    }),
+  ])
+  return { ...rows[0], note: thread.description, outcome: thread.outcome ?? null, coveredTasks }
+}
+
+/** The seat's unsent ready-to-complete ask for this thread, while the seat is still on it. */
+async function readyToComplete(
+  ctx: ThreadContext,
+  work: WorkClient,
+  thread: Thread,
+  scopeRef: string | null,
+  dedicated: boolean
+) {
+  const { hrc } = ctx
+  if (thread.state !== 'open' || !scopeRef || !hrc?.listSessionAnnotations) return null
+  const isBound = async () => {
+    if (dedicated) return (await seatRecord(work, thread.id)) === scopeRef
+    const binding = (await hrc.getSessionWork?.(scopeRef))?.work
+    return binding?.kind === 'workstream' && binding.workstreamId === thread.id
+  }
+  try {
+    if (!dedicated && !(await isBound())) return null
+    const { annotations } = await hrc.listSessionAnnotations({
+      scopeRef,
+      laneRef: 'main',
+      subject: 'seat',
+      ns: 'hrc',
+      kind: 'asks',
+    })
+    const asks = annotations.find(
+      (row) =>
+        row.scopeRef === scopeRef &&
+        (row.laneRef ?? 'main') === 'main' &&
+        row.subject === 'seat' &&
+        row.ns === 'hrc' &&
+        row.kind === 'asks' &&
+        row.id === 'open'
+    )
+    const ready = rowsOf(asks?.body).find(
+      (row) => row.id === 'ready-to-complete' && row.task === thread.id && !row.sent
+    )
+    if (!ready?.problem || !(await isBound())) return null
+    return { rowId: ready.id, draftOutcome: ready.problem }
+  } catch (error) {
+    if (knownRefusal(error)) return null
+    throw error
+  }
+}
+
+const WORKSPACE_SEAT_STATES: Record<string, string> = {
+  'Remote seat': 'remote',
+  Parked: 'parked',
+  'Waiting on you': 'waiting',
+  'No runtime': 'no_runtime',
+  Working: 'working',
+  'Seat idle': 'idle',
+}
+
+/** The workspace view; `packetOnly` skips seat projection and Vesta exchange reads. */
+export async function threadWorkspace(ctx: ThreadContext, id: string, packetOnly = false) {
+  const { hrc } = ctx
+  const work = await ctx.client()
+  const thread = await readThread(work, id)
+  const binding = await readSeatRecord(work, thread.id)
+  const bare = binding?.scope ?? null
+  const [registry, seats] = await Promise.all([
+    loadWrkqProjectRegistry(work),
+    hrc && !packetOnly
+      ? projectThreadSeats(
+          hrc,
+          new Set(bare ? [bare] : []),
+          new Set(bare ? [] : [thread.id]),
+          Date.now()
+        )
+      : [],
+  ])
+  const seat = bare
+    ? seats.find((entry) => entry.scopeRef === bare)
+    : rankedThreadSeats(seats.filter((entry) => entry.workstreamId === thread.id))[0]
+  const scopeRef = seat?.scopeRef ?? bare
+  const projected = scopeRef
+    ? {
+        scopeRef,
+        state:
+          seat?.disposition === 'archived'
+            ? 'archived'
+            : seat
+              ? (WORKSPACE_SEAT_STATES[threadSeatState(seat)] ?? 'no_runtime')
+              : 'no_runtime',
+        canOpen: thread.state === 'open' && (Boolean(bare) || Boolean(seat?.session)),
+      }
+    : null
+  const project = registry.find(
+    (row) => row.id === thread.covers?.container || row.slug === thread.covers?.container
+  )
+  const detail = await workspaceDetail(
+    work,
+    thread,
+    project?.slug ?? (binding?.coverageFromOwner ? null : (scopeRef?.split(':')[3] ?? null)),
+    projected,
+    (ref) => threadArtifactExists(work, thread, ref)
+  )
+  if (packetOnly) return detail
+  const vesta = vestaScope(ctx.deps.c2)
+  const [{ exchanges }, busy, ready] = await Promise.all([
+    readExchanges(work, thread, vesta),
+    observeVestaBusy(hrc, vesta),
+    readyToComplete(ctx, work, thread, scopeRef, Boolean(bare)),
+  ])
+  return {
+    ...detail,
+    readyToComplete: ready,
+    vesta: { exchanges: exchanges.length, latestState: exchanges[0]?.state ?? null, busy },
+    attention: { ...detail.attention, openProposals: openExchangeProposals(exchanges).length },
+  }
+}

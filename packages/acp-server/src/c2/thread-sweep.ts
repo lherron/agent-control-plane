@@ -2,20 +2,16 @@
 import { writeLogLine } from 'acp-core'
 import { isTerminalRuntimeStatus } from 'hrc-core'
 import type { ResolvedAcpServerDeps } from '../deps.js'
+import { hasDedicatedThreadBinding } from './thread-bindings.js'
 import {
   archiveThreadSeat,
   dedicatedThreadId,
   sameThreadRuntime,
   threadSeats,
 } from './thread-hrc.js'
-import {
-  createThreads,
-  hasDedicatedThreadBinding,
-  missingThreadRecord,
-  readThread,
-  reason,
-  sequenceThread,
-} from './threads.js'
+import { missingThreadRecord, readThread, reason } from './thread-records.js'
+import { sequenceThread } from './thread-sequence.js'
+import { createThreads } from './threads.js'
 
 export function startThreadSweep(deps: ResolvedAcpServerDeps): () => void {
   const config = deps.c2

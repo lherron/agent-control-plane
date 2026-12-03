@@ -32,8 +32,10 @@ import {
 import { mintArtifactId, serveArtifact } from './artifacts.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
 import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.js'
+import { hasDedicatedThreadBinding } from './thread-bindings.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
-import { createThreads, hasDedicatedThreadBinding, missingThreadRecord } from './threads.js'
+import { missingThreadRecord } from './thread-records.js'
+import { createThreads } from './threads.js'
 import type { C2WireBody } from './waiting-snapshot.js'
 
 export const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'

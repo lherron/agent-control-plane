@@ -1,6 +1,6 @@
 import type { WorkClient } from '@wrkq/client'
 
-import { type Thread, missingThreadRecord, reason } from './threads.js'
+import { type Thread, missingThreadRecord, reason } from './thread-records.js'
 
 export type Envelope = Awaited<ReturnType<WorkClient['wrkq']['envelope']['show']>>
 export const LANCE = 'agent:lance'

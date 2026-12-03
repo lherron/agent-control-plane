@@ -1,4 +1,5 @@
 import type { RouteHandler } from '../routing/route-context.js'
+import { ThreadRequestError, knownRefusal, missingThreadRecord, reason } from './thread-records.js'
 import {
   handleCompletedThreads,
   handleWorkspaceDetail,
@@ -6,13 +7,7 @@ import {
   parseFixture,
   validThreadRequestId,
 } from './thread-workspace-routes.js'
-import {
-  ThreadRequestError,
-  createThreads,
-  knownRefusal,
-  missingThreadRecord,
-  reason,
-} from './threads.js'
+import { createThreads } from './threads.js'
 
 function mobileThreadRoute(
   operation: 'list' | 'read' | 'options' | 'create' | 'open' | 'vesta-open'

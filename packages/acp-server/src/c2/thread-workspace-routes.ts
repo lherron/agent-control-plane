@@ -2,20 +2,20 @@ import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
 import {
+  ThreadRequestError,
+  knownRefusal,
+  missingThreadRecord,
+  readThread,
+  reason,
+} from './thread-records.js'
+import {
   addWorkspaceThought,
   openWorkspaceSource,
   parseWorkspaceSource,
   pinWorkspaceSource,
   workspaceActivity,
 } from './thread-workspace.js'
-import {
-  ThreadRequestError,
-  createThreads,
-  knownRefusal,
-  missingThreadRecord,
-  readThread,
-  reason,
-} from './threads.js'
+import { createThreads } from './threads.js'
 
 type Operation =
   | 'detail'

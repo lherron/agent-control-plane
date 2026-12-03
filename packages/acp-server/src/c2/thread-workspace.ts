@@ -1,7 +1,7 @@
 import type { WorkClient } from '@wrkq/client'
 import { mapLimit } from './hrc-adapter.js'
 import { activityNote } from './thread-exchange-ledger.js'
-import { type Thread, ThreadRequestError, missingThreadRecord } from './threads.js'
+import { type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
 
 type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
 type ReadComment = Pick<Comment, 'id' | 'body' | 'createdAt' | 'createdByPrincipalRef'> & {

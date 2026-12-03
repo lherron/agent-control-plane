@@ -1,12 +1,13 @@
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteHandler } from '../routing/route-context.js'
+import { ThreadRequestError, knownRefusal, reason } from './thread-records.js'
 import {
   handleWorkspaceDetail,
   logThreadRequestId,
   parseFixture,
   validThreadRequestId,
 } from './thread-workspace-routes.js'
-import { ThreadRequestError, createThreads, knownRefusal, reason } from './threads.js'
+import { createThreads } from './threads.js'
 
 function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'close'): RouteHandler {
   return async (context) => {

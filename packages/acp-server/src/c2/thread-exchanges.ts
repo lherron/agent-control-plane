@@ -1,6 +1,7 @@
 import type { WorkClient } from '@wrkq/client'
 import type { AcpHrcClient } from '../deps.js'
 
+import { seatRecord } from './thread-bindings.js'
 import {
   EXCHANGE_ID,
   type Envelope,
@@ -17,6 +18,7 @@ import {
   writeNote,
   writeReceipt,
 } from './thread-exchange-ledger.js'
+import { type Thread, ThreadRequestError } from './thread-records.js'
 import {
   type WorkspaceSource,
   encodeWorkspaceCursor,
@@ -24,7 +26,6 @@ import {
   parseWorkspaceSource,
   workspaceCursor,
 } from './thread-workspace.js'
-import { type Thread, ThreadRequestError, seatRecord } from './threads.js'
 
 type CreateProposal = {
   id: string
