@@ -13,8 +13,8 @@ import {
   MobileTimelineItemOversizeError,
   MobileTimelineMalformedCursorError,
   MobileTimelineSourcePositionExhaustedError,
-  createMobileTimelineProjector,
-} from '../mobile-timeline-projector.js'
+} from '../mobile-timeline-errors.js'
+import { createMobileTimelineProjector } from '../mobile-timeline-projector.js'
 import { isRecord, readNonBlankStringField } from '../parsers/body.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { requireHrcClient } from './mobile-hrc.js'

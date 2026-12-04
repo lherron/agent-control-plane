@@ -8,11 +8,9 @@ import {
   isCollaborationParticipant,
   pageTimelineCollaboration,
 } from '../mobile-timeline-collaboration.js'
-import {
-  MobileTimelineCursorInvalidError,
-  type MobileTimelineProjectorIdentity,
-  type createMobileTimelineProjector,
-} from '../mobile-timeline-projector.js'
+import { MobileTimelineCursorInvalidError } from '../mobile-timeline-errors.js'
+import type { createMobileTimelineProjector } from '../mobile-timeline-projector.js'
+import type { MobileTimelineProjectorIdentity } from '../mobile-timeline-sources.js'
 import { isRecord } from '../parsers/body.js'
 import {
   type MobileReadSession,

@@ -75,6 +75,9 @@ source:
   - wrkq:T-07728
   - packages/acp-server/src/handlers/mobile.ts
   - packages/acp-server/src/mobile-timeline-projector.ts
+  - packages/acp-server/src/mobile-timeline-cursor.ts
+  - packages/acp-server/src/mobile-timeline-scan.ts
+  - packages/acp-server/src/mobile-timeline-sources.ts
   - packages/acp-state-store/src/repos/mobile-timeline-projection-repo.ts
   - wrkq:T-08575
 required_tests:

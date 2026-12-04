@@ -8,8 +8,8 @@ import {
   MobileTimelineItemOversizeError,
   MobileTimelineMalformedCursorError,
   MobileTimelineSourcePositionExhaustedError,
-  createMobileTimelineProjector,
-} from '../src/mobile-timeline-projector.js'
+} from '../src/mobile-timeline-errors.js'
+import { createMobileTimelineProjector } from '../src/mobile-timeline-projector.js'
 
 const IDENTITY = {
   sessionRef: 'agent:cody:project:agent-control-plane:task:T-07718/lane:main',
@@ -55,7 +55,9 @@ function message(messageSeq: number, body: string, createdAt: string): Collabora
   }
 }
 
-function fixture() {
+function fixture(
+  extra: Pick<Parameters<typeof createMobileTimelineProjector>[0], 'collaborationMatchesHrc'> = {}
+) {
   const events: HrcLifecycleEvent[] = []
   const messages: CollaborationMessage[] = []
   const reads = { hrc: 0, wrkq: 0 }
@@ -121,6 +123,7 @@ function fixture() {
         prefixState: 'complete',
       }
     },
+    ...extra,
   })
   return {
     events,
@@ -492,6 +495,41 @@ describe('mobile timeline projector', () => {
       } finally {
         fx.state.close()
       }
+    }
+  })
+
+  test('suppresses predecessor-matched boundary envelopes in open and live admission', async () => {
+    const fx = fixture({
+      collaborationMatchesHrc: (hrc, envelope) =>
+        (hrc.payload as { text: string }).text === envelope.body,
+    })
+    const predecessor = { hostSessionId: 'hsid-t07718-previous', generation: 3 }
+    const identity = {
+      ...IDENTITY,
+      collaborationLifetime: { startedAt: '2026-08-30T01:00:00.700Z', predecessor },
+    }
+    try {
+      fx.events.push({
+        ...event(1, 'delivered before restart', '2026-08-30T01:00:00.400Z'),
+        ...predecessor,
+        eventKind: 'turn.user_prompt',
+      })
+      fx.messages.push(
+        message(1, 'delivered before restart', '2026-08-30T01:00:00Z'),
+        message(2, 'boundary for successor', '2026-08-30T01:00:00Z')
+      )
+      const opened = await fx.projector.open(identity, { target: 10 })
+      expect(opened.atoms.map((atom) => atom.atomId)).toEqual(['wrkq:wrkq-a:EN-00002:2'])
+
+      const matched = message(3, 'delivered before restart', '2026-08-30T01:00:00Z')
+      const unmatched = message(4, 'boundary live', '2026-08-30T01:00:00Z')
+      fx.messages.push(matched, unmatched)
+      expect(await fx.projector.admitLiveCollaboration(identity, matched)).toEqual([])
+      const admitted = await fx.projector.admitLiveCollaboration(identity, unmatched)
+      expect(admitted.map((atom) => atom.atomId)).toEqual(['wrkq:wrkq-a:EN-00004:4'])
+      expect(fx.state.mobileTimeline.getActive(identity)?.messageNewestSeq).toBe(4)
+    } finally {
+      fx.state.close()
     }
   })
 
