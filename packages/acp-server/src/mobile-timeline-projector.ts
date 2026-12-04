@@ -57,6 +57,7 @@ const DEFAULT_TARGET = 50
 const MAX_TARGET = 100
 const DEFAULT_MAX_ATOMS = 2_048
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024
+const LIVE_ATOM_BATCH_LIMIT = 128
 
 /**
  * Response-contract version. It is part of page-receipt identity so a receipt
@@ -107,12 +108,28 @@ function options(input: Partial<ScanLimits> = {}): ScanLimits {
 
 export function createMobileTimelineProjector(deps: ProjectorDeps) {
   const queues = new Map<string, Promise<unknown>>()
+  const liveListeners = new Map<string, Set<() => void>>()
+  const pendingLiveWakes = new Set<string>()
+
+  function sessionKey(identity: MobileTimelineProjectionIdentity): string {
+    return `${identity.sessionRef}\u0000${identity.hostSessionId}\u0000${identity.generation}`
+  }
+
+  function wakeLiveListeners(identity: MobileTimelineProjectionIdentity): void {
+    const key = sessionKey(identity)
+    if (!liveListeners.has(key) || pendingLiveWakes.has(key)) return
+    pendingLiveWakes.add(key)
+    queueMicrotask(() => {
+      pendingLiveWakes.delete(key)
+      for (const listener of liveListeners.get(key) ?? []) listener()
+    })
+  }
 
   function serialize<T>(
     identity: MobileTimelineProjectionIdentity,
     work: () => Promise<T>
   ): Promise<T> {
-    const key = `${identity.sessionRef}\u0000${identity.hostSessionId}\u0000${identity.generation}`
+    const key = sessionKey(identity)
     const previous = queues.get(key) ?? Promise.resolve()
     const current = previous.catch(() => undefined).then(work)
     queues.set(key, current)
@@ -215,6 +232,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       ...(resetReason !== undefined ? { resetReason } : {}),
       atoms,
     })
+    wakeLiveListeners(identity)
     return response(
       replaced.projection,
       replaced.atoms,
@@ -281,6 +299,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       hrcNewestSeq: sources.hrcHead,
       messageNewestSeq: sources.wrkqHead,
     })
+    if (appended.inserted.length > 0) wakeLiveListeners(identity)
     return response(
       appended.projection,
       deps.store.listNewest(active.projectionEpoch, config.target),
@@ -465,12 +484,14 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       projection.hrcLedgerIncarnationId,
       event
     )
-    return deps.store.appendAtoms({
+    const { inserted } = deps.store.appendAtoms({
       projectionEpoch: projection.projectionEpoch,
       atoms: atom === undefined ? [] : [atom],
       hrcNewestSeq: Math.max(projection.hrcNewestSeq, event.hrcSeq),
       messageNewestSeq: projection.messageNewestSeq,
-    }).inserted
+    })
+    if (inserted.length > 0) wakeLiveListeners(identity)
+    return inserted
   }
 
   async function admitLiveCollaborationUnlocked(
@@ -492,12 +513,14 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         ? undefined
         : deps.projectCollaboration(message, identity)
     const atom = stampWrkqAtom(projected, projection.wrkqLedgerIncarnationId, message)
-    return deps.store.appendAtoms({
+    const { inserted } = deps.store.appendAtoms({
       projectionEpoch: projection.projectionEpoch,
       atoms: atom === undefined ? [] : [atom],
       hrcNewestSeq: projection.hrcNewestSeq,
       messageNewestSeq: Math.max(projection.messageNewestSeq, message.messageSeq),
-    }).inserted
+    })
+    if (inserted.length > 0) wakeLiveListeners(identity)
+    return inserted
   }
 
   return {
@@ -517,6 +540,44 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
 
     decodeAndValidateCursor(token: string, identity: MobileTimelineProjectorIdentity) {
       return decodeAndValidateCursor(token, identity).cursor
+    },
+
+    subscribeLive(identity: MobileTimelineProjectionIdentity, listener: () => void) {
+      const key = sessionKey(identity)
+      const listeners = liveListeners.get(key) ?? new Set<() => void>()
+      listeners.add(listener)
+      liveListeners.set(key, listeners)
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size === 0 && liveListeners.get(key) === listeners) liveListeners.delete(key)
+      }
+    },
+
+    *readLiveAtoms(
+      projectionEpoch: string,
+      afterOrdinal: string | null
+    ): Generator<MobileTimelineAtomRecord> {
+      let after = afterOrdinal
+      let upper: string | undefined
+      while (true) {
+        const page = deps.store.readForwardAtoms(
+          projectionEpoch,
+          after,
+          upper,
+          LIVE_ATOM_BATCH_LIMIT
+        )
+        if (page === undefined) {
+          throw new MobileTimelineCursorInvalidError(
+            'live timeline projection epoch is no longer current'
+          )
+        }
+        const last = page.atoms.at(-1)
+        if (last === undefined) return
+        yield* page.atoms
+        if (last.timelineOrdinal === page.throughOrdinal) return
+        after = last.timelineOrdinal
+        upper = page.throughOrdinal ?? undefined
+      }
     },
 
     admitLiveHrc(

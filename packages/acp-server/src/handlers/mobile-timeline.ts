@@ -1,3 +1,4 @@
+import type { MobileTimelineProjectionRepo } from 'acp-state-store'
 import { formatScopeHandle, parseScopeRef } from 'agent-scope'
 import { type HrcInputPresentationContext, type HrcLifecycleEvent, splitSessionRef } from 'hrc-core'
 import { type CollaborationMessage, formatCollaborationMessage } from 'wrkq-lib'
@@ -517,7 +518,7 @@ export function closestCollaborationMatch(
 }
 
 const mobileTimelineProjectorCache = new WeakMap<
-  ResolvedAcpServerDeps,
+  MobileTimelineProjectionRepo,
   ReturnType<typeof createMobileTimelineProjector>
 >()
 
@@ -559,13 +560,15 @@ function immutableCollaborationFrame(
 }
 
 export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: AcpHrcClient) {
-  const cached = mobileTimelineProjectorCache.get(deps)
-  if (cached !== undefined) return cached
   if (deps.stateStore === undefined || deps.collaborationLedger === undefined) {
     throw new Error('mobile timeline projection is not configured')
   }
+  const store = deps.stateStore.mobileTimeline
+  // HTTP and WebSocket resolution wrap the same daemon store in different objects.
+  const cached = mobileTimelineProjectorCache.get(store)
+  if (cached !== undefined) return cached
   const projector = createMobileTimelineProjector({
-    store: deps.stateStore.mobileTimeline,
+    store,
     hrcClient,
     collaborationLedger: deps.collaborationLedger,
     projectHrc(event, matchedCollaboration) {
@@ -637,7 +640,7 @@ export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: 
       )
     },
   })
-  mobileTimelineProjectorCache.set(deps, projector)
+  mobileTimelineProjectorCache.set(store, projector)
   return projector
 }
 

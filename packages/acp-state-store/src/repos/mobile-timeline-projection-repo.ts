@@ -509,6 +509,49 @@ export class MobileTimelineProjectionRepo {
     return rows.map(atomFromRow)
   }
 
+  /** Reads one forward batch under the active epoch without scanning its historical prefix. */
+  readForwardAtoms(
+    projectionEpoch: string,
+    afterOrdinal: string | null,
+    throughOrdinal: string | undefined,
+    limit: number
+  ): { atoms: MobileTimelineAtomRecord[]; throughOrdinal: string | null } | undefined {
+    return this.context.sqlite.transaction(() => {
+      const bounds = this.context.sqlite
+        .prepare(
+          `SELECT CAST(origin_timeline_ordinal AS TEXT) AS origin,
+                  CAST(max_timeline_ordinal AS TEXT) AS latest
+             FROM mobile_timeline_projection_epochs WHERE projection_epoch = ? AND active = 1`
+        )
+        .get(projectionEpoch) as { origin: string; latest: string | null } | undefined
+      if (bounds === undefined) return undefined
+      const through = throughOrdinal ?? bounds.latest
+      if (through === null) return { atoms: [], throughOrdinal: null }
+      const origin = ordinal(bounds.origin)
+      const after = afterOrdinal === null ? origin : ordinal(afterOrdinal) + 1n
+      const start = after < origin ? origin : after
+      const upper = ordinal(through)
+      if (start > upper) return { atoms: [], throughOrdinal: through }
+      const rows = this.context.sqlite
+        .prepare(
+          `SELECT ${ATOM_COLUMNS} FROM mobile_timeline_atoms
+            WHERE projection_epoch = ? AND timeline_ordinal BETWEEN ? AND ?
+            ORDER BY mobile_timeline_atoms.timeline_ordinal ASC LIMIT ?`
+        )
+        .all(projectionEpoch, start, upper, limit) as AtomRow[]
+      const count = upper - start + 1n
+      if (
+        rows.length !== Number(count < BigInt(limit) ? count : BigInt(limit)) ||
+        rows.some((row, index) => ordinal(row.timeline_ordinal) !== start + BigInt(index))
+      ) {
+        throw new MobileTimelineProjectionCorruptError(
+          `projection ${projectionEpoch} has a non-contiguous forward atom range`
+        )
+      }
+      return { atoms: rows.map(atomFromRow), throughOrdinal: through }
+    })()
+  }
+
   /** Replays a committed atom list in the exact order a page receipt recorded. */
   listByAtomIds(projectionEpoch: string, atomIds: string[]): MobileTimelineAtomRecord[] {
     if (atomIds.length === 0) return []
