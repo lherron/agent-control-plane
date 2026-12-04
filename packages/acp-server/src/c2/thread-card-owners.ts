@@ -192,38 +192,15 @@ function taskReaders(work: WorkClient) {
       }
     })
   }
-  function named(id: string) {
-    return collect(async (cursor) => {
-      const page = await work.wrkq.task.list({
-        subtasks: true,
-        subtaskOwner: id,
-        summary: true,
-        sort: 'id',
-        limit: 100,
-        ...(cursor ? { cursor } : {}),
-      })
-      return {
-        cursor: page.nextCursor,
-        ids: page.items
-          .filter(
-            (row) => row.subtaskOwner === id && row.state !== 'deleted' && TASK_ID.test(row.id)
-          )
-          .map((row) => row.id),
-      }
-    })
-  }
-  function descendants(id: string) {
+  function ordinaryChildren(id: string) {
     let pending = children.get(id)
     if (!pending) {
-      pending = Promise.all([ordinary(id), named(id)]).then((reads) => ({
-        ids: reads.flatMap((read) => read.ids),
-        complete: reads.every((read) => read.complete),
-      }))
+      pending = ordinary(id)
       children.set(id, pending)
     }
     return pending
   }
-  return { get, descendants }
+  return { get, ordinaryChildren }
 }
 
 async function readGraph(
@@ -258,9 +235,15 @@ async function readGraph(
           tasks.set(task.id, identity)
           // A named assignment has no ordinary or named children in WRKQ.
           if (task.subtaskOwner) return []
-          const descendants = await reader.descendants(id)
+          // Task show includes every named child; ordinary children use a
+          // separate parent edge and still need a paged owner read.
+          const named = (task.subtasks ?? [])
+            .filter((row) => row.state !== 'deleted' && TASK_ID.test(row.id))
+            .map((row) => row.id)
+            .sort()
+          const descendants = await reader.ordinaryChildren(id)
           complete &&= descendants.complete
-          return descendants.ids
+          return [...descendants.ids, ...named]
         } catch (error) {
           if (!missingThreadRecord(error)) complete = false
           return []
@@ -627,6 +610,29 @@ export async function joinThreadCards(
   const found: GraphRead = onlyOrigin
     ? { items: new Map(), complete: true }
     : (reused ?? (await graphCandidates(hrc, graphs, localDisplayDeadline)))
+  const origins = new Map<string, Origin>()
+  let complete = found.complete
+  function readOrigins(refs: readonly string[]) {
+    const deadline = localDisplayDeadline ?? Date.now() + OWNER_READ_MS
+    return mapLimit(refs, READ_CONCURRENCY, async (ref) => {
+      const candidate = found.items.get(ref)
+      try {
+        if (Date.now() >= deadline) {
+          complete = false
+          return
+        }
+        const observed = await withinOwnerRead(readOrigin(hrc, ref, node, candidate), deadline)
+        if (observed) origins.set(ref, observed)
+        else if (candidate) complete = false
+      } catch {
+        complete = false
+      }
+    })
+  }
+  // The fresh graph and discovery already select these exact continuities.
+  // Only the additional ordinary origins need to wait for the ordinary snapshot.
+  const scopedOrigins =
+    hintId && detailGraphHints ? readOrigins([...found.items.keys()]) : undefined
   const input = ordinaryCardsInput(await ordinary)
   const allowed = ordinaryCardPredicate(input)
   const tags = new Set(graphs.flatMap((graph) => [graph.id, ...graph.tasks.keys()]))
@@ -650,23 +656,9 @@ export async function joinThreadCards(
       selectedRefs.add(cardOrigin(base, laneRef))
     }
   }
-  const origins = new Map<string, Origin>()
-  let complete = found.complete
-  const deadline = localDisplayDeadline ?? Date.now() + OWNER_READ_MS
-  await mapLimit([...selectedRefs], READ_CONCURRENCY, async (ref) => {
-    const candidate = found.items.get(ref)
-    try {
-      if (Date.now() >= deadline) {
-        complete = false
-        return
-      }
-      const observed = await withinOwnerRead(readOrigin(hrc, ref, node, candidate), deadline)
-      if (observed) origins.set(ref, observed)
-      else if (candidate) complete = false
-    } catch {
-      complete = false
-    }
-  })
+  await scopedOrigins
+  const refs = [...selectedRefs]
+  await readOrigins(scopedOrigins ? refs.filter((ref) => !found.items.has(ref)) : refs)
   const proofs: OriginRowProof[] = []
   const readyOrigins = new Set<string>()
   const coverage: NonNullable<Input['threadCoverage']> = {}
