@@ -34,7 +34,9 @@ import { type Thread, listWorkstreams, missingThreadRecord, readThread } from '.
 
 const READ_CONCURRENCY = 8
 const OWNER_READ_MS = 3_000
-const DETAIL_READ_MS = 200
+// The local graph and origin reads share this budget. Leave time for the
+// workspace response within the mobile detail latency target.
+const DETAIL_READ_MS = 800
 
 class OwnerReadTimeout extends Error {
   constructor() {
