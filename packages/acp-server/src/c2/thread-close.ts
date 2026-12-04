@@ -12,7 +12,7 @@ import {
   threadSeats,
   writeThreadWork,
 } from './thread-hrc.js'
-import { wakeVestaForClose } from './thread-open.js'
+import { deferVestaWake, pendingVestaWake, wakeVestaForClose } from './thread-open.js'
 import { readThreadView } from './thread-reads.js'
 import {
   LANCE,
@@ -165,11 +165,16 @@ async function outstandingTasks(work: WorkClient, committed: Thread, errors: str
   return tasks.filter((task) => task !== null)
 }
 
+type CloseBody = { requestId: string; expectEtag: number; outcome?: string | undefined }
+type CloseResponse = Awaited<ReturnType<typeof prepareClose>>['response']
+
+const pendingCloseResponses = new WeakMap<object, Map<string, CloseResponse>>()
+
 /** `workspace` closes answer the workspace wire: cleanup, outstanding tasks and open proposals. */
 export async function closeThread(
   ctx: ThreadContext,
   selector: string,
-  body: { requestId: string; expectEtag: number; outcome?: string | undefined },
+  body: CloseBody,
   {
     workspace = false,
     surface = 'desktop',
@@ -180,139 +185,187 @@ export async function closeThread(
 ) {
   const work = await ctx.client()
   const { id } = await readThread(work, selector)
-  const vestaScope = /^W-\d+$/.test(id) ? threadVestaScope(id) : undefined
   const outcome = body.outcome?.trim() ? body.outcome : ''
-  return sequenceThread(ctx.hrc ?? work, id, async () => {
-    const thread = await readThread(work, id)
-    if (
-      workspace &&
-      thread.state !== 'open' &&
-      (thread.state !== 'completed' || thread.etag === body.expectEtag)
-    )
-      return { ok: false, outcome: 'conflict', current: await readThreadView(ctx, id) }
-    const fresh = thread.state === 'open' && thread.etag === body.expectEtag
-    const [observed, observedVesta] = await Promise.all([
-      captureCloseSeats(fresh, () => observeCloseSeats(ctx, work, thread)),
-      captureCloseSeats(fresh && !vestaScope, async () => {
-        const scope = await vestaCompanionRecord(work, id)
-        return scope ? threadSeats(ctx.host(), scope) : []
-      }),
-    ])
-    let committed: Thread
-    try {
-      committed = await work.wrkq.task.update({
-        task: id,
-        actor: LANCE,
-        expectEtag: body.expectEtag,
-        idempotencyKey: body.requestId,
-        patch: { state: 'completed', outcome },
+  const home = ctx.hrc ?? work
+  const key = JSON.stringify([id, body.requestId, body.expectEtag, outcome, workspace, surface])
+  let responses = pendingCloseResponses.get(home)
+  if (!responses) {
+    responses = new Map()
+    pendingCloseResponses.set(home, responses)
+  }
+  // The owner has committed this exact request. Its replay need not wait on the seat lock.
+  const saved = responses.get(key)
+  if (saved) return saved
+  return sequenceThread(home, id, async () => {
+    const saved = responses.get(key)
+    if (saved) return saved
+    const { response, wake } = await prepareClose(ctx, work, id, body, {
+      outcome,
+      workspace,
+      surface,
+    })
+    if (wake) {
+      responses.set(key, response)
+      deferVestaWake({ threadId: id, requestId: body.requestId, operation: 'close' }, async () => {
+        try {
+          return await sequenceThread(home, id, wake)
+        } finally {
+          responses.delete(key)
+        }
       })
-    } catch (error) {
-      if (ownerConflict(error))
-        return { ok: false, outcome: 'conflict', current: await readThreadView(ctx, id) }
-      throw error
     }
-    const errors: string[] = []
-    const cleanupErrors: string[] = []
-    const currentClose = async () => {
-      const current = await readThread(work, id)
-      return (
-        current.state === 'completed' &&
-        current.completedAt === committed.completedAt &&
-        current.etag === committed.etag
-      )
+    return response
+  })
+}
+
+async function prepareClose(
+  ctx: ThreadContext,
+  work: WorkClient,
+  id: string,
+  body: CloseBody,
+  {
+    outcome,
+    workspace,
+    surface,
+  }: { outcome: string; workspace: boolean; surface: 'desktop' | 'mobile' }
+) {
+  const vestaScope = /^W-\d+$/.test(id) ? threadVestaScope(id) : undefined
+  const thread = await readThread(work, id)
+  if (
+    workspace &&
+    thread.state !== 'open' &&
+    (thread.state !== 'completed' || thread.etag === body.expectEtag)
+  )
+    return {
+      response: { ok: false, outcome: 'conflict', current: await readThreadView(ctx, id) },
+      wake: undefined,
     }
-    const cleanupRefused = (error: unknown) => {
-      const code = reason(error)
-      cleanupErrors.push(code)
-      errors.push(code)
-    }
-    if (observed.error) cleanupRefused(observed.error)
-    if (observedVesta.error) cleanupRefused(observedVesta.error)
-    let scope: string | null | undefined
-    let cleanupEligible = true
+  const fresh = thread.state === 'open' && thread.etag === body.expectEtag
+  const [observed, observedVesta] = await Promise.all([
+    captureCloseSeats(fresh, () => observeCloseSeats(ctx, work, thread)),
+    captureCloseSeats(fresh && !vestaScope, async () => {
+      const scope = await vestaCompanionRecord(work, id)
+      return scope ? threadSeats(ctx.host(), scope) : []
+    }),
+  ])
+  let committed: Thread
+  try {
+    committed = await work.wrkq.task.update({
+      task: id,
+      actor: LANCE,
+      expectEtag: body.expectEtag,
+      idempotencyKey: body.requestId,
+      patch: { state: 'completed', outcome },
+    })
+  } catch (error) {
+    if (ownerConflict(error))
+      return {
+        response: { ok: false, outcome: 'conflict', current: await readThreadView(ctx, id) },
+        wake: undefined,
+      }
+    throw error
+  }
+  const errors: string[] = []
+  const cleanupErrors: string[] = []
+  const currentClose = async () => {
+    const current = await readThread(work, id)
+    return (
+      current.state === 'completed' &&
+      current.completedAt === committed.completedAt &&
+      current.etag === committed.etag
+    )
+  }
+  const cleanupRefused = (error: unknown) => {
+    const code = reason(error)
+    cleanupErrors.push(code)
+    errors.push(code)
+  }
+  if (observed.error) cleanupRefused(observed.error)
+  if (observedVesta.error) cleanupRefused(observedVesta.error)
+  let scope: string | null | undefined
+  let cleanupEligible = true
+  try {
+    cleanupEligible = await currentClose()
+  } catch (error) {
+    cleanupRefused(error)
+    cleanupEligible = false
+  }
+  if (cleanupEligible) {
     try {
-      cleanupEligible = await currentClose()
+      scope = await seatRecord(work, id)
     } catch (error) {
       cleanupRefused(error)
-      cleanupEligible = false
     }
-    if (cleanupEligible) {
-      try {
-        scope = await seatRecord(work, id)
-      } catch (error) {
-        cleanupRefused(error)
-      }
-    }
-    if (!cleanupEligible) {
-      if (!cleanupErrors.length) cleanupRefused('close_state_changed')
-    } else if (scope) {
-      try {
-        if (scope !== vestaScope)
-          await archiveClosedSeat(ctx, scope, committed, observed.seats, currentClose, () =>
-            seatRecord(work, id)
-          )
-      } catch (error) {
-        cleanupRefused(error)
-      }
-      try {
-        await mailThreadSeat(
-          work,
-          id,
-          `mable@${scopeProject(scope)}:primary`,
-          `Lance closed thread ${id}: ${thread.title}. Outcome: ${committed.outcome ?? ''}`,
-          `${body.requestId}:close-note`,
-          true
+  }
+  if (!cleanupEligible) {
+    if (!cleanupErrors.length) cleanupRefused('close_state_changed')
+  } else if (scope) {
+    try {
+      if (scope !== vestaScope)
+        await archiveClosedSeat(ctx, scope, committed, observed.seats, currentClose, () =>
+          seatRecord(work, id)
         )
-      } catch (error) {
-        errors.push(reason(error))
-      }
-    } else if (scope === null) {
-      await clearClosedBookmarks(
-        ctx,
+    } catch (error) {
+      cleanupRefused(error)
+    }
+    try {
+      await mailThreadSeat(
         work,
-        committed,
-        body.requestId,
-        observed.seats,
-        currentClose,
-        cleanupRefused,
-        errors,
-        vestaScope
+        id,
+        `mable@${scopeProject(scope)}:primary`,
+        `Lance closed thread ${id}: ${thread.title}. Outcome: ${committed.outcome ?? ''}`,
+        `${body.requestId}:close-note`,
+        true
       )
+    } catch (error) {
+      errors.push(reason(error))
     }
-    if (cleanupEligible && !vestaScope) {
-      try {
-        await archiveClosedCompanion(ctx, work, committed, scope, observedVesta.seats, currentClose)
-      } catch (error) {
-        cleanupRefused(error)
-      }
+  } else if (scope === null) {
+    await clearClosedBookmarks(
+      ctx,
+      work,
+      committed,
+      body.requestId,
+      observed.seats,
+      currentClose,
+      cleanupRefused,
+      errors,
+      vestaScope
+    )
+  }
+  if (cleanupEligible && !vestaScope) {
+    try {
+      await archiveClosedCompanion(ctx, work, committed, scope, observedVesta.seats, currentClose)
+    } catch (error) {
+      cleanupRefused(error)
     }
-    // The exact Vesta seat documents the closure before the idle sweep retires it.
-    const vestaWake = vestaScope
-      ? await wakeVestaForClose(ctx, work, committed, body.requestId, surface, currentClose)
-      : undefined
-    const threadResult = workspace
-      ? { ...committed, note: committed.description, seatScopeRef: scope ?? null }
-      : await readThreadView(ctx, id)
-    const outstanding = workspace ? await outstandingTasks(work, committed, errors) : []
-    const openProposals = workspace ? await closeProposals(ctx, work, committed, errors) : []
-    return {
-      ok: errors.length === 0,
-      closed: true,
-      outcome: errors.length ? 'seat_refused' : 'closed',
-      reasons: errors,
-      thread: threadResult,
-      ...(vestaWake && { vestaWake }),
-      ...(workspace
-        ? {
-            cleanup: {
-              ok: cleanupErrors.length === 0,
-              ...(cleanupErrors[0] ? { reason: cleanupErrors[0] } : {}),
-            },
-            outstandingTasks: outstanding,
-            openProposals,
-          }
-        : {}),
-    }
-  })
+  }
+  // The exact Vesta seat documents the closure before the idle sweep retires it.
+  const wake = vestaScope
+    ? () => wakeVestaForClose(ctx, work, committed, body.requestId, surface, currentClose)
+    : undefined
+  const threadResult = workspace
+    ? { ...committed, note: committed.description, seatScopeRef: scope ?? null }
+    : await readThreadView(ctx, id)
+  const outstanding = workspace ? await outstandingTasks(work, committed, errors) : []
+  const openProposals = workspace ? await closeProposals(ctx, work, committed, errors) : []
+  const response = {
+    ok: errors.length === 0,
+    closed: true,
+    outcome: errors.length ? 'seat_refused' : 'closed',
+    reasons: errors,
+    thread: threadResult,
+    ...(wake && { vestaWake: pendingVestaWake }),
+    ...(workspace
+      ? {
+          cleanup: {
+            ok: cleanupErrors.length === 0,
+            ...(cleanupErrors[0] ? { reason: cleanupErrors[0] } : {}),
+          },
+          outstandingTasks: outstanding,
+          openProposals,
+        }
+      : {}),
+  }
+  return { response, wake }
 }

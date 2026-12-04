@@ -75,8 +75,9 @@
             "seatScopeRef": "agent:cody:project:acp:task:W-00001"
           },
           "vestaWake": {
-            "ok": true,
-            "runId": "run-012"
+            "status": "pending",
+            "ok": false,
+            "reason": "pending"
           },
           "cleanup": {
             "ok": true
@@ -157,8 +158,9 @@
             "seatScopeRef": "agent:cody:project:acp:task:W-00001"
           },
           "vestaWake": {
-            "ok": true,
-            "runId": "run-012"
+            "status": "pending",
+            "ok": false,
+            "reason": "pending"
           },
           "cleanup": {
             "ok": true
@@ -219,8 +221,9 @@
             "seatScopeRef": null
           },
           "vestaWake": {
-            "ok": true,
-            "runId": "run-016"
+            "status": "pending",
+            "ok": false,
+            "reason": "pending"
           }
         }
       },
@@ -298,8 +301,9 @@
             "seatScopeRef": null
           },
           "vestaWake": {
-            "ok": true,
-            "runId": "run-019"
+            "status": "pending",
+            "ok": false,
+            "reason": "pending"
           }
         }
       },

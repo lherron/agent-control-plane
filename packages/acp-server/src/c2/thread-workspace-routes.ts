@@ -1,8 +1,10 @@
+import { writeLogLine } from 'acp-core'
 import { storeMobileImageUpload } from '../handlers/mobile-image-upload.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import { existingC2Service } from './controller-host.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
+import { deferVestaWake, pendingVestaWake } from './thread-open.js'
 import {
   ThreadRequestError,
   knownRefusal,
@@ -12,6 +14,7 @@ import {
 } from './thread-records.js'
 import { sequenceThread } from './thread-sequence.js'
 import {
+  type ThoughtSaveTimings,
   parseThoughtImageUploads,
   readThoughtImage,
   thoughtUploadScope,
@@ -45,19 +48,6 @@ export const validThreadRequestId = (value: unknown): value is string =>
 export function logThreadRequestId(context: RouteContext) {
   const header = context.request.headers.get('x-request-id')
   if (validThreadRequestId(header)) context.logFields?.({ requestId: header })
-}
-
-export function logCloseWake(
-  context: RouteContext,
-  id: string,
-  result: { vestaWake?: { ok: true } | { ok: false; reason: string } }
-) {
-  if (result.vestaWake && !result.vestaWake.ok)
-    context.logFields?.({
-      threadId: id,
-      vestaWake: 'failed',
-      vestaWakeReason: result.vestaWake.reason,
-    })
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -149,7 +139,6 @@ export function workspaceRoute(
             { requestId, expectEtag, outcome },
             { workspace: true, surface: 'mobile' }
           )
-          if ('vestaWake' in result) logCloseWake(context, id, result)
           return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
         }
         const title = raw['title']
@@ -259,33 +248,56 @@ export const handleWorkspaceThought: RouteHandler = async (context) => {
   if (!url.pathname.startsWith('/v1/mobile/') && !isLoopbackPeer(context.peer))
     return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
   logThreadRequestId(context)
+  const startedAt = performance.now()
+  const timings: ThoughtSaveTimings = { attachmentsMs: 0, commentCommitMs: 0 }
+  let threadId = params['id'] ?? ''
+  let requestId: string | undefined
+  let status = 200
   try {
-    const id = params['id'] ?? ''
-    if (!/^[TW]-\d{5,}$/.test(id)) throw new ThreadRequestError('thread_not_found', 404)
+    if (!/^[TW]-\d{5,}$/.test(threadId)) throw new ThreadRequestError('thread_not_found', 404)
     const service = createThreads(deps)
-    const { raw, requestId } = await writeBody(context, 'thought')
+    const { raw, requestId: key } = await writeBody(context, 'thought')
+    requestId = key
     const work = await service.client()
-    const thread = await readThread(work, id)
+    const thread = await readThread(work, threadId)
+    threadId = thread.id
     const mobile = url.pathname.startsWith('/v1/mobile/')
     const uploadIds = mobile ? parseThoughtImageUploads(raw['imageUploadIds']) : []
     const body = raw['body']
     if (typeof body !== 'string' || (!body.trim() && !uploadIds.length))
       throw new ThreadRequestError('body_required')
-    const result = await sequenceThread(deps.hrcClient ?? deps, thread.id, () =>
-      addWorkspaceThought(work, thread, requestId, body, uploadIds, deps.mobileImageInputStore)
+    // Serialize image publication with other saves, independent of the seat lifecycle.
+    const result = await sequenceThread(deps.hrcClient ?? deps, `thought-save:${thread.id}`, () =>
+      addWorkspaceThought(work, thread, key, body, uploadIds, deps.mobileImageInputStore, timings)
     )
     if (!mobile) return Response.json(result)
-    const vestaWake = await service.wakeVestaForThought(work, thread.id, requestId, result.comment)
-    if (!vestaWake.ok)
-      context.logFields?.({
-        threadId: thread.id,
-        commentId: result.comment.id,
-        vestaWake: 'failed',
-        vestaWakeReason: vestaWake.reason,
-      })
-    return Response.json({ ...result, vestaWake })
+    const response = Response.json({ ...result, vestaWake: pendingVestaWake })
+    deferVestaWake(
+      { operation: 'thought', threadId: thread.id, requestId: key, commentId: result.comment.id },
+      () => service.wakeVestaForThought(work, thread.id, key, result.comment)
+    )
+    return response
   } catch (error) {
-    return workspaceRefusal(error, 'thought')
+    const response = workspaceRefusal(error, 'thought')
+    status = response.status
+    return response
+  } finally {
+    if (requestId)
+      writeLogLine(
+        {
+          level: status < 400 ? 'info' : status < 500 ? 'warn' : 'error',
+          component: 'acp-c2',
+          event: 'thread.thought.save',
+          data: {
+            threadId,
+            requestId,
+            ...timings,
+            totalMs: Math.round(performance.now() - startedAt),
+            status,
+          },
+        },
+        'stdout'
+      )
   }
 }
 

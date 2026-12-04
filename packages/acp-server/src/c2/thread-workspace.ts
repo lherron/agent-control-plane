@@ -5,6 +5,7 @@ import { activityNote } from './thread-exchange-ledger.js'
 import { LANCE, type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
 import {
   type ThoughtImageRef,
+  type ThoughtSaveTimings,
   attachedThoughtRefs,
   commitThoughtComment,
   thoughtImageMetadata,
@@ -1102,9 +1103,18 @@ export async function addWorkspaceThought(
   requestId: string,
   body: string,
   uploadIds: string[],
-  store: MobileImageInputStore | undefined
+  store: MobileImageInputStore | undefined,
+  timings: ThoughtSaveTimings
 ) {
-  const comment = await commitThoughtComment(work, thread, requestId, body, uploadIds, store)
+  const comment = await commitThoughtComment(
+    work,
+    thread,
+    requestId,
+    body,
+    uploadIds,
+    store,
+    timings
+  )
   const projected = await projectThought(work, thread, comment)
   if (!projected) throw new ThreadRequestError('thought_attachment_unconfirmed', 503)
   return { ok: true, comment: commentDto(projected) }

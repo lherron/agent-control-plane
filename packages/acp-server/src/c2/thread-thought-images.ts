@@ -24,6 +24,12 @@ type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
 
 export type ThoughtImageRef = Omit<StoredImage, 'checksum'> & { kind: 'image'; url: string }
 
+export type ThoughtSaveTimings = {
+  attachmentsMs: number
+  commentCommitMs: number
+  commentId?: string
+}
+
 export function thoughtUploadScope(thread: Thread): string {
   return THOUGHT_UPLOAD_SCOPE_PREFIX + thread.id
 }
@@ -227,22 +233,15 @@ async function writeAttachment(
   }
 }
 
-export async function commitThoughtComment(
+async function prepareThoughtImages(
   work: WorkClient,
   thread: Thread,
-  requestId: string,
+  idempotencyKey: string,
   body: string,
   uploadIds: string[],
-  store: MobileImageInputStore | undefined
-): Promise<Comment> {
-  const idempotencyKey = `acp/thread/${thread.id}/thought/${requestId}`
-  const original = { task: thread.id, actor: LANCE, body, idempotencyKey }
-  let reservation = store?.readThoughtRequest(idempotencyKey)
-  if (!uploadIds.length) {
-    if (reservation) thoughtConflict()
-    return work.wrkq.comment.add(original)
-  }
-  if (!store) throw new ThreadRequestError('upload_unavailable', 503)
+  store: MobileImageInputStore
+): Promise<ThoughtImageMetadata> {
+  let reservation = store.readThoughtRequest(idempotencyKey)
   const fingerprint = sha256(JSON.stringify([body, uploadIds]))
   const fitted = new Map<number, FittedThoughtImage>()
   if (!reservation) {
@@ -297,11 +296,45 @@ export async function commitThoughtComment(
   const fresh = await threadAttachments(work, thread)
   if (!attachedThoughtRefs(thread, '', metadata, fresh))
     throw new ThreadRequestError('thought_attachment_unconfirmed', 503)
-  const comment = await work.wrkq.comment.add({
-    ...original,
-    body: metadata.imageOnly ? imageOnlyBody : body,
-    meta: { [metaKey]: metadata },
-  })
+  return metadata
+}
+
+export async function commitThoughtComment(
+  work: WorkClient,
+  thread: Thread,
+  requestId: string,
+  body: string,
+  uploadIds: string[],
+  store: MobileImageInputStore | undefined,
+  timings: ThoughtSaveTimings
+): Promise<Comment> {
+  const idempotencyKey = `acp/thread/${thread.id}/thought/${requestId}`
+  let metadata: ThoughtImageMetadata | undefined
+  if (uploadIds.length) {
+    if (!store) throw new ThreadRequestError('upload_unavailable', 503)
+    const startedAt = performance.now()
+    try {
+      metadata = await prepareThoughtImages(work, thread, idempotencyKey, body, uploadIds, store)
+    } finally {
+      timings.attachmentsMs = Math.round(performance.now() - startedAt)
+    }
+  } else if (store?.readThoughtRequest(idempotencyKey)) {
+    thoughtConflict()
+  }
+  const startedAt = performance.now()
+  const comment = await work.wrkq.comment
+    .add({
+      task: thread.id,
+      actor: LANCE,
+      body: metadata?.imageOnly ? imageOnlyBody : body,
+      idempotencyKey,
+      ...(metadata && { meta: { [metaKey]: metadata } }),
+    })
+    .finally(() => {
+      timings.commentCommitMs = Math.round(performance.now() - startedAt)
+    })
+  timings.commentId = comment.id
+  if (!metadata) return comment
   const live = await liveComment(work, thread, comment.id)
   if (!live) throw new ThreadRequestError('thought_not_found', 404)
   return live

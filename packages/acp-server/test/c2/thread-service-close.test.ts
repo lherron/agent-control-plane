@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from 'bun:test'
 import { join } from 'node:path'
 
+import { sequenceThread } from '../../src/c2/thread-sequence.js'
 import { CLOCK, golden, seededWorld } from './thread-service-world.js'
 
 beforeAll(() => setSystemTime(CLOCK))
@@ -16,27 +17,28 @@ test('close own, bookmarked and unbound threads; reopen and resume', async () =>
   })
   w.runtime(w.session({ scopeRef: 'agent:vesta:project:c2:task:W-00001' }))
   const s = w.service()
+  const close = async (...args: Parameters<typeof s.close>) => {
+    const result = await s.close(...args)
+    // Capture both the returned close and the deferred wake's owner calls.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const home = w.deps.hrcClient
+    if (!home) throw new Error('the close test requires its HRC home')
+    await sequenceThread(home, args[0], async () => {})
+    return result
+  }
   const results = [
-    await w.run('close conflict', () => s.close('W-00001', { requestId: 'c-0', expectEtag: 7 })),
+    await w.run('close conflict', () => close('W-00001', { requestId: 'c-0', expectEtag: 7 })),
     await w.run('close own workspace', () =>
-      s.close(
-        'W-00001',
-        { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' },
-        { workspace: true }
-      )
+      close('W-00001', { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' }, { workspace: true })
     ),
     await w.run('close own workspace replay', () =>
-      s.close(
-        'W-00001',
-        { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' },
-        { workspace: true }
-      )
+      close('W-00001', { requestId: 'c-1', expectEtag: 1, outcome: 'Shipped' }, { workspace: true })
     ),
     await w.run('close bookmarked', () =>
-      s.close('W-00002', { requestId: 'c-2', expectEtag: 1, outcome: '  ' })
+      close('W-00002', { requestId: 'c-2', expectEtag: 1, outcome: '  ' })
     ),
     await w.run('close unbound', () =>
-      s.close('W-00008', { requestId: 'c-3', expectEtag: 1, outcome: 'meh' })
+      close('W-00008', { requestId: 'c-3', expectEtag: 1, outcome: 'meh' })
     ),
     await w.run('reopen stale etag', () =>
       s.reopen('W-00005', { requestId: 'r-0', expectEtag: 4 })

@@ -176,13 +176,16 @@ also require `expectEtag`. Reopen reports its seat result separately from
 the committed open state.
 Close accepts an optional `outcome` string. Omitted and whitespace-only
 outcomes are recorded as empty. A committed close returns HTTP 200 and
-`closed:true` when seat cleanup or the Vesta wake fails. For W-threads,
-`vestaWake` reports `{ok:true,runId}` on admission or `{ok:false,reason}`
-on failure. Replaying the same close request returns the recorded wake
-result without submitting a second turn. For request correlation,
-send an optional `X-Request-Id` with 1–128 letters, digits, underscores
-or hyphens. The structured HTTP request log records that ID separately
-from the write's replay key.
+`closed:true` even when seat cleanup fails. Mobile thought saves and
+W-thread closes return `vestaWake: {status:"pending",ok:false,reason:"pending"}`
+with the committed result. ACP schedules Vesta admission after returning
+the response. Replaying the same request preserves the one-wake key.
+`thread.vesta_wake` logs the admission outcome and duration.
+`thread.thought.save` logs the attachment preparation and write time,
+the comment commit time, and the total save time. Both lines use the
+write's replay key as `requestId`. To correlate an HTTP attempt, send
+that same ID in the optional `X-Request-Id` header. It accepts 1–128
+letters, digits, underscores or hyphens.
 
 The Ask Vesta endpoints are `POST :id/asks`, `GET :id/exchanges`, and
 `POST :id/proposals/accept` and `decline`. Ask keys use

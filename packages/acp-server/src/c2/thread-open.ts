@@ -1,6 +1,7 @@
 /** Opening a thread's seat for Lance: desktop open, mobile navigable open, Vesta companion open, proposal steer. */
 import { createHash } from 'node:crypto'
 import type { WorkClient } from '@wrkq/client'
+import { writeLogLine } from 'acp-core'
 import { C2_DEFAULTS } from './config.js'
 import { steerC2Admission } from './hrc-adapter.js'
 import {
@@ -321,8 +322,51 @@ async function openVestaNavigable(
 }
 
 type VestaWake = { ok: true; runId: string } | { ok: false; reason: string }
+type VestaWakeResult = VestaWake & { replayed?: true }
 
 const unconfirmedVestaWake = { ok: false, reason: 'vesta_wake_unconfirmed' } as const
+
+export const pendingVestaWake = { status: 'pending', ok: false, reason: 'pending' } as const
+
+export function deferVestaWake(
+  data: { threadId: string; requestId: string; operation: 'thought' | 'close'; commentId?: string },
+  wake: () => Promise<VestaWakeResult>
+) {
+  // Let the request handler return its committed response before touching HRC.
+  setImmediate(async () => {
+    const startedAt = performance.now()
+    const result: VestaWakeResult = await Promise.resolve()
+      .then(wake)
+      .catch(() => unconfirmedVestaWake)
+    const outcome = result.replayed
+      ? 'replayed'
+      : result.ok
+        ? 'admitted'
+        : result.reason === unconfirmedVestaWake.reason
+          ? 'unconfirmed'
+          : 'refused'
+    writeLogLine(
+      {
+        level: result.ok ? 'info' : 'warn',
+        component: 'acp-c2',
+        event: 'thread.vesta_wake',
+        data: {
+          ...data,
+          durationMs: Math.round(performance.now() - startedAt),
+          outcome,
+          ...(result.ok
+            ? { runId: result.runId }
+            : {
+                reason: /^[a-zA-Z0-9_]+$/.test(result.reason)
+                  ? result.reason
+                  : 'vesta_wake_refused',
+              }),
+        },
+      },
+      'stdout'
+    )
+  })
+}
 
 /** Reserve before touching HRC, and replay the reported admission across process restarts. */
 async function wakeVestaOnce(
@@ -330,13 +374,13 @@ async function wakeVestaOnce(
   id: string,
   key: string,
   admit: (submitKey: string) => Promise<VestaWake>
-): Promise<VestaWake> {
+): Promise<VestaWakeResult> {
   const journal = ctx.deps.interfaceStore?.c2ThreadRequests
   if (!journal) return { ok: false, reason: 'vesta_wake_journal_unavailable' }
   try {
     if (!journal.reserve(key, id, Date.now())) {
       const saved = journal.get(key)?.session_json
-      return saved ? (JSON.parse(saved) as VestaWake) : unconfirmedVestaWake
+      return saved ? { ...(JSON.parse(saved) as VestaWake), replayed: true } : unconfirmedVestaWake
     }
     const wake = await admit(createHash('sha256').update(key).digest('hex')).catch(
       (error: unknown): VestaWake =>
@@ -383,7 +427,7 @@ export async function wakeVestaForThought(
   id: string,
   requestId: string,
   comment: { id: string; body: string; refs: { id: string }[] }
-): Promise<VestaWake> {
+): Promise<VestaWakeResult> {
   const key = `vesta-thought:${id}:${requestId}`
   const images = comment.refs.map(({ id }) => id)
   const attachments = images.length
@@ -411,7 +455,7 @@ export function wakeVestaForClose(
   requestId: string,
   surface: 'desktop' | 'mobile',
   currentClose: () => Promise<boolean>
-): Promise<VestaWake> {
+): Promise<VestaWakeResult> {
   const { id } = committed
   const key = `vesta-close:${id}:${requestId}`
   return wakeVestaOnce(ctx, id, key, async (submitKey) => {
