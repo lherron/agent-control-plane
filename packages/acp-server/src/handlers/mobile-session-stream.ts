@@ -1,3 +1,4 @@
+import { MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION } from 'acp-state-store'
 import { formatScopeHandle, parseScopeRef } from 'agent-scope'
 import { type HrcLifecycleEvent, splitSessionRef } from 'hrc-core'
 import type { CollaborationMessage } from 'wrkq-lib'
@@ -8,9 +9,16 @@ import {
   isCollaborationParticipant,
   pageTimelineCollaboration,
 } from '../mobile-timeline-collaboration.js'
-import { MobileTimelineCursorInvalidError } from '../mobile-timeline-errors.js'
+import {
+  MobileTimelineCursorInvalidError,
+  MobileTimelineSourceViewUnavailableError,
+} from '../mobile-timeline-errors.js'
 import type { createMobileTimelineProjector } from '../mobile-timeline-projector.js'
-import type { MobileTimelineProjectorIdentity } from '../mobile-timeline-sources.js'
+import {
+  type MobileTimelineProjectorIdentity,
+  assertTimelineSourceContract,
+  timelineSourceContract,
+} from '../mobile-timeline-sources.js'
 import { isRecord } from '../parsers/body.js'
 import {
   type MobileReadSession,
@@ -27,7 +35,7 @@ import {
   mobileTimelineProjector,
   projectCollaborationMessage,
   projectFrame,
-  projectPrimaryEvent,
+  projectTimelineEvent,
 } from './mobile-timeline.js'
 import {
   type MobileWebSocketLike,
@@ -64,15 +72,24 @@ export async function openMobileSessionWebSocket(
   let activeTimelineProjector: ReturnType<typeof createMobileTimelineProjector> | undefined
   let expectedProjectionEpoch: string | undefined
   let timelineHrcLedgerIncarnationId: string | undefined
+  let timelineContractVersion: number | undefined
   let timelineWrkqLedgerIncarnationId: string | undefined
   let timelineIdentity: MobileTimelineProjectorIdentity | undefined
 
   const closeFailedStream = (error: unknown): void => {
     if (abortController.signal.aborted) return
     const message = error instanceof Error ? error.message : String(error)
+    const refusal = sessionHomeRefusal(error)
     if (error instanceof MobileTimelineCursorInvalidError) {
       sendMobileErrorEnvelope(ws, 'timeline_reset_required', message)
       ws.close(1012, 'timeline reset required')
+    } else if (refusal !== undefined || error instanceof MobileTimelineSourceViewUnavailableError) {
+      sendMobileJsonEnvelope(ws, {
+        type: 'error',
+        ...(refusal ?? { code: 'timeline_unavailable', message }),
+        retryable: true,
+      })
+      ws.close(1013, 'timeline unavailable')
     } else {
       sendMobileErrorEnvelope(ws, 'mobile_stream_failed', message)
       ws.close(1011, 'mobile stream failed')
@@ -173,7 +190,13 @@ export async function openMobileSessionWebSocket(
       },
     }
     activeTimelineProjector = mobileTimelineProjector(deps, hrcClient)
-    const projected = await activeTimelineProjector.open(timelineIdentity, { target: 50 })
+    let projected: Awaited<ReturnType<typeof activeTimelineProjector.open>>
+    try {
+      projected = await activeTimelineProjector.open(timelineIdentity, { target: 50 })
+    } catch (error) {
+      closeFailedStream(error)
+      return
+    }
     const activeProjection = await deps.stateStore.mobileTimeline.getActive(timelineIdentity)
     if (activeProjection?.projectionEpoch !== projected.projectionEpoch) {
       closeFailedStream(
@@ -183,6 +206,7 @@ export async function openMobileSessionWebSocket(
     }
     expectedProjectionEpoch = projected.projectionEpoch
     timelineHrcLedgerIncarnationId = activeProjection.hrcLedgerIncarnationId
+    timelineContractVersion = activeProjection.contractVersion
     timelineWrkqLedgerIncarnationId = activeProjection.wrkqLedgerIncarnationId
     const frames = projected.atoms
       .map((atom) => atom.payload['frame'])
@@ -242,6 +266,7 @@ export async function openMobileSessionWebSocket(
     const sendAtoms = (
       atoms: Awaited<ReturnType<NonNullable<typeof activeTimelineProjector>['admitLiveHrc']>>
     ): void => {
+      if (abortController.signal.aborted) return
       for (const atom of atoms) {
         sendMobileJsonEnvelope(ws, {
           type: 'atom',
@@ -329,8 +354,8 @@ export async function openMobileSessionWebSocket(
     }
 
     const processLiveEvent = async (event: HrcLifecycleEvent): Promise<void> => {
-      const frame = raw ? projectFrame(event) : projectPrimaryEvent(event)
-      if (raw || frame?.frameKind !== 'user_prompt') {
+      const frame = raw ? projectFrame(event) : projectTimelineEvent(event)
+      if (raw || event.eventKind !== 'turn.user_prompt' || frame?.frameKind !== 'user_prompt') {
         if (activeTimelineProjector !== undefined && timelineIdentity !== undefined) {
           sendAtoms(
             await activeTimelineProjector.admitLiveHrc(
@@ -422,9 +447,16 @@ export async function openMobileSessionWebSocket(
       { once: true }
     )
 
+    const followReady = Promise.withResolvers<boolean>()
     const pumpEvents = async (): Promise<void> => {
-      if (timelineIdentity === undefined || timelineHrcLedgerIncarnationId === undefined) return
+      if (
+        timelineIdentity === undefined ||
+        timelineHrcLedgerIncarnationId === undefined ||
+        timelineContractVersion === undefined
+      )
+        return
       const lane = splitSessionRef(timelineIdentity.sessionRef)
+      let ready = false
       for await (const streamed of hrcClient.watchBoundedEvents({
         ledgerIncarnationId: timelineHrcLedgerIncarnationId,
         afterSeq: options.fromSeq ?? 0,
@@ -432,6 +464,7 @@ export async function openMobileSessionWebSocket(
         laneRef: lane.laneRef.replace(/^lane:/, ''),
         hostSessionId: timelineIdentity.hostSessionId,
         generation: timelineIdentity.generation,
+        inputPresentation: 'v1',
         signal: abortController.signal,
       })) {
         if (abortController.signal.aborted) break
@@ -445,9 +478,32 @@ export async function openMobileSessionWebSocket(
             retryable: true,
           })
           ws.close(1013, 'session home unreachable')
+          abortController.abort()
           return
         }
-        if (record.type === 'ready') continue
+        if (record.type === 'ready') {
+          if (
+            ready ||
+            !Number.isSafeInteger(record.acceptedAfterHrcSeq) ||
+            !Number.isSafeInteger(record.replayHeadHrcSeq)
+          ) {
+            throw new MobileTimelineSourceViewUnavailableError(
+              'HRC returned invalid timeline follow readiness'
+            )
+          }
+          if (record.ledgerIncarnationId !== timelineHrcLedgerIncarnationId) {
+            throw new MobileTimelineCursorInvalidError(
+              'HRC event ledger changed; reopen the timeline'
+            )
+          }
+          assertTimelineSourceContract(
+            timelineSourceContract(record.inputPresentation),
+            timelineContractVersion
+          )
+          ready = true
+          followReady.resolve(true)
+          continue
+        }
         if (record.type === 'ledger_replaced') {
           sendMobileErrorEnvelope(
             ws,
@@ -455,6 +511,7 @@ export async function openMobileSessionWebSocket(
             'HRC event ledger incarnation changed; reopen the timeline'
           )
           ws.close(1012, 'timeline epoch replaced')
+          abortController.abort()
           return
         }
         if (record.type === 'gap') {
@@ -464,7 +521,22 @@ export async function openMobileSessionWebSocket(
             `HRC bounded delivery reported ${record.reason}; reopen the timeline`
           )
           ws.close(1012, 'timeline reset required')
+          abortController.abort()
           return
+        }
+        if (
+          !ready ||
+          (timelineContractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION &&
+            record.event.inputPresentation !== undefined)
+        ) {
+          throw new MobileTimelineSourceViewUnavailableError(
+            'HRC sent timeline events outside the bound view'
+          )
+        }
+        if (record.ledgerIncarnationId !== timelineHrcLedgerIncarnationId) {
+          throw new MobileTimelineCursorInvalidError(
+            'HRC event ledger changed; reopen the timeline'
+          )
         }
         await processLiveEvent(record.event)
       }
@@ -512,7 +584,10 @@ export async function openMobileSessionWebSocket(
       }
     }
 
-    await Promise.all([pumpEvents(), pumpMessages()])
+    await Promise.all([
+      pumpEvents().finally(() => followReady.resolve(false)),
+      followReady.promise.then((ready) => (ready ? pumpMessages() : undefined)),
+    ])
   } catch (error) {
     closeFailedStream(error)
   }

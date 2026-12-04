@@ -10,6 +10,11 @@ export class MobileTimelineCursorInvalidError extends Error {
   readonly status = 409
 }
 
+export class MobileTimelineSourceViewUnavailableError extends Error {
+  readonly code = 'timeline_unavailable'
+  readonly status = 503
+}
+
 export class MobileTimelineItemOversizeError extends Error {
   readonly code = 'timeline_item_oversize'
   readonly status = 422

@@ -2,14 +2,49 @@ import type {
   MobileTimelineProjectionIdentity,
   MobileTimelineProjectionRecord,
 } from 'acp-state-store'
+import {
+  MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION,
+  MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
+} from 'acp-state-store'
 import { splitSessionRef } from 'hrc-core'
-import type { HrcLifecycleEvent } from 'hrc-core'
+import type { HrcInputPresentationCoverage, HrcLifecycleEvent } from 'hrc-core'
 import type { HrcClient, HrcEventTail } from 'hrc-sdk'
 import type { CollaborationLedger, CollaborationMessage, CollaborationMessagePage } from 'wrkq-lib'
 
 import type { CollaborationLifetime } from './mobile-timeline-collaboration.js'
+import {
+  MobileTimelineCursorInvalidError,
+  MobileTimelineSourceViewUnavailableError,
+} from './mobile-timeline-errors.js'
 
 const PRODUCER_PAGE_LIMIT = 500
+
+export type TimelineSourceContract =
+  | typeof MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION
+  | typeof MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+
+export function timelineSourceContract(
+  confirmation: HrcInputPresentationCoverage | undefined
+): TimelineSourceContract {
+  if (confirmation === undefined) return MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION
+  if (confirmation?.version === 'v1' && confirmation.coverage === 'complete') {
+    return MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+  }
+  throw new MobileTimelineSourceViewUnavailableError(
+    'HRC input presentation coverage is incomplete'
+  )
+}
+
+export function assertTimelineSourceContract(
+  actual: TimelineSourceContract,
+  expected: number
+): void {
+  if (actual !== expected) {
+    throw new MobileTimelineCursorInvalidError(
+      'HRC input presentation view changed; reopen the timeline'
+    )
+  }
+}
 
 /** One exact session generation, the WRKQ member it speaks as, and its collaboration lifetime. */
 export type MobileTimelineProjectorIdentity = MobileTimelineProjectionIdentity & {
@@ -31,6 +66,7 @@ export type ClosedSources = {
   hrc: HrcLifecycleEvent[]
   wrkq: CollaborationMessage[]
   hrcIncarnation: string
+  contractVersion: TimelineSourceContract
   wrkqIncarnation: string
   hrcHead: number
   wrkqHead: number
@@ -49,7 +85,7 @@ export type ReverseFrontier = Pick<
   | 'messageNewestSeq'
   | 'hrcExhaustedBefore'
   | 'wrkqExhaustedBefore'
->
+> & { contractVersion: TimelineSourceContract }
 
 /**
  * T-10418 §5.6: every HRC timeline read names the scope and lane, so HRC routes
@@ -68,17 +104,77 @@ function generationFilter(identity: MobileTimelineProjectionIdentity) {
   }
 }
 
-function closedSources(hrc: HrcEventTail, wrkq: CollaborationMessagePage): ClosedSources {
+function closedSources(
+  hrc: HrcEventTail,
+  wrkq: CollaborationMessagePage,
+  contractVersion: TimelineSourceContract
+): ClosedSources {
   return {
     hrc: hrc.events,
     wrkq: wrkq.messages,
     hrcIncarnation: hrc.ledgerIncarnationId,
+    contractVersion,
     wrkqIncarnation: wrkq.ledgerIncarnationId,
     hrcHead: hrc.headHrcSeq,
     wrkqHead: wrkq.headMessageSeq,
     hrcHasMoreBefore: hrc.truncated,
     wrkqHasMoreBefore: wrkq.hasMoreBefore,
   }
+}
+
+async function readExactHrcTail(
+  producers: TimelineProducers,
+  identity: MobileTimelineProjectorIdentity,
+  options: { limit: number; beforeHrcSeq?: number; ledgerIncarnationId?: string },
+  expectedContract?: number
+): Promise<{ tail: HrcEventTail; contractVersion: TimelineSourceContract }> {
+  const tail = await producers.hrcClient.tailEvents({
+    ...generationFilter(identity),
+    ...options,
+    inputPresentation: 'v1',
+  })
+  if (
+    !Array.isArray(tail?.events) ||
+    typeof tail.ledgerIncarnationId !== 'string' ||
+    tail.ledgerIncarnationId.length === 0 ||
+    !Number.isSafeInteger(tail.headHrcSeq) ||
+    tail.headHrcSeq < 0 ||
+    typeof tail.truncated !== 'boolean'
+  ) {
+    throw new MobileTimelineSourceViewUnavailableError('HRC returned an invalid timeline tail')
+  }
+  if (
+    options.ledgerIncarnationId !== undefined &&
+    options.ledgerIncarnationId !== tail.ledgerIncarnationId
+  ) {
+    throw new MobileTimelineCursorInvalidError('HRC event ledger changed; reopen the timeline')
+  }
+  const contractVersion = timelineSourceContract(tail.inputPresentation)
+  if (
+    contractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION &&
+    tail.events.some((event) => event.inputPresentation !== undefined)
+  ) {
+    throw new MobileTimelineSourceViewUnavailableError(
+      'HRC returned input presentation without a confirmed view'
+    )
+  }
+  if (expectedContract !== undefined)
+    assertTimelineSourceContract(contractVersion, expectedContract)
+  return { tail, contractVersion }
+}
+
+/** An empty read confirms the exact home view without consuming the page's raw-row budget. */
+export async function checkHistoryHrcView(
+  producers: TimelineProducers,
+  identity: MobileTimelineProjectorIdentity,
+  projection: MobileTimelineProjectionRecord
+): Promise<void> {
+  await readExactHrcTail(
+    producers,
+    identity,
+    { limit: 1, beforeHrcSeq: 1, ledgerIncarnationId: projection.hrcLedgerIncarnationId },
+    projection.contractVersion
+  )
 }
 
 /** The newest rows of both producers; their heads cap every later read in the request. */
@@ -88,15 +184,15 @@ export async function readRecentSources(
   limit: number
 ): Promise<ClosedSources> {
   const readLimit = Math.min(PRODUCER_PAGE_LIMIT, limit)
-  const [hrc, wrkq] = await Promise.all([
-    producers.hrcClient.tailEvents({ limit: readLimit, ...generationFilter(identity) }),
+  const [{ tail, contractVersion }, wrkq] = await Promise.all([
+    readExactHrcTail(producers, identity, { limit: readLimit }),
     producers.collaborationLedger.pageMessagesByMember({
       memberRef: identity.memberRef,
       beforeMessageSeq: Number.MAX_SAFE_INTEGER,
       limit: readLimit,
     }),
   ])
-  return closedSources(hrc, wrkq)
+  return closedSources(tail, wrkq, contractVersion)
 }
 
 /** The rows just below the reverse frontier; an exhausted producer reads as empty. */
@@ -114,12 +210,16 @@ export async function readOlderSources(
           headHrcSeq: frontier.hrcNewestSeq,
           truncated: false,
         })
-      : producers.hrcClient.tailEvents({
-          limit,
-          beforeHrcSeq: frontier.hrcBeforeSeq,
-          ledgerIncarnationId: frontier.hrcLedgerIncarnationId,
-          ...generationFilter(identity),
-        }),
+      : readExactHrcTail(
+          producers,
+          identity,
+          {
+            limit,
+            beforeHrcSeq: frontier.hrcBeforeSeq,
+            ledgerIncarnationId: frontier.hrcLedgerIncarnationId,
+          },
+          frontier.contractVersion
+        ).then(({ tail }) => tail),
     frontier.wrkqExhaustedBefore
       ? Promise.resolve<CollaborationMessagePage>({
           ledgerIncarnationId: frontier.wrkqLedgerIncarnationId,
@@ -135,7 +235,7 @@ export async function readOlderSources(
           limit,
         }),
   ])
-  return closedSources(hrc, wrkq)
+  return closedSources(hrc, wrkq, frontier.contractVersion)
 }
 
 /**
@@ -151,15 +251,17 @@ export async function readHrcAfter(
 ): Promise<HrcLifecycleEvent[]> {
   const events: HrcLifecycleEvent[] = []
   let before = head + 1
-  let incarnation = projection.hrcLedgerIncarnationId
   while (before > projection.hrcNewestSeq + 1 && events.length <= max) {
-    const page = await producers.hrcClient.tailEvents({
-      limit: Math.min(PRODUCER_PAGE_LIMIT, max + 1 - events.length),
-      beforeHrcSeq: before,
-      ledgerIncarnationId: incarnation,
-      ...generationFilter(identity),
-    })
-    incarnation = page.ledgerIncarnationId
+    const { tail: page } = await readExactHrcTail(
+      producers,
+      identity,
+      {
+        limit: Math.min(PRODUCER_PAGE_LIMIT, max + 1 - events.length),
+        beforeHrcSeq: before,
+        ledgerIncarnationId: projection.hrcLedgerIncarnationId,
+      },
+      projection.contractVersion
+    )
     const newer = page.events.filter((item) => item.hrcSeq > projection.hrcNewestSeq)
     events.unshift(...newer)
     const oldest = page.events[0]?.hrcSeq

@@ -7,7 +7,12 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { openAcpStateStore } from 'acp-state-store'
-import { HrcDomainError, HrcErrorCode, type HrcLifecycleEvent } from 'hrc-core'
+import {
+  HrcDomainError,
+  HrcErrorCode,
+  type HrcInputPresentationCoverage,
+  type HrcLifecycleEvent,
+} from 'hrc-core'
 import type { CollaborationLedger } from 'wrkq-lib'
 
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../src/deps.js'
@@ -60,6 +65,7 @@ function remoteHomeClient(input: {
   capability: boolean
   homeHostSessionId?: string
   follow?: unknown[]
+  inputPresentation?: HrcInputPresentationCoverage
 }): { client: AcpHrcClient; calls: Calls } {
   const calls: Calls = { continuity: [], tail: [], runs: [], follow: [], forbidden: [] }
   const forbid = (name: string) => async () => {
@@ -105,6 +111,9 @@ function remoteHomeClient(input: {
         ledgerIncarnationId: LEDGER,
         headHrcSeq: 7,
         truncated: false,
+        ...(options['inputPresentation'] !== undefined && input.inputPresentation !== undefined
+          ? { inputPresentation: input.inputPresentation }
+          : {}),
       }
     },
     listRuns: async (filter: Record<string, unknown>) => {
@@ -160,6 +169,43 @@ async function openTimeline(client: AcpHrcClient, query: string) {
 const REMOTE_QUERY = `sourceKind=remote_runtime_projection&sessionRef=${encodeURIComponent(SESSION_REF)}`
 
 describe('T-10418 remote timeline', () => {
+  test('fences the home view in ready and stops on coverage loss before later rows', async () => {
+    const complete = { version: 'v1', coverage: 'complete' } as const
+    const ready = {
+      type: 'ready',
+      ledgerIncarnationId: LEDGER,
+      acceptedAfterHrcSeq: 7,
+      replayHeadHrcSeq: 9,
+    }
+    const next = { type: 'event', ledgerIncarnationId: LEDGER, event: event(8) }
+    const loss = {
+      type: 'gap',
+      ledgerIncarnationId: LEDGER,
+      reason: 'input_presentation_incomplete',
+      afterHrcSeq: 8,
+      beforeHrcSeq: 9,
+      dropped: null,
+    }
+    const later = { type: 'event', ledgerIncarnationId: LEDGER, event: event(9) }
+    for (const [follow, live, close] of [
+      [[next], 0, 1013],
+      [[ready, next], 0, 1012],
+      [[{ ...ready, replayHeadHrcSeq: undefined, inputPresentation: complete }, next], 0, 1013],
+      [[{ ...ready, inputPresentation: { ...complete, coverage: 'partial' } }, next], 0, 1013],
+      [[{ ...ready, inputPresentation: complete }, next, loss, later], 1, 1012],
+    ] as const) {
+      const { client, calls } = remoteHomeClient({
+        capability: true,
+        inputPresentation: complete,
+        follow: [...follow],
+      })
+      const { sent, closes } = await openTimeline(client, REMOTE_QUERY)
+      expect(calls.follow[0]?.['inputPresentation']).toBe('v1')
+      expect(sent.filter((envelope) => envelope['type'] === 'atom')).toHaveLength(live)
+      expect(closes.at(-1)?.code).toBe(close)
+    }
+  })
+
   test('a runtime-less remote continuity opens, follows a new turn, and surfaces home loss as retryable', async () => {
     const { client, calls } = remoteHomeClient({
       capability: true,

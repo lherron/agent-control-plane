@@ -10,6 +10,8 @@ const MAX_SIGNED_64 = (1n << 63n) - 1n
  * v4 bounds standalone collaboration atoms to the exact generation lifetime.
  */
 export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 4
+/** The same epoch coordinates, with HRC's input-presentation view bound to the epoch. */
+export const MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION = 5
 
 export type MobileTimelineProjectionIdentity = {
   sessionRef: string
@@ -280,6 +282,10 @@ export class MobileTimelineProjectionRepo {
 
   replaceEpoch(input: {
     identity: MobileTimelineProjectionIdentity
+    contractVersion?:
+      | typeof MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION
+      | typeof MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+      | undefined
     hrcLedgerIncarnationId: string
     wrkqLedgerIncarnationId: string
     hrcBeforeSeq: number
@@ -336,7 +342,7 @@ export class MobileTimelineProjectionRepo {
           input.identity.sessionRef,
           input.identity.hostSessionId,
           input.identity.generation,
-          MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
+          input.contractVersion ?? MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
           input.hrcLedgerIncarnationId,
           input.wrkqLedgerIncarnationId,
           input.hrcBeforeSeq,

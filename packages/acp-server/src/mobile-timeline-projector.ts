@@ -7,6 +7,7 @@ import type {
   MobileTimelineProjectionRepo,
 } from 'acp-state-store'
 import {
+  MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION,
   MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
   MobileTimelineProjectionCorruptError,
 } from 'acp-state-store'
@@ -44,6 +45,8 @@ import {
   type ClosedSources,
   type MobileTimelineProjectorIdentity,
   type TimelineProducers,
+  type TimelineSourceContract,
+  checkHistoryHrcView,
   readHrcAfter,
   readOlderSources,
   readRecentSources,
@@ -74,6 +77,17 @@ type ProjectorDeps = TimelineProducers &
   TimelineRowProjection & {
     store: MobileTimelineProjectionRepo
   }
+
+type BoundProjection = MobileTimelineProjectionRecord & { contractVersion: TimelineSourceContract }
+
+function hasSupportedTimelineContract(
+  projection: MobileTimelineProjectionRecord
+): projection is BoundProjection {
+  return (
+    projection.contractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION ||
+    projection.contractVersion === MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+  )
+}
 
 function options(input: Partial<ScanLimits> = {}): ScanLimits {
   const target = input.target ?? DEFAULT_TARGET
@@ -163,6 +177,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         !isCollaborationInLifetime(message.createdAt, identity.collaborationLifetime)
     )
     let frontier = {
+      contractVersion: sources.contractVersion,
       hrcLedgerIncarnationId: sources.hrcIncarnation,
       wrkqLedgerIncarnationId: sources.wrkqIncarnation,
       hrcBeforeSeq: frontierAboveHead(sources.hrcHead, 'hrc'),
@@ -222,8 +237,11 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       throw error
     }
     if (active === undefined) return replaceFromRecent(identity, config, sources)
-    if (active.contractVersion !== MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION) {
+    if (!hasSupportedTimelineContract(active)) {
       return replaceFromRecent(identity, config, sources, 'projection_version_changed')
+    }
+    if (active.contractVersion !== sources.contractVersion) {
+      return replaceFromRecent(identity, config, sources, 'input_presentation_view_changed')
     }
     if (crossedLifetime(identity, active)) {
       return replaceFromRecent(identity, config, sources, 'generation_lifetime_changed')
@@ -273,7 +291,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
   function decodeAndValidateCursor(
     token: string,
     identity: MobileTimelineProjectorIdentity
-  ): CursorPayload {
+  ): { cursor: CursorPayload; projection: BoundProjection } {
     const payload = parseCursor(token)
     let active: MobileTimelineProjectionRecord | undefined
     try {
@@ -289,7 +307,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       payload.hostSessionId !== identity.hostSessionId ||
       payload.generation !== identity.generation ||
       active === undefined ||
-      active.contractVersion !== MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION ||
+      !hasSupportedTimelineContract(active) ||
       payload.projectionEpoch !== active.projectionEpoch ||
       payload.hrcLedgerIncarnationId !== active.hrcLedgerIncarnationId ||
       payload.wrkqLedgerIncarnationId !== active.wrkqLedgerIncarnationId ||
@@ -305,7 +323,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     ) {
       throw new MobileTimelineCursorInvalidError('history cursor fence is no longer current')
     }
-    return payload
+    return { cursor: payload, projection: active }
   }
 
   /** A boundary names either the persisted epoch origin or a committed atom. */
@@ -349,16 +367,9 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     token: string,
     config: ScanLimits
   ): Promise<MobileTimelinePage> {
-    const cursor = decodeAndValidateCursor(token, request)
-    const identity = await refreshLifetime(request)
-    let projection = deps.store.getActive(identity) as MobileTimelineProjectionRecord
-    if (crossedLifetime(identity, projection)) {
-      throw new MobileTimelineCursorInvalidError(
-        'history generation lifetime changed; reopen history'
-      )
-    }
+    const { cursor, projection: active } = decodeAndValidateCursor(token, request)
     const receiptKey = {
-      projectionEpoch: projection.projectionEpoch,
+      projectionEpoch: active.projectionEpoch,
       requestDigest: cursorDigest(token),
       requestedLimit: config.target,
       responseContractVersion: MOBILE_HISTORY_RESPONSE_CONTRACT_VERSION,
@@ -366,6 +377,14 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     const recorded = deps.store.getPageReceipt(receiptKey)
     if (recorded !== undefined) return replayReceipt(recorded)
 
+    const identity = await refreshLifetime(request)
+    if (crossedLifetime(identity, active)) {
+      throw new MobileTimelineCursorInvalidError(
+        'history generation lifetime changed; reopen history'
+      )
+    }
+    await checkHistoryHrcView(deps, identity, active)
+    let projection: MobileTimelineProjectionRecord = active
     const boundary = cursor.beforeTimelineOrdinal
     let atoms = deps.store.listBefore(projection.projectionEpoch, boundary, config.target)
     const budget: ScanBudget = { records: 0, bytes: 0 }
@@ -376,7 +395,12 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       budget.bytes < config.maxBytes
     ) {
       const readLimit = Math.min(config.target, config.maxAtoms - budget.records)
-      const sources = await readOlderSources(deps, identity, projection, readLimit)
+      const sources = await readOlderSources(
+        deps,
+        identity,
+        { ...projection, contractVersion: active.contractVersion },
+        readLimit
+      )
       const selection = await selectOlder(deps, identity, sources, config, atoms.length, budget)
       const prepended = deps.store.prependAtoms({
         projectionEpoch: projection.projectionEpoch,
@@ -413,7 +437,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     const projection = deps.store.getActive(identity)
     if (
       projection === undefined ||
-      projection.contractVersion !== MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION ||
+      !hasSupportedTimelineContract(projection) ||
       (expectedProjectionEpoch !== undefined &&
         projection.projectionEpoch !== expectedProjectionEpoch)
     ) {
@@ -491,7 +515,9 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       return serialize(identity, () => pageUnlocked(identity, token, config))
     },
 
-    decodeAndValidateCursor,
+    decodeAndValidateCursor(token: string, identity: MobileTimelineProjectorIdentity) {
+      return decodeAndValidateCursor(token, identity).cursor
+    },
 
     admitLiveHrc(
       identity: MobileTimelineProjectorIdentity,

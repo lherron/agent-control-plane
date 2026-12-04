@@ -1,9 +1,9 @@
 import { formatScopeHandle, parseScopeRef } from 'agent-scope'
-import { type HrcLifecycleEvent, splitSessionRef } from 'hrc-core'
+import { type HrcInputPresentationContext, type HrcLifecycleEvent, splitSessionRef } from 'hrc-core'
 import { type CollaborationMessage, formatCollaborationMessage } from 'wrkq-lib'
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
-import { badRequest, json } from '../http.js'
+import { AcpHttpError, badRequest, json, unprocessable } from '../http.js'
 import {
   MOBILE_COLLABORATION_MATCH_WINDOW_MS,
   isCollaborationParticipant,
@@ -13,12 +13,14 @@ import {
   MobileTimelineItemOversizeError,
   MobileTimelineMalformedCursorError,
   MobileTimelineSourcePositionExhaustedError,
+  MobileTimelineSourceViewUnavailableError,
 } from '../mobile-timeline-errors.js'
 import { createMobileTimelineProjector } from '../mobile-timeline-projector.js'
 import { isRecord, readNonBlankStringField } from '../parsers/body.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { requireHrcClient } from './mobile-hrc.js'
 import {
+  REMOTE_CONTROL_UNAVAILABLE_MESSAGE,
   federatedSessionReadDeclared,
   isRemoteProjectionSource,
   remoteControlUnavailable,
@@ -214,15 +216,8 @@ function toolStatus(payload: unknown, fallback: string): string {
   )
 }
 
-export function projectPrimaryEvent(
-  event: HrcLifecycleEvent,
-  mode: MobileSessionMode = 'interactive'
-): MobileTimelineFrame | undefined {
-  if (event.errorCode !== undefined) {
-    return projectFrame(event, mode)
-  }
-
-  const base = {
+function primaryFrameBase(event: HrcLifecycleEvent, mode: MobileSessionMode) {
+  return {
     frameId: `hrc-${event.hrcSeq}`,
     frameSeq: event.hrcSeq,
     lastHrcSeq: event.hrcSeq,
@@ -233,7 +228,17 @@ export function projectPrimaryEvent(
     ...(event.runId !== undefined ? { runId: event.runId } : {}),
     ts: event.ts,
   }
+}
 
+export function projectPrimaryEvent(
+  event: HrcLifecycleEvent,
+  mode: MobileSessionMode = 'interactive'
+): MobileTimelineFrame | undefined {
+  if (event.errorCode !== undefined) {
+    return projectFrame(event, mode)
+  }
+
+  const base = primaryFrameBase(event, mode)
   switch (event.eventKind) {
     case 'turn.user_prompt': {
       const text = messageContent(event.payload)
@@ -345,6 +350,99 @@ export function projectPrimaryEvent(
     }
     default:
       return undefined
+  }
+}
+
+function selectedThoughtText(
+  event: HrcLifecycleEvent,
+  context: HrcInputPresentationContext,
+  payload: unknown
+): string | undefined {
+  if (
+    event.laneRef !== 'main' ||
+    context.originKind !== 'human' ||
+    context.originActor !== 'agent:lance' ||
+    context.dispatchKeyClass !== 'hex64'
+  )
+    return undefined
+
+  const text = messageContent(payload)
+  if (text === undefined) return undefined
+  const wrapper = /^\[c2\] Lance added a thought to (W-\d+) \(C-\d+\): ([\s\S]+)$/.exec(text)
+  if (
+    wrapper === null ||
+    !wrapper[2]?.trim() ||
+    event.scopeRef !== `agent:vesta:project:c2:task:${wrapper[1]}`
+  )
+    return undefined
+  return text
+}
+
+/** A managed thought is held at admission and displayed at the owner's proof anchor. */
+export function projectTimelineEvent(event: HrcLifecycleEvent): MobileTimelineFrame | undefined {
+  const primary = projectPrimaryEvent(event)
+  const presentation = event.inputPresentation
+  if (presentation === undefined) return primary
+  if (presentation.kind === 'admission') {
+    if (
+      event.eventKind === 'turn.user_prompt' &&
+      primary?.frameKind === 'user_prompt' &&
+      selectedThoughtText(event, presentation, event.payload) !== undefined
+    )
+      return undefined
+    return primary
+  }
+  if (presentation.kind === 'startup_echo') {
+    return event.eventKind === 'turn.user_prompt' &&
+      primary?.frameKind === 'user_prompt' &&
+      event.runId === presentation.runId
+      ? undefined
+      : primary
+  }
+  const anchorKind =
+    presentation.kind === 'executed' ? 'broker.turn.origin' : 'broker.submission.milestone'
+  if (primary !== undefined || event.eventKind !== anchorKind) return primary
+
+  const base = {
+    ...primaryFrameBase(event, 'interactive'),
+    frameKind: 'user_prompt',
+    runId: presentation.runId,
+    turnId: presentation.turnId,
+  } satisfies Omit<MobileTimelineFrame, 'blocks'>
+  const proof = {
+    kind: presentation.kind,
+    invocationId: presentation.invocationId,
+    carrierRunId: presentation.carrierRunId,
+    proof: presentation.proof,
+  }
+  if (presentation.kind === 'startup') {
+    return {
+      ...base,
+      blocks: [
+        {
+          kind: 'markdown',
+          text: `## Startup prompt\n\n${presentation.text}`,
+          payload: { inputPresentation: { ...proof, submissionId: presentation.submissionId } },
+        },
+      ],
+    }
+  }
+  const { source } = presentation
+  const text = selectedThoughtText(event, presentation, source.payload)
+  if (text === undefined || source.runId !== presentation.runId) return undefined
+  return {
+    ...base,
+    sourceEvents: [{ hrcSeq: source.hrcSeq, eventKind: 'turn.user_prompt' }, ...base.sourceEvents],
+    blocks: [
+      {
+        kind: 'markdown',
+        text,
+        payload: {
+          ...(isRecord(source.payload) ? source.payload : {}),
+          inputPresentation: { ...proof, inputId: presentation.inputId },
+        },
+      },
+    ],
   }
 }
 
@@ -471,7 +569,7 @@ export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: 
     hrcClient,
     collaborationLedger: deps.collaborationLedger,
     projectHrc(event, matchedCollaboration) {
-      const projected = projectPrimaryEvent(event)
+      const projected = projectTimelineEvent(event)
       if (projected === undefined) return undefined
       const frame =
         matchedCollaboration === undefined
@@ -527,7 +625,8 @@ export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: 
       }
     },
     collaborationMatchesHrc(event, message, identity) {
-      const frame = projectPrimaryEvent(event)
+      if (event.eventKind !== 'turn.user_prompt') return false
+      const frame = projectTimelineEvent(event)
       if (frame === undefined) return false
       return collaborationMatchesHrcFrame(
         {
@@ -545,7 +644,8 @@ export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: 
 export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
   const hrcClient = requireHrcClient(deps)
   const remoteSource = isRemoteProjectionSource(url.searchParams.get('sourceKind'))
-  if (remoteSource && !(await federatedSessionReadDeclared(hrcClient))) {
+  const cursor = url.searchParams.get('cursor')
+  if (cursor === null && remoteSource && !(await federatedSessionReadDeclared(hrcClient))) {
     return remoteControlUnavailable()
   }
   const sessionRefValue = url.searchParams.get('sessionRef')?.trim()
@@ -578,11 +678,15 @@ export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
   const identity = {
     ...exact,
     memberRef,
-    readCollaborationLifetime: () => readHistoryLifetime(hrcClient, exact, remoteSource),
+    async readCollaborationLifetime() {
+      if (cursor !== null && remoteSource && !(await federatedSessionReadDeclared(hrcClient))) {
+        unprocessable('remote_control_unavailable', REMOTE_CONTROL_UNAVAILABLE_MESSAGE)
+      }
+      return readHistoryLifetime(hrcClient, exact, remoteSource)
+    },
   }
   try {
     const projector = mobileTimelineProjector(deps, hrcClient)
-    const cursor = url.searchParams.get('cursor')
     const page =
       cursor === null
         ? await projector.open(identity, { target: limit })
@@ -608,8 +712,17 @@ export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
       newestCursor: page.highWater,
     })
   } catch (error) {
+    if (error instanceof AcpHttpError && error.code === 'remote_control_unavailable') {
+      return remoteControlUnavailable()
+    }
     const refusal = sessionHomeRefusal(error)
     if (refusal !== undefined) return json({ ok: false, retryable: true, ...refusal }, 503)
+    if (error instanceof MobileTimelineSourceViewUnavailableError) {
+      return json(
+        { ok: false, retryable: true, code: error.code, message: error.message },
+        error.status
+      )
+    }
     if (
       error instanceof MobileTimelineMalformedCursorError ||
       error instanceof MobileTimelineCursorInvalidError ||
