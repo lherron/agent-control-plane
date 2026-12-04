@@ -210,6 +210,7 @@ export type FakeHrc = {
 const KEY_GRAMMAR = /^[A-Za-z0-9]+$/
 const BODY_MAX = 65_536
 const QUOTA = 256
+const ANNOTATION_PRESENCE_ROUTE = '/v1/sessions/annotation-presence/read'
 
 function hrcError(status: number, code: string, detail: Record<string, unknown> = {}): Response {
   return Response.json({ error: { code, message: code, detail } }, { status })
@@ -794,6 +795,35 @@ export function startFakeHrc(seats: FakeSeat[]): FakeHrc {
         )
         return Response.json(rows.map(sessionRecord))
       }
+      if (request.method === 'POST' && url.pathname === ANNOTATION_PRESENCE_ROUTE) {
+        const {
+          ns,
+          laneRef = 'main',
+          includeMembership,
+        } = body as {
+          ns: string
+          laneRef?: string
+          includeMembership?: boolean
+        }
+        const items: Array<{ scopeRef: string; laneRef: string; nodeId: string }> = []
+        const issues: Array<{ scopeRef: string; code: string }> = []
+        for (const scopeRef of seatMap.keys()) {
+          const error = seatErrors.get(scopeRef)
+          if (error?.routes.includes('annotations')) {
+            issues.push({ scopeRef, code: error.code })
+          } else if (annotations.some((row) => row.scopeRef === scopeRef && row.ns === ns)) {
+            items.push({ scopeRef, laneRef, nodeId: fake.status.node.nodeId })
+          }
+        }
+        const membership = includeMembership
+          ? [...seatMap.values()].map(({ scopeRef, hostSessionId }) => ({
+              scopeRef,
+              nonArchivedHostSessionId: hostSessionId,
+              hasArchivedLane: false,
+            }))
+          : undefined
+        return Response.json({ items, issues, complete: issues.length === 0, membership })
+      }
       if (request.method === 'GET' && url.pathname === '/v1/sessions/attention') {
         const scopeRef = url.searchParams.get('scopeRef') ?? ''
         const injected = seatErrors.get(scopeRef)
@@ -917,7 +947,8 @@ export function startFakeHrc(seats: FakeSeat[]): FakeHrc {
     find,
     literalInputs: () => calls.filter((call) => call.path === '/v1/literal-input/by-selector'),
     steers: () => calls.filter((call) => call.path === '/v1/submissions/steer'),
-    writes: () => calls.filter((call) => call.method !== 'GET'),
+    writes: () =>
+      calls.filter((call) => call.method !== 'GET' && call.path !== ANNOTATION_PRESENCE_ROUTE),
     async stop() {
       if (stopped) return
       stopped = true

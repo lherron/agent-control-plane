@@ -22,8 +22,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "agent-action-render": "0.5.13-dev.20261203225014",
-    "hrc-core": "0.5.13-dev.20261203225014"
+    "agent-action-render": "0.5.13-dev.20261203233713",
+    "hrc-core": "0.5.13-dev.20261203233713"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

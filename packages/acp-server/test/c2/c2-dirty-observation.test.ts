@@ -9,6 +9,7 @@ import { type FakeHrc, startFakeHrc } from './fake-hrc.js'
 
 const WATCHED = Array.from({ length: 6 }, (_, i) => `agent:mable:project:dirty:task:seat-${i}`)
 const READS = new Set(['/v1/sessions/attention', '/v1/sessions/annotations'])
+const PRESENCE = '/v1/sessions/annotation-presence/read'
 
 let fake: FakeHrc | undefined
 let host: C2HrcHost | undefined
@@ -157,7 +158,10 @@ test('a dropped follower retains the cache; reconnect performs exactly one resyn
   reset(fake)
   await host.seats()
   expect(readsBySeat(fake).size).toBe(WATCHED.length + 1)
-  expect(fake.calls.filter((c) => c.path === '/v1/sessions')).toHaveLength(1)
+  expect(fake.calls.filter((c) => c.path === PRESENCE).map((c) => c.body)).toEqual([
+    { ns: 'c2', laneRef: 'main', includeMembership: true },
+  ])
+  expect(fake.calls.filter((c) => c.path === '/v1/sessions')).toHaveLength(0)
   reset(fake)
   await host.seats()
   expect(fake.calls).toHaveLength(0)
@@ -258,7 +262,7 @@ test('preflight freshness: freshen and writes re-read the touched seats, joining
   expect((await host.annotations()).some((row) => row.kind === 'probe')).toBe(true)
 })
 
-test('new and archived continuity membership is event driven, without listing sessions', async () => {
+test('new and archived continuity membership is event driven, without rediscovery', async () => {
   const { fake, host } = await following()
   const scopeRef = 'agent:mable:project:dirty:task:seat-99'
   fake.seats.set(scopeRef, { ...fake.seats.get(VESTA)!, scopeRef, hostSessionId: 'born' })
@@ -272,7 +276,7 @@ test('new and archived continuity membership is event driven, without listing se
   fake.touch(scopeRef, 'session.archived')
   await delivered()
   expect((await host.seats()).some((s) => s.scopeRef === scopeRef)).toBe(false)
-  expect(fake.calls.filter((c) => c.path === '/v1/sessions')).toHaveLength(0)
+  expect(fake.calls.filter((c) => c.path === PRESENCE || c.path === '/v1/sessions')).toHaveLength(0)
 })
 
 test.each(['gap', 'ledger_replaced'] as const)(
@@ -299,7 +303,8 @@ test.each(['gap', 'ledger_replaced'] as const)(
     await until('recovery', () => logs.filter((l) => l.includes('follow.connected')).length === 2)
     reset(fake)
     await host.seats()
-    expect(fake.calls.filter((c) => c.path === '/v1/sessions')).toHaveLength(1)
+    expect(fake.calls.filter((c) => c.path === PRESENCE)).toHaveLength(1)
+    expect(fake.calls.filter((c) => c.path === '/v1/sessions')).toHaveLength(0)
     expect(readsBySeat(fake).size).toBe(WATCHED.length + 1)
     reset(fake)
     for (let i = 0; i < 5; i++) await host.seats()

@@ -36,6 +36,7 @@ export type C2HrcClient = Pick<
   | 'listSessionAnnotations'
   | 'listSessions'
   | 'putSessionAnnotation'
+  | 'readSessionAnnotationPresence'
   | 'steer'
   | 'tailEvents'
   | 'watchBoundedEvents'
@@ -101,6 +102,7 @@ type Observation = {
 /** One seat's last read: its live row (absent when unobservable or unknown) and its rows. */
 type SeatRows = { rows: AnnotationRow[]; readAt?: number }
 type SeatObservation = SeatRows & { seat?: SeatRow }
+type MembershipUpdate = { event: HrcLifecycleEvent; status: 'archived' | 'active' }
 
 function isAsks(row: AnnotationRow): boolean {
   return row.subject === 'seat' && row.ns === 'hrc' && row.kind === 'asks'
@@ -269,9 +271,9 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   let watchedSeats = new Set<string>()
   let resolvedNode: string | undefined = options.node
   let continuities = new Set<string>()
-  const continuityHosts = new Map<string, string>()
-  const archivedSeats = new Set<string>()
-  const membershipUpdates = new Map<string, HrcLifecycleEvent>()
+  let continuityHosts = new Map<string, string>()
+  let archivedSeats = new Set<string>()
+  const membershipUpdates: MembershipUpdate[] = []
   let rowSeats = new Set<string>()
   let resyncRevision = 1
   let syncedRevision = 0
@@ -346,16 +348,6 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
     }
   }
 
-  async function c2Rows(scopeRef: string): Promise<AnnotationRow[] | undefined> {
-    try {
-      const listed = await client.listSessionAnnotations({ scopeRef, laneRef: 'main', ns: 'c2' })
-      return listed.annotations
-    } catch (error) {
-      if (error instanceof HrcDomainError && error.code === 'unknown_host_session') return undefined
-      throw error
-    }
-  }
-
   /** c2's rows plus the seat's `hrc.asks` record (card contract rev 4 §3). */
   async function seatRows(scopeRef: string): Promise<SeatRows | undefined> {
     try {
@@ -372,6 +364,17 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
 
   /** `<seat> <read>` → HRC code already logged as unobservable; cleared by a good read. */
   const unobservable = new Map<string, string>()
+
+  function recordUnobservable(
+    scopeRef: string,
+    what: 'attention' | 'annotations',
+    code: string
+  ): void {
+    const key = `${scopeRef} ${what}`
+    if (unobservable.get(key) === code) return
+    unobservable.set(key, code)
+    log(`c2.seat.unobservable ${scopeRef} ${what} ${code}: skipped until it reads again`)
+  }
 
   /**
    * One read of a seat this node may not be able to observe (HRC answers e.g.
@@ -395,46 +398,70 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       return { ok: true, value }
     } catch (error) {
       if (!(error instanceof HrcDomainError)) throw error
-      if (unobservable.get(key) !== error.code) {
-        unobservable.set(key, error.code)
-        log(`c2.seat.unobservable ${scopeRef} ${what} ${error.code}: skipped until it reads again`)
-      }
+      recordUnobservable(scopeRef, what, error.code)
       return { ok: false }
     }
   }
 
   async function sweep(): Promise<void> {
-    const sessions = await client.listSessions({ latestGeneration: true })
-    const scopes = new Set<string>()
-    continuityHosts.clear()
-    archivedSeats.clear()
-    for (const session of sessions) {
-      if (TASK_SEAT.test(session.scopeRef)) continue
-      if (session.status === 'archived') {
-        archivedSeats.add(session.scopeRef)
-        continue
-      }
-      scopes.add(session.scopeRef)
-      continuityHosts.set(session.scopeRef, session.hostSessionId)
-    }
-    continuities = scopes
+    membershipUpdates.length = 0
+    const hosts = new Map<string, string>()
+    const archived = new Set<string>()
     if (options.ownsUnscoped) {
-      // Discovery reads every non-task seat once per resync to find c2 rows
-      // outside the scope allowlist, so it can't be narrowed by scope. On
-      // max3 that is about 3,000 one-millisecond reads per acp-server start,
-      // which HRC's owner rated harmless (2026-11-28). If it ever hurts, the
-      // fix is one HRC read listing the seats that hold ns=c2 rows, not pacing.
       const found = new Set<string>()
-      await mapLimit([...continuities].sort(), SCAN_CONCURRENCY, async (scopeRef) => {
-        const read = await readSeat(scopeRef, 'annotations', () => c2Rows(scopeRef))
-        if (read.ok && read.value !== undefined && read.value.length > 0) found.add(scopeRef)
-      })
+      const issues = new Map<string, string>()
+      let cursor: string | undefined
+      let complete = true
+      do {
+        const page = await client.readSessionAnnotationPresence({
+          ns: 'c2',
+          laneRef: 'main',
+          includeMembership: true,
+          ...(cursor !== undefined ? { cursor } : {}),
+        })
+        if (!Array.isArray(page.membership)) {
+          throw new Error('HRC annotation presence page omitted requested membership')
+        }
+        for (const { scopeRef, nonArchivedHostSessionId, hasArchivedLane } of page.membership) {
+          if (TASK_SEAT.test(scopeRef)) continue
+          if (hasArchivedLane) archived.add(scopeRef)
+          if (nonArchivedHostSessionId !== undefined) hosts.set(scopeRef, nonArchivedHostSessionId)
+        }
+        for (const { scopeRef, laneRef } of page.items) if (laneRef === 'main') found.add(scopeRef)
+        for (const { scopeRef, code } of page.issues) issues.set(scopeRef, code)
+        complete &&= page.complete
+        cursor = page.nextCursor
+      } while (cursor !== undefined)
+      for (const scopeRef of found) {
+        if (!hosts.has(scopeRef) || archived.has(scopeRef)) found.delete(scopeRef)
+        else unobservable.delete(`${scopeRef} annotations`)
+      }
+      for (const [scopeRef, code] of issues) {
+        if (code !== 'unknown_host_session' && hosts.has(scopeRef) && !found.has(scopeRef)) {
+          recordUnobservable(scopeRef, 'annotations', code)
+        }
+      }
+      if (complete) {
+        for (const scopeRef of hosts.keys()) unobservable.delete(`${scopeRef} annotations`)
+      } else {
+        log(`c2.annotation_discovery.partial issues=${issues.size}`)
+      }
       // Events arriving during discovery are retained for the subsequent read.
       for (const scopeRef of dirty) if (rowSeats.has(scopeRef)) found.add(scopeRef)
       rowSeats = found
+    } else {
+      const sessions = await client.listSessions({ latestGeneration: true })
+      for (const session of sessions) {
+        if (TASK_SEAT.test(session.scopeRef)) continue
+        if (session.status === 'archived') archived.add(session.scopeRef)
+        else hosts.set(session.scopeRef, session.hostSessionId)
+      }
     }
-    for (const event of membershipUpdates.values()) applyMembership(event)
-    membershipUpdates.clear()
+    continuityHosts = hosts
+    continuities = new Set(hosts.keys())
+    archivedSeats = archived
+    for (const update of membershipUpdates) applyMembership(update)
+    membershipUpdates.length = 0
   }
 
   async function ensureSwept(): Promise<void> {
@@ -532,10 +559,8 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
     wake()
   }
 
-  function applyMembership(event: HrcLifecycleEvent): void {
-    if (TASK_SEAT.test(event.scopeRef)) return
-    const payload = event.payload as { status?: unknown } | null
-    if (event.eventKind === 'session.archived' || payload?.status === 'archived') {
+  function applyMembership({ event, status }: MembershipUpdate): void {
+    if (status === 'archived') {
       const current =
         continuityHosts.get(event.scopeRef) ?? cache.get(event.scopeRef)?.seat?.hostSessionId
       if (current === undefined || current === event.hostSessionId) {
@@ -545,12 +570,14 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         archivedSeats.add(event.scopeRef)
         cache.delete(event.scopeRef)
       }
-    } else if (
-      ['session.created', 'session.born', 'session.rotated', 'session.started'].includes(
-        event.eventKind
-      ) ||
-      payload?.status === 'active'
-    ) {
+    } else {
+      // A successor can carry seat rows across the presence cursor's scan boundary.
+      if (
+        options.ownsUnscoped &&
+        (sweeping !== null || continuityHosts.get(event.scopeRef) !== event.hostSessionId)
+      ) {
+        rowSeats.add(event.scopeRef)
+      }
       continuities.add(event.scopeRef)
       continuityHosts.set(event.scopeRef, event.hostSessionId)
       archivedSeats.delete(event.scopeRef)
@@ -560,7 +587,7 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   function invalidate(event: HrcLifecycleEvent): void {
     lastSeq = event.hrcSeq
     dirty.add(event.scopeRef)
-    const payload = event.payload as { ns?: unknown } | null
+    const payload = event.payload as { ns?: unknown; status?: unknown } | null
     if (
       options.ownsUnscoped &&
       !archivedSeats.has(event.scopeRef) &&
@@ -570,10 +597,25 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       rowSeats.add(event.scopeRef)
     if (
       event.eventKind.startsWith('session.') &&
-      !event.eventKind.startsWith('session.annotation.')
+      !event.eventKind.startsWith('session.annotation.') &&
+      !TASK_SEAT.test(event.scopeRef)
     ) {
-      if (sweeping !== null) membershipUpdates.set(event.scopeRef, event)
-      applyMembership(event)
+      let status: MembershipUpdate['status'] | undefined
+      if (event.eventKind === 'session.archived' || payload?.status === 'archived') {
+        status = 'archived'
+      } else if (
+        ['session.created', 'session.born', 'session.rotated', 'session.started'].includes(
+          event.eventKind
+        ) ||
+        payload?.status === 'active'
+      ) {
+        status = 'active'
+      }
+      if (status !== undefined) {
+        const update = { event, status }
+        if (sweeping !== null) membershipUpdates.push(update)
+        applyMembership(update)
+      }
     }
     if (event.eventKind.startsWith('runtime.') || event.eventKind.includes('terminated')) {
       const key = `${event.scopeRef}/lane:${event.laneRef || 'main'}#${event.generation}`

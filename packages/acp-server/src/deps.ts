@@ -196,6 +196,7 @@ export type AcpHrcClient = Pick<
   // T-12207: the C2 host (seat attention and the four annotation routes).
   | 'getSessionAttention'
   | 'listSessionAnnotations'
+  | 'readSessionAnnotationPresence'
   | 'putSessionAnnotation'
   | 'deleteSessionAnnotation'
   | 'actOnSessionAnnotation'
