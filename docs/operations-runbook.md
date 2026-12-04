@@ -172,6 +172,12 @@ database, located via `ACP_WRKQ_DB`/`WRKQ_DB` (or the legacy
   IPv4 interface. It is out of the default `bun run test` gate while it reports an open campaign
   defect; promoting it belongs to the campaign.
 
+For verification in scratch, use a clone with its own Git metadata and run
+`just verify` from that checkout with `GIT_DIR`, `GIT_WORK_TREE`, and
+`GIT_INDEX_FILE` unset. A source archive that borrows the canonical checkout's
+`.git` can let a subprocess rewrite the shared repository config even if the
+archive uses a separate index.
+
 Close every real wrkq task created by a smoke or end-to-end test before ending
 the run or removing the test database. Use the workflow's terminal transition
 when the scenario owns the lifecycle. For rejection-only fixtures, mark the
