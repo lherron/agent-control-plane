@@ -350,6 +350,7 @@ function validOutputs(thread: Thread, ext: Extension | null) {
         task,
         title: outputText(title),
         delivered: outputText(delivered),
+        build: typeof entry['build'] === 'string' ? outputText(entry['build']) : null,
         reportedBy,
         reportedAt,
         addedBy,
@@ -515,24 +516,164 @@ async function loadSourceEnvelopes(work: WorkClient, ids: string[]) {
   return envelopes
 }
 
+type TimelineNote = ReturnType<typeof commentDto> & { kind: 'note' }
+type TimelineTask = { id: string; title: string; project: string | null; state: string }
+type TimelineTaskAction = { id: string; at: string; task: TimelineTask } & (
+  | { kind: 'task_filed' }
+  | { kind: 'task_done'; evidence: { title: string; build: string } | null }
+)
+type TimelineAction = TimelineNote | TimelineTaskAction
+type TimelineThought = ReturnType<typeof commentDto> & {
+  kind: 'thought'
+  children: TimelineAction[]
+}
+type TimelineProject = { path: string; slug: string }
+
+const TIMELINE_TASK_LIMIT = 50
+
+function timelineOrder(a: { id: string; at: string }, b: { id: string; at: string }) {
+  return a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
+}
+
+function threadTimeline(
+  comments: ReadComment[],
+  tasks: Thread[],
+  projects: readonly TimelineProject[],
+  outputs: ReturnType<typeof validOutputs>,
+  links: Extension | null
+) {
+  const thoughts = new Map<string, TimelineThought>()
+  const notes = new Map<string, TimelineNote>()
+  for (const comment of comments) {
+    if (comment.createdByPrincipalRef === LANCE) {
+      thoughts.set(comment.id, { ...commentDto(comment), kind: 'thought', children: [] })
+    } else {
+      notes.set(comment.id, { ...commentDto(comment), kind: 'note' })
+    }
+  }
+
+  const taskById = new Map(tasks.map((task) => [task.id, task]))
+  const noteParents = new Map<string, string>()
+  const taskParents = new Map<string, string | null>()
+  const explicitThoughts = new Set<string>()
+  const body = record(links?.body)
+  if (body['v'] === 1) {
+    for (const raw of list(body['links'])) {
+      const { thought, tasks: targets, notes: noteIds } = record(raw)
+      if (
+        typeof thought !== 'string' ||
+        !thoughts.has(thought) ||
+        !Array.isArray(targets) ||
+        !Array.isArray(noteIds)
+      )
+        continue
+      explicitThoughts.add(thought)
+      for (const id of targets) {
+        if (typeof id === 'string' && taskById.has(id) && !taskParents.has(id))
+          taskParents.set(id, thought)
+      }
+      for (const id of noteIds) {
+        if (typeof id === 'string' && notes.has(id) && !noteParents.has(id))
+          noteParents.set(id, thought)
+      }
+    }
+  }
+
+  const explicitTasks = new Set(taskParents.keys())
+  for (const note of notes.values()) {
+    if (noteParents.has(note.id)) continue
+    const matches = new Set(note.body.match(/\bC-\d+\b/g)?.filter((id) => thoughts.has(id)))
+    if (matches.size !== 1) continue
+    const parent = thoughts.get([...matches][0] ?? '')
+    if (!parent || explicitThoughts.has(parent.id)) continue
+    noteParents.set(note.id, parent.id)
+    for (const id of new Set(note.body.match(/\bT-\d+(?:\.[\w-]+)?\b/g))) {
+      const task = taskById.get(id)
+      if (!task || explicitTasks.has(id) || !(Date.parse(task.createdAt) >= Date.parse(parent.at)))
+        continue
+      const current = taskParents.get(id)
+      taskParents.set(id, current === undefined || current === parent.id ? parent.id : null)
+    }
+  }
+
+  const timeline: (TimelineThought | TimelineAction)[] = [...thoughts.values()]
+  const place = (action: TimelineAction, parentId: string | null | undefined) => {
+    const parent = parentId ? thoughts.get(parentId) : undefined
+    if (parent) parent.children.push(action)
+    else timeline.push(action)
+  }
+
+  const latestOutput = new Map<string, (typeof outputs)[number]>()
+  for (const output of outputs) {
+    if (!output.task) continue
+    const previous = latestOutput.get(output.task)
+    if (!previous || normalizeAt(output.reportedAt) > normalizeAt(previous.reportedAt))
+      latestOutput.set(output.task, output)
+  }
+  const projectsByPathLength = projects
+    .filter((project) => project.path)
+    .sort((a, b) => b.path.length - a.path.length)
+  for (const owner of tasks) {
+    const task = {
+      id: owner.id,
+      title: outputText(owner.title),
+      state: owner.state,
+      project:
+        projectsByPathLength.find(({ path }) => owner.path.startsWith(`${path}/`))?.slug ?? null,
+    }
+    const parent = taskParents.get(task.id)
+    place(
+      { kind: 'task_filed', id: `task_filed:${task.id}`, at: normalizeAt(owner.createdAt), task },
+      parent
+    )
+    if (owner.completedAt) {
+      const output = latestOutput.get(task.id)
+      place(
+        {
+          kind: 'task_done',
+          id: `task_done:${task.id}`,
+          at: normalizeAt(owner.completedAt),
+          task,
+          evidence: output
+            ? { title: output.title, build: output.build ?? output.delivered }
+            : null,
+        },
+        parent
+      )
+    }
+  }
+  for (const note of notes.values()) place(note, noteParents.get(note.id))
+  for (const thought of thoughts.values()) thought.children.sort(timelineOrder)
+  return timeline.sort(timelineOrder)
+}
+
 export async function workspaceDetail(
   work: WorkClient,
   thread: Thread,
   project: string | null,
+  projects: readonly TimelineProject[],
   seat: { scopeRef: string; state: string; canOpen: boolean } | null,
   artifactExists: (ref: string, task: Thread | undefined) => Promise<boolean>
 ) {
   const ids = covers(thread)
-  const [comments, room, progressExt, evidence, fixture, tasks] = await Promise.all([
-    recentComments(work, thread.id, 250),
-    maybe(
-      work.wrkq.room.logView({ room: thread.roomLocator ?? thread.id, task: thread.id, limit: 100 })
-    ),
-    workspaceExtension(work, thread.id, 'progress'),
-    workspaceExtension(work, thread.id, 'evidence'),
-    workspaceExtension(work, thread.id, 'fixture'),
-    mapLimit(ids.slice(0, 10), 5, (id) => taskRecord(work, id)),
-  ])
+  const [comments, room, progressExt, evidence, fixture, actions, coveredTasks] = await Promise.all(
+    [
+      recentComments(work, thread.id, 250),
+      maybe(
+        work.wrkq.room.logView({
+          room: thread.roomLocator ?? thread.id,
+          task: thread.id,
+          limit: 100,
+        })
+      ),
+      workspaceExtension(work, thread.id, 'progress'),
+      workspaceExtension(work, thread.id, 'evidence'),
+      workspaceExtension(work, thread.id, 'fixture'),
+      workspaceExtension(work, thread.id, 'actions'),
+      mapLimit(ids.slice(0, TIMELINE_TASK_LIMIT), 5, (id) => taskRecord(work, id)),
+    ]
+  )
+  const tasks = coveredTasks.slice(0, 10)
   const entries = validOutputs(thread, evidence)
   const visibleTasks = new Set(ids.slice(0, 10))
   const window = entries
@@ -576,7 +717,7 @@ export async function workspaceDetail(
   const resolveAll = async (values: unknown[]) =>
     (await mapLimit(values.slice(0, 30), 5, resolve)).filter((source) => source !== null)
   const [rendered, progressSources] = await Promise.all([
-    mapLimit(window, 5, async (entry) => ({
+    mapLimit(window, 5, async ({ build: _build, ...entry }) => ({
       ...entry,
       sources: await resolveAll(entry.sources),
     })),
@@ -669,6 +810,16 @@ export async function workspaceDetail(
       .sort((a, b) => compare(commentActivity(a), commentActivity(b)))
       .slice(0, 20)
       .map((comment) => commentDto(comment)),
+    timeline: threadTimeline(
+      commentRows,
+      coveredTasks.filter(
+        (task): task is Thread =>
+          task !== null && task.kind !== 'workstream' && task.state !== 'deleted'
+      ),
+      projects,
+      entries,
+      actions
+    ),
     outputs: [
       ...outputs,
       ...(threadEntries.length ? [{ task: null, report: null, entries: threadEntries }] : []),
@@ -686,6 +837,7 @@ export async function workspaceDetail(
       thoughts: thoughtRows.length > 20 || comments.hasMore,
       outputs: entries.length > rendered.length,
       tasks: ids.length > 10,
+      timeline: comments.hasMore || ids.length > TIMELINE_TASK_LIMIT,
     },
   }
 }

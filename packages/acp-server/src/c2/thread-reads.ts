@@ -382,6 +382,7 @@ async function workspaceBody(
       work,
       thread,
       project?.slug ?? (binding?.coverageFromOwner ? null : (scopeRef?.split(':')[3] ?? null)),
+      registry,
       projected,
       (ref, task) => threadArtifactExists(work, thread, ref, task)
     ),

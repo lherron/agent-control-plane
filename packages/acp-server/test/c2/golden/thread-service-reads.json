@@ -525,6 +525,19 @@
             "latestAt": null
           },
           "thoughts": [],
+          "timeline": [
+            {
+              "kind": "task_filed",
+              "id": "task_filed:T-00010",
+              "at": "2026-11-30T10:00:00.000Z",
+              "task": {
+                "id": "T-00010",
+                "title": "Covered task",
+                "state": "in_progress",
+                "project": null
+              }
+            }
+          ],
           "outputs": [
             {
               "task": {
@@ -579,7 +592,8 @@
           "truncated": {
             "thoughts": false,
             "outputs": false,
-            "tasks": false
+            "tasks": false,
+            "timeline": false
           }
         }
       },
@@ -592,6 +606,7 @@
         "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
         "hrc.listRuntimes([{\"scope\":\"agent:vesta:project:c2:task:primary\",\"omitState\":true}]) -> ok",
         "hrc.listSessionAnnotations([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\",\"subject\":\"seat\",\"ns\":\"hrc\",\"kind\":\"asks\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"actions\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"evidence\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"progress\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
@@ -639,6 +654,7 @@
             "latestAt": null
           },
           "thoughts": [],
+          "timeline": [],
           "outputs": [],
           "pins": [],
           "evidenceEtag": 0,
@@ -659,7 +675,8 @@
           "truncated": {
             "thoughts": false,
             "outputs": false,
-            "tasks": false
+            "tasks": false,
+            "timeline": false
           }
         }
       },
@@ -675,6 +692,7 @@
         "hrc.listRuntimes([{\"scope\":\"agent:vesta:project:c2:task:primary\",\"omitState\":true}]) -> ok",
         "hrc.listSessionAnnotations([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\",\"subject\":\"seat\",\"ns\":\"hrc\",\"kind\":\"asks\"}]) -> ok",
         "hrc.listSessions([{\"latestGeneration\":true,\"laneRef\":\"main\",\"updatedSince\":\"2026-11-30T12:00:00.000Z\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"actions\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"evidence\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"progress\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
@@ -718,6 +736,7 @@
             "latestAt": null
           },
           "thoughts": [],
+          "timeline": [],
           "outputs": [],
           "pins": [],
           "evidenceEtag": 0,
@@ -738,12 +757,14 @@
           "truncated": {
             "thoughts": false,
             "outputs": false,
-            "tasks": false
+            "tasks": false,
+            "timeline": false
           }
         }
       },
       "calls": [
         "call([\"wrkq.comment.listView\",{\"task\":\"W-00009\",\"desc\":true,\"limit\":250}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"actions\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"evidence\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"progress\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",

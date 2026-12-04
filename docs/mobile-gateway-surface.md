@@ -101,6 +101,49 @@ Use `?fixtures=include` to see them.
 
 Use `GET /v1/mobile/c2/threads/:id?v=2` for owner-backed workspace detail.
 
+The v2 workspace includes a top-level `timeline` in chronological order.
+Each row has `kind`, `id`, and `at` (UTC). Ties sort by row ID.
+Linked actions appear once in their thought's `children` array, in the
+same order and with their original timestamps. The older workspace fields
+remain available.
+
+| Kind | ID | Additional fields |
+| --- | --- | --- |
+| `thought` | Comment ID | `body`, `author`, `refs`, `children` (empty when childless) |
+| `note` | Comment ID | `body`, `author`, `refs` for a non-Lance thread comment |
+| `task_filed` | `task_filed:<task-id>` | `task` with `id`, `title`, `project` (owner slug or null), `state` |
+| `task_done` | `task_done:<task-id>` | Same `task` and nullable `evidence` with `title` and `build` |
+
+Task rows use the owner's creation and completion times. Completion evidence
+uses the latest reported output for the task. Its `build` is the build label
+or the output's `delivered` label. `truncated.timeline` indicates that the
+250-comment or 50-covered-task read window omitted older comments or further
+covered tasks.
+
+The workstream stores its read model inputs in the `acp thread` extensions
+`progress` (summary and history), `evidence` (outputs and pins), and
+`actions` (optional links). The working seat can record which covered tasks
+and system notes a thought produced:
+
+```json
+{"v":1,"links":[{"thought":"C-12345","tasks":["T-12345"],"notes":["C-12346"]}]}
+```
+
+Read the current extension and merge your changes before writing it with
+its etag. Use `--if-match 0` when the record is absent.
+
+```sh
+prae ext get W-12345 acp thread actions --json
+prae ext put W-12345 acp thread actions --if-match "$actions_etag" --body @actions.json
+```
+
+Explicit links take precedence. A thought with an explicit row, even with
+empty arrays, uses only its recorded links. If an action has multiple
+explicit parents, the first valid entry wins. Otherwise a note naming
+one visible thought may attach to it, along with covered tasks it names
+that were created at or after that thought. If notes suggest different
+thoughts for the same task, the task stays at top level.
+
 Upload a raw PNG or JPEG with the matching `Content-Type` and a stable
 `Idempotency-Key` of 1–128 characters. The staging response includes
 `uploadId`, `contentType`, `sizeBytes`, and `expiresAt`. Images may be up to
