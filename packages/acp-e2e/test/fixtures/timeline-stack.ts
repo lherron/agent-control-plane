@@ -28,7 +28,11 @@ import { join } from 'node:path'
 
 import { type WorkClient, createClient } from '@wrkq/client'
 import { parseScopeRef } from 'agent-scope'
-import type { HrcLifecycleEvent, HrcSessionRecord } from 'hrc-core'
+import {
+  type HrcLifecycleEvent,
+  type HrcSessionRecord,
+  environmentWithoutGitOverrides,
+} from 'hrc-core'
 
 import {
   type ScratchHrcDaemon,
@@ -164,7 +168,10 @@ export async function createTimelineStack(): Promise<TimelineStack> {
     }
     const projectRoot = join(root, 'tlproj')
     mkdirSync(projectRoot)
-    execFileSync('git', ['init', '-q'], { cwd: projectRoot })
+    execFileSync('git', ['init', '-q'], {
+      cwd: projectRoot,
+      env: environmentWithoutGitOverrides(),
+    })
     const aspd = Bun.spawn(
       [
         'python3',
