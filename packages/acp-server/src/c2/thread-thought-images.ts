@@ -111,7 +111,9 @@ export async function threadAttachments(work: WorkClient, thread: Thread) {
   return attachments
 }
 
-function matchesPlan(attachment: WrkqAttachment, expected: ThoughtImagePlan): boolean {
+type ThoughtImageAttachment = Pick<WrkqAttachment, 'id' | 'mimeType' | 'sizeBytes' | 'checksum'>
+
+function matchesPlan(attachment: ThoughtImageAttachment, expected: ThoughtImagePlan): boolean {
   return (
     attachmentIdPattern.test(attachment.id) &&
     attachment.mimeType === expected.contentType &&
@@ -124,7 +126,7 @@ export function attachedThoughtRefs(
   thread: Thread,
   commentId: string,
   metadata: ThoughtImageMetadata,
-  attachments: ReadonlyMap<string, WrkqAttachment>
+  attachments: ReadonlyMap<string, ThoughtImageAttachment>
 ): ThoughtImageRef[] | null {
   const refs: ThoughtImageRef[] = []
   for (const { id, checksum, ...image } of metadata.images) {

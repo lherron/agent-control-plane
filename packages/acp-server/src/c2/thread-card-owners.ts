@@ -67,6 +67,7 @@ const THREAD_ID = /^W-\d+$/
 type MemberWork = MemberContinuityItem['work']
 type TaskSelector = NonNullable<ReadMemberContinuitiesRequest['tasks']>[number]
 type RoleSelector = NonNullable<ReadMemberContinuitiesRequest['roleChildrenOf']>[number]
+type TaskProjection = { coverageEtag: number; active: { id: string; project: string }[] }
 type Head = NonNullable<AcpHrcClient['getSessionByContinuity']> extends (
   ...args: never[]
 ) => Promise<infer T>
@@ -134,125 +135,26 @@ export async function readCardReceipt(
   }
 }
 
-function exactTask(task: Thread): TaskSelector | undefined {
-  const projectId = task.path.split('/')[0]
-  return projectId && /^[A-Za-z0-9._-]+$/.test(projectId) && TASK_ID.test(task.id)
-    ? { projectId, taskId: task.id }
-    : undefined
-}
-
-function taskReaders(work: WorkClient) {
-  const tasks = new Map<string, Promise<Thread>>()
-  const children = new Map<string, Promise<{ ids: string[]; complete: boolean }>>()
-  function get(id: string) {
-    let pending = tasks.get(id)
-    if (!pending) {
-      pending = work.wrkq.task.show({ task: id })
-      tasks.set(id, pending)
-    }
-    return pending
-  }
-  async function collect(
-    nextPage: (
-      cursor: string | undefined
-    ) => Promise<{ ids: string[]; cursor?: string | undefined }>
-  ) {
-    const ids: string[] = []
-    const seen = new Set<string>()
-    let cursor: string | undefined
-    try {
-      do {
-        const page = await nextPage(cursor)
-        ids.push(...page.ids)
-        cursor = page.cursor
-        if (cursor && seen.has(cursor)) return { ids, complete: false }
-        if (cursor) seen.add(cursor)
-      } while (cursor)
-      return { ids, complete: true }
-    } catch {
-      return { ids, complete: false }
-    }
-  }
-  function ordinary(id: string) {
-    return collect(async (cursor) => {
-      const page = await work.wrkq.task.findListView({
-        type: 't',
-        parentTask: id,
-        state: 'all',
-        sort: 'id',
-        limit: 100,
-        ...(cursor ? { cursor } : {}),
-      })
-      return {
-        cursor: page.next_cursor,
-        ids: page.items
-          .filter(
-            (row) => row.parent_task_id === id && row.state !== 'deleted' && TASK_ID.test(row.id)
-          )
-          .map((row) => row.id),
-      }
-    })
-  }
-  function ordinaryChildren(id: string) {
-    let pending = children.get(id)
-    if (!pending) {
-      pending = ordinary(id)
-      children.set(id, pending)
-    }
-    return pending
-  }
-  return { get, ordinaryChildren }
-}
-
 async function readGraph(
   work: WorkClient,
   thread: Thread,
-  reader: ReturnType<typeof taskReaders>
+  projections: Promise<ReadonlyMap<string, TaskProjection>>
 ): Promise<Graph> {
-  const bindings = Promise.allSettled([
-    seatRecord(work, thread.id),
-    vestaCompanionRecord(work, thread.id),
+  const [byThread, [working, companion]] = await Promise.all([
+    projections,
+    Promise.allSettled([seatRecord(work, thread.id), vestaCompanionRecord(work, thread.id)]),
   ])
-  let complete = true
+  const projection = byThread.get(thread.id)
+  const matched = projection?.coverageEtag === thread.etag
   const tasks = new Map<string, TaskSelector>()
-  const seen = new Set<string>()
-  let next = thread.covers?.tasks ?? []
-  while (next.length) {
-    const batch = next.filter((id) => {
-      if (seen.has(id)) return false
-      seen.add(id)
-      return true
-    })
-    next = (
-      await mapLimit(batch, READ_CONCURRENCY, async (id) => {
-        try {
-          const task = await reader.get(id)
-          const identity = task.id === id && exactTask(task)
-          if (task.state === 'deleted') return []
-          if (!identity) {
-            complete = false
-            return []
-          }
-          tasks.set(task.id, identity)
-          // A named assignment has no ordinary or named children in WRKQ.
-          if (task.subtaskOwner) return []
-          // Task show includes every named child; ordinary children use a
-          // separate parent edge and still need a paged owner read.
-          const named = (task.subtasks ?? [])
-            .filter((row) => row.state !== 'deleted' && TASK_ID.test(row.id))
-            .map((row) => row.id)
-            .sort()
-          const descendants = await reader.ordinaryChildren(id)
-          complete &&= descendants.complete
-          return [...descendants.ids, ...named]
-        } catch (error) {
-          if (!missingThreadRecord(error)) complete = false
-          return []
-        }
-      })
-    ).flat()
+  let complete = !thread.covers?.tasks?.length || matched
+  for (const { id, project } of matched && projection ? projection.active : []) {
+    if (!TASK_ID.test(id) || !/^[A-Za-z0-9._-]+$/.test(project)) {
+      complete = false
+      continue
+    }
+    tasks.set(id, { projectId: project, taskId: id })
   }
-  const [working, companion] = await bindings
   const roots = [working, companion].flatMap((result) =>
     result.status === 'fulfilled' && result.value ? [result.value] : []
   )
@@ -263,6 +165,50 @@ async function readGraph(
     tasks,
     complete: complete && working.status === 'fulfilled' && companion.status === 'fulfilled',
     workingKnown: working.status === 'fulfilled',
+  }
+}
+
+type TaskOriginIdentity = { taskId?: string | undefined; projectId?: string | undefined }
+
+function taskActivity(work: WorkClient, graphs: readonly Graph[], deadline: number | undefined) {
+  const active = new Map<string, string | null>()
+  for (const graph of graphs) {
+    for (const { taskId, projectId } of graph.tasks.values()) active.set(taskId, projectId)
+  }
+  return {
+    async check(ids: readonly (string | undefined)[]): Promise<boolean> {
+      const unknown = [
+        ...new Set(
+          ids.filter((id): id is string => id !== undefined && TASK_ID.test(id) && !active.has(id))
+        ),
+      ]
+      if (!unknown.length) return true
+      if (deadline !== undefined && Date.now() >= deadline) return false
+      try {
+        const pending = work.wrkq.workstream.taskGraph({
+          workstreamIds: [],
+          originTaskIds: unknown,
+        })
+        const { activeOrigins } = await (deadline === undefined
+          ? pending
+          : withinOwnerRead(pending, deadline))
+        for (const id of unknown) active.set(id, null)
+        for (const { id, project } of activeOrigins) active.set(id, project)
+        return true
+      } catch {
+        return false
+      }
+    },
+    permits({ taskId, projectId }: TaskOriginIdentity): boolean {
+      return (
+        taskId === undefined ||
+        !TASK_ID.test(taskId) ||
+        (projectId !== undefined && active.get(taskId) === projectId)
+      )
+    },
+    permitsTag(id: string): boolean {
+      return !TASK_ID.test(id) || typeof active.get(id) === 'string'
+    },
   }
 }
 
@@ -506,6 +452,7 @@ async function readSelectors(
 async function graphCandidates(
   hrc: AcpHrcClient,
   graphs: readonly Graph[],
+  activity: ReturnType<typeof taskActivity>,
   localDisplayDeadline?: number,
   snapshotPeers?: SnapshotPeerDiscovery
 ): Promise<GraphRead> {
@@ -541,17 +488,30 @@ async function graphCandidates(
     (origin) =>
       origin.work.kind === 'workstream' && !roots.has(origin.scopeRef) && !origin.identity.roleName
   )
-  const descendants = attached.length
+  const attachmentRead = await activity.check(attached.map((origin) => origin.identity.taskId))
+  const activeAttachments = attached.filter((origin) => activity.permits(origin.identity))
+  const descendants = activeAttachments.length
     ? await readSelectors(
         hrc,
         nodes,
-        attached.map(({ scopeRef, laneRef }) => ({ roleChildrenOf: [{ scopeRef, laneRef }] })),
+        activeAttachments.map(({ scopeRef, laneRef }) => ({
+          roleChildrenOf: [{ scopeRef, laneRef }],
+        })),
         localDisplayDeadline,
         snapshotPeers
       )
     : { items: new Map(), complete: true }
   const result = mergeDiscovery([first, descendants])
-  return { ...result, complete: peers !== undefined && result.complete }
+  const originRead = await activity.check(
+    [...result.items.values()].map((item) => item.identity.taskId)
+  )
+  for (const [ref, origin] of result.items) {
+    if (!activity.permits(origin.identity)) result.items.delete(ref)
+  }
+  return {
+    ...result,
+    complete: peers !== undefined && result.complete && attachmentRead && originRead,
+  }
 }
 
 function roleOfAttachment(origin: Origin, attached: readonly Origin[]) {
@@ -567,38 +527,19 @@ function hasTaskIdentity(origin: Origin, graph: Graph) {
   return taskId !== undefined && graph.tasks.get(taskId)?.projectId === projectId
 }
 
-const DETAIL_GRAPH_HINT_LIMIT = 16
-
-export type DetailGraphHints = Map<string, Graph>
-
-function rememberDetailGraph(hints: DetailGraphHints, id: string, graph: Graph | undefined) {
-  hints.delete(id)
-  if (!graph?.complete) return
-  if (hints.size >= DETAIL_GRAPH_HINT_LIMIT) {
-    const oldest = hints.keys().next().value
-    if (oldest !== undefined) hints.delete(oldest)
-  }
-  hints.set(id, graph)
-}
-
-function sameSelectors(previous: Graph, current: Graph): boolean {
-  return (
-    previous.id === current.id &&
-    previous.roots.length === current.roots.length &&
-    previous.roots.every((root, index) => root === current.roots[index]) &&
-    previous.tasks.size === current.tasks.size &&
-    [...previous.tasks].every(([id, task]) => current.tasks.get(id)?.projectId === task.projectId)
-  )
-}
-
 export async function readThreadCardGraphs(work: WorkClient, selected?: readonly Thread[]) {
-  const readers = taskReaders(work)
-  const threads = selected ?? (await listWorkstreams(work, { summary: true }))
-  return mapLimit(
-    threads.filter((thread) => thread.state === 'open' && THREAD_ID.test(thread.id)),
-    READ_CONCURRENCY,
-    (thread) => readGraph(work, thread, readers)
-  )
+  const threads = (
+    selected ?? (await listWorkstreams(work, { state: 'open', summary: true }))
+  ).filter((thread) => thread.state === 'open' && THREAD_ID.test(thread.id))
+  const workstreamIds = threads.filter((thread) => thread.covers?.tasks?.length).map(({ id }) => id)
+  const empty = new Map<string, TaskProjection>()
+  const projections = workstreamIds.length
+    ? work.wrkq.workstream
+        .taskGraph({ workstreamIds })
+        .then(({ workstreams }) => new Map(workstreams.map((row) => [row.workstreamId, row])))
+        .catch(() => empty)
+    : Promise.resolve(empty)
+  return mapLimit(threads, READ_CONCURRENCY, (thread) => readGraph(work, thread, projections))
 }
 
 type JoinedCardsOptions = {
@@ -614,28 +555,16 @@ export async function joinThreadCards(
   selected?: readonly Thread[],
   onlyOrigin?: string,
   localDisplayDeadline?: number,
-  detailGraphHints?: DetailGraphHints,
   options?: JoinedCardsOptions
 ): Promise<ThreadCardsInput> {
-  const detailThread = selected?.length === 1 ? selected[0] : undefined
-  const hintId = localDisplayDeadline !== undefined && !onlyOrigin ? detailThread?.id : undefined
-  const previous = hintId && detailGraphHints?.get(hintId)
-  // The hint only schedules an early owner read. This request still rebuilds
-  // the graph and can use that observation only after verifying its selectors.
-  const early = previous
-    ? graphCandidates(hrc, [previous], localDisplayDeadline).catch(() => undefined)
-    : undefined
   const graphReads = options?.readGraphs?.() ?? readThreadCardGraphs(work, selected)
   const graphs = await (localDisplayDeadline === undefined
     ? graphReads
     : withinOwnerRead(graphReads, localDisplayDeadline))
-  const current = graphs[0]
-  if (hintId && detailGraphHints) rememberDetailGraph(detailGraphHints, hintId, current)
-  const reused =
-    previous && current?.complete && sameSelectors(previous, current) ? await early : undefined
+  const activity = taskActivity(work, graphs, localDisplayDeadline ?? Date.now() + OWNER_READ_MS)
   const found: GraphRead = onlyOrigin
     ? { items: new Map(), complete: true }
-    : (reused ?? (await graphCandidates(hrc, graphs, localDisplayDeadline, options?.snapshotPeers)))
+    : await graphCandidates(hrc, graphs, activity, localDisplayDeadline, options?.snapshotPeers)
   const origins = new Map<string, Origin>()
   let complete = found.complete
   function readOrigins(refs: readonly string[]) {
@@ -658,7 +587,9 @@ export async function joinThreadCards(
   // The fresh graph and discovery already select these exact continuities.
   // Only the additional ordinary origins need to wait for the ordinary snapshot.
   const scopedOrigins =
-    hintId && detailGraphHints ? readOrigins([...found.items.keys()]) : undefined
+    localDisplayDeadline !== undefined && !onlyOrigin
+      ? readOrigins([...found.items.keys()])
+      : undefined
   const input = ordinaryCardsInput(await ordinary)
   const allowed = ordinaryCardPredicate(input)
   const tags = new Set(graphs.flatMap((graph) => [graph.id, ...graph.tasks.keys()]))
@@ -683,8 +614,20 @@ export async function joinThreadCards(
     }
   }
   await scopedOrigins
-  const refs = [...selectedRefs]
-  await readOrigins(scopedOrigins ? refs.filter((ref) => !found.items.has(ref)) : refs)
+  const refs = [...selectedRefs].filter((ref) => !scopedOrigins || !found.items.has(ref))
+  const identities = refs.map((ref) => ({
+    ref,
+    identity: found.items.get(ref)?.identity ?? parseScopeRef(exactTarget(ref).scopeRef),
+  }))
+  const originRead = await activity.check(identities.map(({ identity }) => identity.taskId))
+  complete &&= originRead
+  await readOrigins(
+    identities.filter(({ identity }) => activity.permits(identity)).map(({ ref }) => ref)
+  )
+  const tagRead = await activity.check(
+    [...origins.values()].flatMap((origin) => rowsOf(origin.record?.body).map((row) => row.task))
+  )
+  complete &&= tagRead
   const proofs: OriginRowProof[] = []
   const readyOrigins = new Set<string>()
   const coverage: NonNullable<Input['threadCoverage']> = {}
@@ -730,7 +673,11 @@ export async function joinThreadCards(
           (ready?.id === row.id || (!readyKnown && row.task === graph.id))
         )
           continue
-        if ((linked || attachedHere || allowed(ref)) && rowQualifies(row, graph, dedicated))
+        if (
+          (!row.task || activity.permitsTag(row.task)) &&
+          (linked || attachedHere || allowed(ref)) &&
+          rowQualifies(row, graph, dedicated)
+        )
           proofs.push({
             sessionRef: ref,
             rowId: row.id,

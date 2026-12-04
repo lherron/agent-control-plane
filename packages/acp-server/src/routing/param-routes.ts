@@ -27,6 +27,7 @@ import {
   handleWorkspaceArtifact,
   handleWorkspaceArtifactList,
   handleWorkspaceClose,
+  handleWorkspaceDone,
   handleWorkspaceEdit,
   handleWorkspacePin,
   handleWorkspaceReopen,
@@ -34,6 +35,7 @@ import {
   handleWorkspaceThought,
   handleWorkspaceThoughtImage,
   handleWorkspaceThoughtImageUpload,
+  handleWorkspaceTimeline,
 } from '../c2/thread-workspace-routes.js'
 import { handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js'
 import { handleGetAdminAgentSystemPrompt } from '../handlers/admin-agent-system-prompt.js'
@@ -286,6 +288,8 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/open', handleMobileThreadOpen),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/vesta/open', handleMobileThreadVestaOpen),
     createParamRoute('GET', '/v1/c2/threads/:id/activity', handleWorkspaceActivity),
+    createParamRoute('GET', '/v1/c2/threads/:id/done', handleWorkspaceDone),
+    createParamRoute('GET', '/v1/c2/threads/:id/timeline', handleWorkspaceTimeline),
     createParamRoute('GET', '/v1/c2/threads/:id/sources', handleWorkspaceSource),
     createParamRoute('GET', '/v1/c2/threads/:id/tasks/:tid/artifacts', handleWorkspaceArtifactList),
     createParamRoute(
@@ -296,6 +300,8 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('POST', '/v1/c2/threads/:id/thoughts', handleWorkspaceThought),
     createParamRoute('POST', '/v1/c2/threads/:id/pins', handleWorkspacePin),
     createParamRoute('GET', '/v1/mobile/c2/threads/:id/activity', handleWorkspaceActivity),
+    createParamRoute('GET', '/v1/mobile/c2/threads/:id/done', handleWorkspaceDone),
+    createParamRoute('GET', '/v1/mobile/c2/threads/:id/timeline', handleWorkspaceTimeline),
     createParamRoute('GET', '/v1/mobile/c2/threads/:id/sources', handleWorkspaceSource),
     createParamRoute(
       'GET',

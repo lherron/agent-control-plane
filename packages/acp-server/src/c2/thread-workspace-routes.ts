@@ -1,3 +1,4 @@
+import { WorkRpcError } from '@wrkq/client'
 import { writeLogLine } from 'acp-core'
 import { storeMobileImageUpload } from '../handlers/mobile-image-upload.js'
 import { isLoopbackPeer } from '../routing/peer.js'
@@ -24,13 +25,17 @@ import {
   openWorkspaceSource,
   parseWorkspaceSource,
   pinWorkspaceSource,
+  readWorkspaceTimeline,
   workspaceActivity,
+  workspaceDone,
 } from './thread-workspace.js'
 import { createThreads } from './threads.js'
 
 type Operation =
   | 'detail'
   | 'activity'
+  | 'done'
+  | 'timeline'
   | 'source'
   | 'artifacts'
   | 'artifact'
@@ -94,6 +99,13 @@ function workspaceRefusal(error: unknown, operation: Operation): Response {
   } else if (error instanceof SyntaxError) {
     status = 400
     code = 'invalid_json'
+  } else if (
+    error instanceof WorkRpcError &&
+    error.domainCode === 'WRKQ_CONFLICT' &&
+    error.data?.['reason'] === 'cursor_changed'
+  ) {
+    status = 409
+    code = 'cursor_changed'
   } else if (reason(error) === 'WRKQ_CONFLICT') {
     status = 409
     code = 'request_id_conflict'
@@ -121,7 +133,12 @@ export function workspaceRoute(
       const service = createThreads(deps)
       if (operation === 'detail')
         return Response.json(
-          await service.workspace(id, false, existingC2Service(deps)?.threadCards)
+          await service.workspace(
+            id,
+            false,
+            existingC2Service(deps)?.threadCards,
+            url.searchParams.get('history') === 'paged'
+          )
         )
       if (operation === 'reopen') {
         const { requestId, expectEtag } = await writeBody(context, operation)
@@ -174,6 +191,10 @@ export function workspaceRoute(
       switch (operation) {
         case 'activity':
           return Response.json(await workspaceActivity(work, thread, cursor))
+        case 'done':
+          return Response.json(await workspaceDone(work, thread, cursor))
+        case 'timeline':
+          return Response.json((await readWorkspaceTimeline(work, thread, cursor)).page)
         case 'source':
           return Response.json(
             await openWorkspaceSource(
@@ -196,6 +217,8 @@ export function workspaceRoute(
 
 export const handleWorkspaceDetail = workspaceRoute('detail')
 export const handleWorkspaceActivity = workspaceRoute('activity')
+export const handleWorkspaceDone = workspaceRoute('done')
+export const handleWorkspaceTimeline = workspaceRoute('timeline')
 export const handleWorkspaceSource = workspaceRoute('source')
 export const handleWorkspaceArtifactList = workspaceRoute('artifacts')
 export const handleWorkspaceArtifact = workspaceRoute('artifact')

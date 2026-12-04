@@ -40,7 +40,7 @@ export async function readThread(client: WorkClient, id: string): Promise<Thread
 /** Every workstream the owner lists for the query, across its pages. */
 export async function listWorkstreams(
   client: WorkClient,
-  query: { state?: 'completed'; summary?: true } = {}
+  query: { state?: 'open' | 'completed'; summary?: true } = {}
 ): Promise<Thread[]> {
   const rows: Thread[] = []
   let cursor: string | undefined

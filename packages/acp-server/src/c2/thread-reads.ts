@@ -386,11 +386,21 @@ async function workspacePresentation(
   }
 }
 
-function workspaceBody(ctx: ThreadContext, work: WorkClient, thread: Thread, packetOnly: boolean) {
+function workspaceBody(
+  ctx: ThreadContext,
+  work: WorkClient,
+  thread: Thread,
+  packetOnly: boolean,
+  paged = false
+) {
   const presentation = workspacePresentation(ctx, work, thread, packetOnly)
   return Promise.all([
-    workspaceDetail(work, thread, presentation, (ref, task) =>
-      threadArtifactExists(work, thread, ref, task)
+    workspaceDetail(
+      work,
+      thread,
+      presentation,
+      (ref, task) => threadArtifactExists(work, thread, ref, task),
+      paged
     ),
     packetOnly
       ? null
@@ -405,14 +415,15 @@ export async function threadWorkspace(
   ctx: ThreadContext,
   id: string,
   packetOnly = false,
-  readCards?: ThreadCardsReader
+  readCards?: ThreadCardsReader,
+  paged = false
 ) {
   const work = await (packetOnly ? ctx.client() : ctx.client('thread-workspace'))
   const thread = await readThread(work, id)
   if (packetOnly) return (await workspaceBody(ctx, work, thread, true))[0]
   const vesta = vestaScope(ctx.deps.c2)
   const [[detail, ready], { exchanges }, busy, cards] = await Promise.all([
-    workspaceBody(ctx, work, thread, false),
+    workspaceBody(ctx, work, thread, false, paged),
     readExchanges(work, thread, vesta),
     observeVestaBusy(ctx.hrc, vesta),
     readCards?.([thread], 'detail'),

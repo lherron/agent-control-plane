@@ -44,7 +44,6 @@ import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js
 import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
-  type DetailGraphHints,
   type SnapshotPeerDiscovery,
   type ThreadCardsInput,
   cardsDisplayDeadline,
@@ -395,7 +394,6 @@ export function createC2Service(
     log: (line) => log('c2.host', { line }),
   })
   const canJoin = workClient !== undefined && hrcClient.readMemberContinuities !== undefined
-  const detailGraphHints: DetailGraphHints = new Map()
   const skippedPeers = new Set<string>()
   function snapshotPeerObservation(): SnapshotPeerDiscovery {
     // Keep the exclusions fixed for this observation even if a probe finishes midway.
@@ -493,7 +491,6 @@ export function createC2Service(
         threads,
         undefined,
         deadline,
-        view === 'detail' ? detailGraphHints : undefined,
         globalRead && {
           readGraphs: () => sharedGraphs(work),
           ...(globalRead !== 'shared' && { snapshotPeers: globalRead }),

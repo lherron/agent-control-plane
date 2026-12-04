@@ -14,16 +14,20 @@ The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads
 - Surface: `route:POST /v1/c2/threads/:id/reopen @ packages/acp-server/src/routing/param-routes.ts`
 
 - Surface: `route:GET /v1/c2/threads/:id/activity @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/c2/threads/:id/done @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads/:id/sources @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads/:id/tasks/:tid/artifacts @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads/:id/tasks/:tid/artifacts/*path @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/c2/threads/:id/timeline @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/c2/threads/:id/pins @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/c2/threads/:id/thoughts @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/activity @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id/done @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/sources @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts/*path @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id/timeline @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/pins @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/thought-image-uploads @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/thoughts @ packages/acp-server/src/routing/param-routes.ts`
@@ -47,6 +51,8 @@ The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads
 Call ACP's `/v1/c2/threads` routes on loopback. An absent socket peer and a non-loopback peer are denied. The composer options read the existing ASP agent catalog and wrkq project registry, merging matching ACP admin presentation/default fields; bodies come from wrkq. Bookmark choices are running standing seats only: T-/W- scopes are excluded before work reads, and the HRC owner has no bounded enumeration of parked seats. The read never pages historical sessions. Write bodies carry `requestId`, and edits/close carry the `expectEtag` returned by Read. Instance c2 config exposes `threadIdleMs` (default four hours) and `threadSweepMs` (default ten minutes), populated from `ACP_C2_THREAD_IDLE_MS` and `ACP_C2_THREAD_SWEEP_MS`.
 
 ## Driving it
+
+Read a paged workspace with `?v=2&history=paged` on either detail route. The initial payload includes `doneCount`, the newest timeline page, and its revision and continuation. Fetch Done rows from `/done` on expansion. Use `/timeline` for both older roots and older children of a thought. Child pages name their parent, even when that thought had zero inline children. A changed owner cursor returns `409 cursor_changed`. Reload the affected section from its first page when that happens. Unpaged v2 clients retain the original output and history windows.
 
 Owner-authorized real-seat acceptance is `~/praesidium/var/wrkq-artifacts/T-13298/run-acceptance.sh`. It uses an isolated ACP router on 18479, real wrkq/HRC, disposable cody seats, and a scratch Vesta/config so it does not become a second production card controller. Read its README before running. It creates real workstreams, starts real providers, sends bookmark mail, writes terminal notes to the project Mable, then retires the seats and archives its rows. The default shortened sweep applies to every recorded thread seat on this node, so run it only with the C2 owner's authority.
 
