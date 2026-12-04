@@ -407,34 +407,42 @@ export function createC2Service(
     const deadline = view ? cardsDisplayDeadline(view) : undefined
     const read = <T>(pending: Promise<T>) =>
       deadline === undefined ? pending : withinOwnerRead(pending, deadline)
-    const observed = await read(ordinaryInput()).catch((error: unknown) => {
+    const observed = read(ordinaryInput()).catch((error: unknown) => {
       log('c2.ordinary.unavailable', { error: String(error) })
       return undefined
     })
-    const ordinary = observed ?? { seats: [], annotations: [], vestaSeat: config.vestaSeat }
-    captureOrdinary?.(ordinary)
+    const ordinary = observed.then((input) => {
+      const resolved = input ?? { seats: [], annotations: [], vestaSeat: config.vestaSeat }
+      captureOrdinary?.(resolved)
+      return resolved
+    })
     if (!canJoin)
       return unavailableCardsInput(
-        ordinary,
+        await ordinary,
         threads?.map((thread) => thread.id)
       )
+    // Scoped discovery and the ordinary snapshot read are independent until
+    // their candidates are joined. Give both the same display deadline.
+    const joinInput = view ? ordinary : await ordinary
     try {
-      const [work, status] = await read(
+      const [work, node] = await read(
         Promise.all([
           workClient(C2_PHONE_PRINCIPAL),
-          hrcClient.getStatus({ includeSessions: false }),
+          view
+            ? host.node()
+            : hrcClient.getStatus({ includeSessions: false }).then(({ node }) => node.nodeId),
         ])
       )
       const joined = await joinThreadCards(
         hrcClient,
         work,
-        ordinary,
-        status.node.nodeId,
+        joinInput,
+        node,
         threads,
         undefined,
         deadline
       )
-      if (observed) return joined
+      if (await observed) return joined
       return {
         ...joined,
         ownerReadComplete: false,
@@ -448,7 +456,7 @@ export function createC2Service(
     } catch (error) {
       log('c2.members.unavailable', { error: String(error) })
       return unavailableCardsInput(
-        ordinary,
+        await ordinary,
         threads?.map((thread) => thread.id)
       )
     }

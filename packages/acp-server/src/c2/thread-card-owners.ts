@@ -570,13 +570,12 @@ function hasTaskIdentity(origin: Origin, graph: Graph) {
 export async function joinThreadCards(
   hrc: AcpHrcClient,
   work: WorkClient,
-  ordinary: Input,
+  ordinary: Input | Promise<Input>,
   node: string,
   selected?: readonly Thread[],
   onlyOrigin?: string,
   localDisplayDeadline?: number
 ): Promise<ThreadCardsInput> {
-  const input = ordinaryCardsInput(ordinary)
   const readers = taskReaders(work)
   const graphReads = mapLimit(
     (selected ?? (await listWorkstreams(work, { summary: true }))).filter(
@@ -591,6 +590,7 @@ export async function joinThreadCards(
   const found: GraphRead = onlyOrigin
     ? { items: new Map(), complete: true }
     : await graphCandidates(hrc, graphs, localDisplayDeadline)
+  const input = ordinaryCardsInput(await ordinary)
   const allowed = ordinaryCardPredicate(input)
   const tags = new Set(graphs.flatMap((graph) => [graph.id, ...graph.tasks.keys()]))
   const selectedRefs = new Set(found.items.keys())
