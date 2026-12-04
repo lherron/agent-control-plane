@@ -28,7 +28,7 @@
   "dependencies": {
     "acp-core": "*",
     "agent-scope": "0.1.1-dev.20261203120020",
-    "hrc-sdk": "0.5.13-dev.20261203144821"
+    "hrc-sdk": "0.5.13-dev.20261203201434"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

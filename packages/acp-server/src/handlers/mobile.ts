@@ -57,6 +57,7 @@ export const handleMobileHealth: RouteHandler = async ({ deps }) => {
     input: hrcClient !== undefined,
     ...(deps.mobileImageInputStore === undefined ? {} : { imageInput: true as const }),
     interrupt: hrcClient !== undefined,
+    sessionRestartProvision: hrcOk,
     pairing: true,
     federationDashboard:
       hrcClient?.listFederationPeerHealth !== undefined &&

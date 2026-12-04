@@ -43,6 +43,7 @@ Routes:
 | `POST /v1/mobile/sessions/:hostSessionId/input` | http | Submit input to a session. |
 | `POST /v1/mobile/sessions/:hostSessionId/interrupt` | http | Interrupt a session. |
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
+| `POST /v2/mobile/sessions/:hostSessionId/restart` | http | Fenced session restart, including a model and effort change. |
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
 | `GET /v2/mobile/sessions` | http | Paginated session index. |
 | `GET /v2/mobile/sessions/:hostSessionId/revival?generation=N` | http | Read Continue and Recap eligibility for the exact selected host and generation. |
@@ -62,6 +63,36 @@ Routes:
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
 | `POST /v1/mobile/auth/devices/revoke` | http | Loopback-only. Revoke one device's bearer token. |
 | `POST /v1/mobile/auth/enforce` | http | Loopback-only. Arm/disarm bearer enforcement. |
+
+### Active session execution
+
+The session index and timeline snapshot expose optional `session.execution`
+for rows backed by an HRC runtime that publishes its launch selection. In the
+index the field is on each item in `sessions`. It contains `harness`, `model`,
+`reasoningEffort` (string or null) and `effortApplies` (boolean or null).
+`effortApplies: false` marks a selection without an effort setting. Null
+applicability means unknown. Applicable effort can also be unknown. The
+gateway omits `execution` when the owner supplies no selection, including on
+older runtimes and thin federation reads without a runtime record.
+`context.model` continues to report the context reading's model.
+
+To change a session's execution selection after operator confirmation, send
+`{mode: "change_execution", requestId, model, reasoningEffort, fences: {expectedGeneration}}`
+to the v2 restart route. The path identifies the selected predecessor. An
+optional `fences.expectedHostSessionId` must match it. Send the full selected
+model and effort even when only one changes. Effort is `low`, `medium`,
+`high`, `xhigh`, or null for a selection without an effort setting.
+`GET /v1/mobile/health` advertises `capabilities.sessionRestartProvision`
+when the gateway supports this action and HRC is healthy.
+
+The request rotates the conversation using HRC's cold restart. Within the
+owner's replay window, the same predecessor and key replay the original
+result, a changed request under that key returns a conflict, and a new
+request against a stale predecessor is refused. Reconcile with
+`{mode: "change_execution", requestId, reconcile: true}` on the same path.
+A restarted receipt identifies the committed successor. Confirm the change
+against that successor's effective `execution`, including
+`effortApplies: false` for a selection without effort.
 
 ### Reaped-session revival
 

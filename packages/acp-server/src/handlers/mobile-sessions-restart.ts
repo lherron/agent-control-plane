@@ -10,6 +10,7 @@ import {
   effectUnknown,
   requestSeatRestart,
 } from '../seat-restart-client.js'
+import { parseMobileProvision } from './mobile-provision.js'
 
 const MOBILE_CODES: Record<string, { code: string; status: number }> = {
   runtime_busy: { code: 'session_busy', status: 409 },
@@ -83,7 +84,8 @@ function parseFences(body: Record<string, unknown>, hostSessionId: string): numb
   return expectedGeneration as number
 }
 
-type Mode = 'fresh' | 'handoff' | 'recap'
+type JournaledMode = 'fresh' | 'recap' | 'change_execution'
+type Mode = JournaledMode | 'handoff'
 
 type RestartRequest = {
   mode: Mode | undefined
@@ -93,11 +95,20 @@ type RestartRequest = {
 
 function parseRestartRequest(body: Record<string, unknown>, requireMode: boolean): RestartRequest {
   const mode = body['mode']
+  const allowed = requireMode
+    ? 'fresh, handoff, recap or change_execution'
+    : 'fresh, handoff or recap'
   if (requireMode && mode === undefined) {
-    badRequest('mode is required: fresh, handoff or recap', { field: 'mode' })
+    badRequest(`mode is required: ${allowed}`, { field: 'mode' })
   }
-  if (mode !== undefined && mode !== 'fresh' && mode !== 'handoff' && mode !== 'recap') {
-    badRequest('mode must be fresh, handoff or recap', { field: 'mode' })
+  if (
+    mode !== undefined &&
+    mode !== 'fresh' &&
+    mode !== 'handoff' &&
+    mode !== 'recap' &&
+    !(requireMode && mode === 'change_execution')
+  ) {
+    badRequest(`mode must be ${allowed}`, { field: 'mode' })
   }
   const requestId = body['requestId']
   if (requestId !== undefined && (typeof requestId !== 'string' || requestId.trim() === '')) {
@@ -112,8 +123,8 @@ function parseRestartRequest(body: Record<string, unknown>, requireMode: boolean
       field: requestId !== undefined ? 'requestId' : 'reconcile',
     })
   }
-  if (mode === 'recap' && requestId === undefined) {
-    badRequest('recap requires requestId', { field: 'requestId' })
+  if ((mode === 'recap' || mode === 'change_execution') && requestId === undefined) {
+    badRequest(`${mode} requires requestId`, { field: 'requestId' })
   }
   if (reconcile === true && (mode === undefined || requestId === undefined)) {
     badRequest('reconcile requires mode and requestId', { field: 'reconcile' })
@@ -123,6 +134,29 @@ function parseRestartRequest(body: Record<string, unknown>, requireMode: boolean
     requestId: (requestId as string | undefined)?.trim(),
     reconcile: reconcile === true,
   }
+}
+
+function parseRestartProvision(body: Record<string, unknown>, request: RestartRequest) {
+  const { mode, reconcile } = request
+  const effort = body['reasoningEffort']
+  if (mode !== 'change_execution' || reconcile) {
+    if (body['model'] !== undefined || effort !== undefined) {
+      badRequest('model and reasoningEffort require an acting change_execution request')
+    }
+    return undefined
+  }
+
+  if (effort === undefined) {
+    badRequest('reasoningEffort is required and may be null', { field: 'reasoningEffort' })
+  }
+  const provision = parseMobileProvision({
+    model: body['model'],
+    reasoningEffort: effort ?? undefined,
+  })
+  if (provision?.model === undefined) {
+    badRequest('model is required', { field: 'model' })
+  }
+  return { model: provision.model, reasoning_effort: provision.reasoning_effort ?? null }
 }
 
 /** The legacy response, for a request without `mode`: shipped phones read it. */
@@ -143,7 +177,7 @@ function legacyResponse(result: SeatRestartResult): Response {
   })
 }
 
-function modeResponse(mode: 'fresh' | 'recap', requestId: string, result: SeatRestartResult) {
+function modeResponse(mode: JournaledMode, requestId: string, result: SeatRestartResult) {
   if (result.outcome === 'armed') return json({ ok: true, mode, outcome: 'armed', requestId })
   if (result.outcome !== 'restarted') {
     // unknown, pending after reconcile, or an outcome this route does not serve.
@@ -180,7 +214,9 @@ const restart = async (
   const hostSessionId = params['hostSessionId']?.trim() ?? ''
   if (hostSessionId === '') badRequest('hostSessionId path segment is required')
   const body = requireRecord(await parseJsonBody(request))
-  const { mode, requestId, reconcile } = parseRestartRequest(body, requireMode)
+  const restartRequest = parseRestartRequest(body, requireMode)
+  const { mode, requestId, reconcile } = restartRequest
+  const provision = requireMode ? parseRestartProvision(body, restartRequest) : undefined
   // A reconcile only reads a stored outcome, so it needs no fence.
   const expectedGeneration = reconcile ? undefined : parseFences(body, hostSessionId)
   try {
@@ -201,16 +237,24 @@ const restart = async (
 
     const operation = mode === 'recap' ? 'seat-restart.recap' : 'seat-restart.cold'
     const key = requestId ?? randomUUID()
+    const idempotencyKey =
+      mode === 'change_execution' ? `mobile/change_execution/${hostSessionId}/${key}` : key
     const call = deps.seatRestartCall ?? callSeatRestart
-    const reconcileArgs = { seat, idempotencyKey: key, reconcile: true }
+    const reconcileArgs = { seat, idempotencyKey, reconcile: true }
     if (reconcile) {
       const result = await call(operation, reconcileArgs)
-      return modeResponse(mode as 'fresh' | 'recap', key, result)
+      return modeResponse(mode as JournaledMode, key, result)
     }
     const result = await requestSeatRestart(
       call,
       operation,
-      { seat, idempotencyKey: key, ...(mode === 'recap' ? {} : { when: 'now' }), ...fence },
+      {
+        seat,
+        idempotencyKey,
+        ...(mode === 'recap' ? {} : { when: 'now' }),
+        ...fence,
+        ...(provision !== undefined ? { provision } : {}),
+      },
       reconcileArgs
     )
     return mode === undefined ? legacyResponse(result) : modeResponse(mode, key, result)

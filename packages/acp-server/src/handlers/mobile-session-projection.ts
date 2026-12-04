@@ -13,6 +13,13 @@ export type MobileSessionMode = 'interactive' | 'headless'
 type MobileSessionStatus = 'active' | 'stale' | 'inactive' | 'detached'
 export type MobileExecutionMode = 'interactive' | 'headless' | 'nonInteractive'
 type MobileSessionSourceKind = 'local_session' | 'remote_runtime_projection'
+type MobileExecutionSelection = {
+  harness: string
+  model: string
+  reasoningEffort: string | null
+  effortApplies: boolean | null
+}
+
 type MobileContextReading = {
   turnId: string
   usedTokens: number
@@ -62,7 +69,23 @@ function projectContextReading(
   }
 }
 
+// The owner can publish execution ahead of the ACP consumer's pinned SDK type.
+export function projectRuntimeExecution(runtime: unknown): MobileExecutionSelection | undefined {
+  if (!isRecord(runtime) || !isRecord(runtime['execution'])) return undefined
+  const { harness, model, reasoningEffort, effortApplies } = runtime['execution']
+  if (
+    typeof harness !== 'string' ||
+    typeof model !== 'string' ||
+    (reasoningEffort !== null && typeof reasoningEffort !== 'string') ||
+    (effortApplies !== null && typeof effortApplies !== 'boolean')
+  ) {
+    return undefined
+  }
+  return { harness, model, reasoningEffort, effortApplies }
+}
+
 export type MobileSessionSummary = {
+  execution?: MobileExecutionSelection | undefined
   context?: MobileContextReading | undefined
   nodeId?: string | undefined
   sourceKind?: MobileSessionSourceKind | undefined
@@ -305,8 +328,9 @@ export function projectSession(input: {
   includeSessionDetails?: boolean | undefined
   remote?: boolean | undefined
 }): MobileSessionSummary {
-  const execution = executionMode(input.record, input.runtime)
-  const mode = mobileMode(execution, input.runtime)
+  const execution = projectRuntimeExecution(input.runtime)
+  const modeForSession = executionMode(input.record, input.runtime)
+  const mode = mobileMode(modeForSession, input.runtime)
   const status = mobileStatus(input.record.status, input.runtime)
   const runtimeActive =
     input.runtime?.status === 'busy' || input.runtime?.status === 'awaiting_input'
@@ -357,11 +381,12 @@ export function projectSession(input: {
   return {
     sourceKind: 'local_session',
     context: projectContextReading(input.runtime),
+    ...(execution !== undefined ? { execution } : {}),
     sessionRef: sessionRef(input.record.scopeRef, input.record.laneRef),
     displayRef: sessionRef(input.record.scopeRef, input.record.laneRef),
     title: input.record.identity?.agentId ?? input.record.scopeRef,
     mode,
-    executionMode: execution,
+    executionMode: modeForSession,
     summaryStatus: status,
     status,
     hostSessionId: input.record.hostSessionId,

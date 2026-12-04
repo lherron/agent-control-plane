@@ -12,6 +12,7 @@ import {
   type MobileSessionSummary,
   mobileStatus,
   modeForExecution,
+  projectRuntimeExecution,
   sessionRef,
 } from './mobile-session-projection.js'
 
@@ -37,6 +38,7 @@ type MobileNodeSummary = {
 export function thinLocalSessionForFederation(session: MobileSessionSummary): MobileSessionSummary {
   return {
     context: session.context,
+    ...(session.execution !== undefined ? { execution: session.execution } : {}),
     sessionRef: session.sessionRef,
     displayRef: session.displayRef,
     title: session.title,
@@ -81,13 +83,14 @@ function projectRemoteRuntime(
   node: FederationNodeRuntimeProjection,
   federatedRead: boolean
 ): MobileSessionSummary {
-  const execution: MobileExecutionMode =
+  const execution = projectRuntimeExecution(runtime)
+  const runtimeMode: MobileExecutionMode =
     runtime.transport === 'headless'
       ? 'headless'
       : runtime.supportsInflightInput
         ? 'interactive'
         : 'nonInteractive'
-  const mode: MobileSessionMode = modeForExecution(execution, runtime)
+  const mode: MobileSessionMode = modeForExecution(runtimeMode, runtime)
   const status = mobileStatus(runtime.status, runtime)
   const projectionState =
     node.state === 'invalid-response' ? ('invalid_response' as const) : node.state
@@ -101,7 +104,8 @@ function projectRemoteRuntime(
     displayRef: sessionRef(runtime.scopeRef, runtime.laneRef),
     title: runtime.identity?.agentId ?? runtime.scopeRef,
     mode,
-    executionMode: execution,
+    executionMode: runtimeMode,
+    ...(execution !== undefined ? { execution } : {}),
     summaryStatus: status,
     status,
     hostSessionId: runtime.hostSessionId,
