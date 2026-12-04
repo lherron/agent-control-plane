@@ -293,7 +293,8 @@ describe('plugin page call relay', () => {
       for (const [body, status, code] of cases) {
         const response = await request('POST', callPath, post(body))
         expect(response.status).toBe(status)
-        expect(((await response.json()) as any).error.code).toBe(code)
+        const responseBody: unknown = await response.json()
+        expect(responseBody).toHaveProperty('error.code', code)
       }
       expect(fx.calls()).toHaveLength(0)
     })
@@ -317,9 +318,9 @@ describe('plugin page call relay', () => {
         post({ mount: 'jobhunt', request: { op: 'slow.read', args: {} } })
       )
       expect(slow.status).toBe(504)
-      const slowBody = (await slow.json()) as any
-      expect(slowBody.error.code).toBe('timeout')
-      expect(slowBody.error.details?.outcome).toBeUndefined()
+      const slowBody: unknown = await slow.json()
+      expect(slowBody).toHaveProperty('error.code', 'timeout')
+      expect(slowBody).not.toHaveProperty('error.details.outcome')
       const gone = await request(
         'POST',
         callPath,
