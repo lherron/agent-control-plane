@@ -49,11 +49,14 @@ The pairing endpoint returns `token` only on successful code redemption:
 Use `acp mobile pairing-code --scope api:signal-dial` to pair a device for
 Signal Dial alone. The server binds the registered API scope at code issuance
 and copies it to the device on redemption. On a non-loopback request, that
-device token authorizes only the matching registered API under
-`/v1/mobile/apis/`. Presenting it on another protected mobile path returns
+device token authorizes the matching registered API under `/v1/mobile/apis/`
+and the three exact app feedback operations for the same project slug. A
+recognized scoped token also remains confined to its project on feedback
+requests from loopback. Presenting it on another remotely protected mobile path returns
 `403 {"ok":false,"code":"scope_denied"}`, including when global bearer
 enforcement is off. Health, pairing, and socket-loopback access retain their
-own admission rules. See the
+own admission rules. App feedback requires a paired bearer on remote peers
+even when global enforcement is off. See the
 [mobile API relay invariant](../architecture/INVARIANTS.md#agent-control-planemobile-api-relay-scope).
 
 ## 3. Enforcement point

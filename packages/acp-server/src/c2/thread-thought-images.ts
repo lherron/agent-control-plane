@@ -241,10 +241,13 @@ async function prepareThoughtImages(
   idempotencyKey: string,
   body: string,
   uploadIds: string[],
-  store: MobileImageInputStore
+  store: MobileImageInputStore,
+  feedback: boolean
 ): Promise<ThoughtImageMetadata> {
   let reservation = store.readThoughtRequest(idempotencyKey)
-  const fingerprint = sha256(JSON.stringify([body, uploadIds]))
+  const fingerprint = sha256(
+    JSON.stringify(feedback ? [body, uploadIds, thread.id] : [body, uploadIds])
+  )
   const fitted = new Map<number, FittedThoughtImage>()
   if (!reservation) {
     await requireUnusedCommentKey(work, idempotencyKey)
@@ -308,15 +311,27 @@ export async function commitThoughtComment(
   body: string,
   uploadIds: string[],
   store: MobileImageInputStore | undefined,
-  timings: ThoughtSaveTimings
+  timings: ThoughtSaveTimings,
+  feedbackProjectId?: string
 ): Promise<Comment> {
-  const idempotencyKey = `acp/thread/${thread.id}/thought/${requestId}`
+  // Across a feedback remap the owner sees the same key with a different task.
+  const idempotencyKey = feedbackProjectId
+    ? `acp/app-feedback/${feedbackProjectId}/thought/${requestId}`
+    : `acp/thread/${thread.id}/thought/${requestId}`
   let metadata: ThoughtImageMetadata | undefined
   if (uploadIds.length) {
     if (!store) throw new ThreadRequestError('upload_unavailable', 503)
     const startedAt = performance.now()
     try {
-      metadata = await prepareThoughtImages(work, thread, idempotencyKey, body, uploadIds, store)
+      metadata = await prepareThoughtImages(
+        work,
+        thread,
+        idempotencyKey,
+        body,
+        uploadIds,
+        store,
+        feedbackProjectId !== undefined
+      )
     } finally {
       timings.attachmentsMs = Math.round(performance.now() - startedAt)
     }

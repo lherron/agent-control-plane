@@ -1,3 +1,4 @@
+import { APP_FEEDBACK_ROUTES, appFeedbackProject } from '../app-feedback-paths.js'
 import {
   handleMobileThreadOpen,
   handleMobileThreadRead,
@@ -23,6 +24,7 @@ import {
   handleThreadRead,
 } from '../c2/thread-routes.js'
 import {
+  handleAppFeedbackTarget,
   handleWorkspaceActivity,
   handleWorkspaceArtifact,
   handleWorkspaceArtifactList,
@@ -166,6 +168,9 @@ export function buildParamRoutes(): ParamRoute[] {
   }
 
   return [
+    appFeedbackRoute(APP_FEEDBACK_ROUTES.target, handleAppFeedbackTarget),
+    appFeedbackRoute(APP_FEEDBACK_ROUTES.upload, handleWorkspaceThoughtImageUpload),
+    appFeedbackRoute(APP_FEEDBACK_ROUTES.thought, handleWorkspaceThought),
     createParamRoute('GET', '/v1/mobile/apis/:apiId/*path', handleMobileApi),
     createParamRoute('HEAD', '/v1/mobile/apis/:apiId/*path', handleMobileApi),
     createParamRoute('POST', '/v1/mobile/apis/:apiId/*path', handleMobileApi),
@@ -383,6 +388,18 @@ export function buildParamRoutes(): ParamRoute[] {
       handleMobileAttachInfo
     ),
   ]
+}
+
+function appFeedbackRoute(
+  { method, template }: { method: string; template: string },
+  handler: RouteHandler
+): ParamRoute {
+  const route = createParamRoute(method, template, handler)
+  return {
+    ...route,
+    extract: (pathname) =>
+      appFeedbackProject(method, pathname) === undefined ? undefined : route.extract(pathname),
+  }
 }
 
 export function matchParamRoute(

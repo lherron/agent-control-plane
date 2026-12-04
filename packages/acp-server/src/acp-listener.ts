@@ -100,6 +100,7 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
         // `server.upgrade()`, since a socket that completes the handshake is
         // already inside.
         const mobileAuth = authorizeMobileRequest({
+          method: request.method,
           pathname: url.pathname,
           peer,
           authorization: request.headers.get('authorization'),

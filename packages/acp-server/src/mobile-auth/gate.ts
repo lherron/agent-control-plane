@@ -8,7 +8,8 @@
 
 import { writeLogLine } from 'acp-core'
 
-import { MOBILE_API_ROOT, matchesMobileApiScope } from '../mobile-apis.js'
+import { APP_FEEDBACK_ROOT, appFeedbackProject } from '../app-feedback-paths.js'
+import { MOBILE_API_ROOT, matchesMobileApiScope, mobileApiIdForScope } from '../mobile-apis.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 
 import type { RequestPeer } from '../routing/peer.js'
@@ -49,7 +50,8 @@ export function classifyMobileRoute(pathname: string): MobileRouteClass | undefi
     pathname === '/v1/mobile/c2/v2/refresh-trace' ||
     /^\/v1\/mobile\/c2\/threads\/[^/]+\/thought-(?:image-uploads|images\/[^/]+)$/.test(pathname) ||
     pathname.startsWith('/v1/mobile/jobhunt/') ||
-    pathname.startsWith(MOBILE_API_ROOT)
+    pathname.startsWith(MOBILE_API_ROOT) ||
+    pathname.startsWith(APP_FEEDBACK_ROOT)
   ) {
     return 'strict'
   }
@@ -77,6 +79,7 @@ export type MobileAuthDecision =
   | { kind: MobileAuthRefusal }
 
 export type MobileAuthorizeInput = {
+  method: string
   pathname: string
   peer: RequestPeer | undefined
   authorization: string | null | undefined
@@ -92,11 +95,17 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
   const loopback = isLoopbackPeer(input.peer)
   const token = parseBearerToken(input.authorization)
   const device = token === undefined ? undefined : input.store.verifyToken(token)
-  if (loopback) {
+  const feedback = input.pathname.startsWith(APP_FEEDBACK_ROOT)
+  if (loopback && (!feedback || device?.scope === undefined)) {
     return { kind: 'allow', deviceId: device?.deviceId ?? 'loopback', deviceTag: device?.tag }
   }
   if (device !== undefined) {
-    if (device.scope !== undefined && !matchesMobileApiScope(input.pathname, device.scope)) {
+    const feedbackProject = appFeedbackProject(input.method, input.pathname)
+    if (
+      device.scope !== undefined &&
+      !matchesMobileApiScope(input.pathname, device.scope) &&
+      (feedbackProject === undefined || feedbackProject !== mobileApiIdForScope(device.scope))
+    ) {
       writeLogLine({
         level: 'warn',
         component: 'mobile-auth',

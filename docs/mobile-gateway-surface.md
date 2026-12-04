@@ -58,6 +58,9 @@ Routes:
 | `POST /v1/mobile/c2/threads/:id/thought-image-uploads` | http | Stage one PNG or JPEG for a thought. |
 | `POST /v1/mobile/c2/threads/:id/thoughts` | http | Add a thought with optional staged images. |
 | `GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId?commentId=...` | http | Read an image from a published thought. |
+| `GET /v1/mobile/app-feedback/:project/target` | http | Read the project's current feedback thread ID and title. |
+| `POST /v1/mobile/app-feedback/:project/image-uploads` | http | Stage one PNG or JPEG for the project's feedback thought. |
+| `POST /v1/mobile/app-feedback/:project/thoughts` | http | Save an app feedback thought and schedule the thread seat wake. |
 | `GET /v1/mobile/sessions/:hostSessionId/attach-info` | http | Loopback-only attach descriptor for an embedded terminal (HRCMac). |
 | `POST /v1/mobile/auth/pairing-code` | http | Loopback-only. Mint the single outstanding pairing code. |
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
@@ -189,6 +192,31 @@ The thought response and workspace include image refs with `kind: "image"`,
 Follow the returned URL to read the stored bytes. ACP may resize or re-encode
 an image to fit the 512 KiB wrkq attachment limit. Image uploads and reads
 require an unscoped paired-device bearer from remote peers.
+
+### App feedback
+
+These routes run on the full ACP profile. Use the canonical wrkq project slug
+in the path and a paired bearer. The scoped Signal Dial bearer can use
+`signal-dial`; a full bearer can use any project with a configured destination.
+ACP reads the project's `acp app feedback-thread` extension on each operation.
+The extension body is `{"v":1,"workstreamId":"W-..."}`. The destination must
+be an open workstream. The target GET returns `{ok:true,threadId,title}`
+without loading tasks or timeline. Hide feedback when the target read fails.
+
+Stage each optional image on the project upload route using the thought image
+protocol above. Submit `{requestId,body,imageUploadIds?,screen,appVersion,build}`
+on the project thought route. The context fields are nonblank, single-line
+strings up to 120 UTF-16 code units after trimming. ACP appends the app name,
+screen, version and build on one line. An empty body requires at least one
+staged image. The normal thought response includes a pending Vesta wake.
+
+Missing or closed destinations return 404 with `reason:"no_open_feedback_thread"`.
+An uncertain retry reuses the same request ID and inputs. Reusing a committed
+request ID after the project has moved to another open workstream returns
+409 with `reason:"request_id_conflict"`. Refresh the target and keep the draft.
+
+### Workspace reads
+
 It uses the same v2 document as loopback C2. The workspace and its activity,
 source and covered-task artifact reads do not start a seat. Activity and
 artifact listings page with `cursor` and return `nextCursor`. Source reads

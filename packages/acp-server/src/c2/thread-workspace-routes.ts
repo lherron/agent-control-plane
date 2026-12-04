@@ -3,6 +3,11 @@ import { writeLogLine } from 'acp-core'
 import { storeMobileImageUpload } from '../handlers/mobile-image-upload.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
+import {
+  NoOpenFeedbackThread,
+  formatAppFeedbackBody,
+  readAppFeedbackTarget,
+} from './app-feedback-target.js'
 import { existingC2Service } from './controller-host.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
 import { deferVestaWake, pendingVestaWake } from './thread-open.js'
@@ -85,6 +90,16 @@ async function writeBody(context: RouteContext, operation: Operation) {
 }
 
 function workspaceRefusal(error: unknown, operation: Operation): Response {
+  if (error instanceof NoOpenFeedbackThread)
+    return Response.json(
+      {
+        ok: false,
+        outcome: 'refused',
+        reason: error.message,
+        message: `No open feedback thread for ${error.projectTitle}`,
+      },
+      { status: error.status }
+    )
   let status = 503
   let code = 'owner_unavailable'
   if (
@@ -273,31 +288,50 @@ export const handleWorkspaceThought: RouteHandler = async (context) => {
   logThreadRequestId(context)
   const startedAt = performance.now()
   const timings: ThoughtSaveTimings = { attachmentsMs: 0, commentCommitMs: 0 }
+  const project = params['project']
   let threadId = params['id'] ?? ''
   let requestId: string | undefined
   let status = 200
   try {
-    if (!/^[TW]-\d{5,}$/.test(threadId)) throw new ThreadRequestError('thread_not_found', 404)
+    if (project === undefined && !/^[TW]-\d{5,}$/.test(threadId))
+      throw new ThreadRequestError('thread_not_found', 404)
     const service = createThreads(deps)
     const { raw, requestId: key } = await writeBody(context, 'thought')
     requestId = key
     const work = await service.client()
-    const thread = await readThread(work, threadId)
+    const feedback = project === undefined ? undefined : await readAppFeedbackTarget(work, project)
+    const thread = feedback?.thread ?? (await readThread(work, threadId))
     threadId = thread.id
     const mobile = url.pathname.startsWith('/v1/mobile/')
     const uploadIds = mobile ? parseThoughtImageUploads(raw['imageUploadIds']) : []
     const body = raw['body']
     if (typeof body !== 'string' || (!body.trim() && !uploadIds.length))
       throw new ThreadRequestError('body_required')
+    const thoughtBody = feedback ? formatAppFeedbackBody(raw, body, feedback.projectTitle) : body
     // Serialize image publication with other saves, independent of the seat lifecycle.
     const result = await sequenceThread(deps.hrcClient ?? deps, `thought-save:${thread.id}`, () =>
-      addWorkspaceThought(work, thread, key, body, uploadIds, deps.mobileImageInputStore, timings)
+      addWorkspaceThought(
+        work,
+        thread,
+        key,
+        thoughtBody,
+        uploadIds,
+        deps.mobileImageInputStore,
+        timings,
+        feedback?.projectId
+      )
     )
     if (!mobile) return Response.json(result)
     const response = Response.json({ ...result, vestaWake: pendingVestaWake })
     deferVestaWake(
       { operation: 'thought', threadId: thread.id, requestId: key, commentId: result.comment.id },
-      () => service.wakeVestaForThought(work, thread.id, key, result.comment)
+      () =>
+        service.wakeVestaForThought(
+          work,
+          thread.id,
+          feedback ? `app-feedback/${feedback.projectId}/${key}` : key,
+          result.comment
+        )
     )
     return response
   } catch (error) {
@@ -328,9 +362,14 @@ function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'):
   return async ({ deps, params, request, url }) => {
     try {
       const id = params['id'] ?? ''
-      if (!/^[TW]-\d{5,}$/.test(id)) throw new ThreadRequestError('thread_not_found', 404)
+      const project = params['project']
+      if (project === undefined && !/^[TW]-\d{5,}$/.test(id))
+        throw new ThreadRequestError('thread_not_found', 404)
       const work = await createThreads(deps).client()
-      const thread = await readThread(work, id)
+      const thread =
+        project === undefined
+          ? await readThread(work, id)
+          : (await readAppFeedbackTarget(work, project)).thread
       if (operation === 'thought-image') {
         return await readThoughtImage(
           work,
@@ -353,3 +392,16 @@ function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'):
 
 export const handleWorkspaceThoughtImageUpload = thoughtImageRoute('thought-image-upload')
 export const handleWorkspaceThoughtImage = thoughtImageRoute('thought-image')
+
+export const handleAppFeedbackTarget: RouteHandler = async ({ deps, params }) => {
+  let response: Response
+  try {
+    const work = await createThreads(deps).client()
+    const { thread } = await readAppFeedbackTarget(work, params['project'] ?? '')
+    response = Response.json({ ok: true, threadId: thread.id, title: thread.title })
+  } catch (error) {
+    response = workspaceRefusal(error, 'detail')
+  }
+  response.headers.set('Cache-Control', 'no-store')
+  return response
+}

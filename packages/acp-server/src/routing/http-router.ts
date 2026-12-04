@@ -1,3 +1,4 @@
+import { APP_FEEDBACK_ROOT } from '../app-feedback-paths.js'
 import { errorResponse } from '../http.js'
 import { MOBILE_API_ROOT, discardUnreadRequestBody } from '../mobile-apis.js'
 import { authorizeMobileRequest, mobileAuthRefusalResponse } from '../mobile-auth/gate.js'
@@ -60,9 +61,9 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
 
     async handler(request: Request, options?: AcpServerHandlerOptions): Promise<Response> {
       const peer = options?.peer
-      let mobileApi = false
+      let drainOnRefusal = mountedRoutesOnly
       const finish = (response: Response): Response | Promise<Response> => {
-        if ((mobileApi || mountedRoutesOnly) && response.status >= 400) {
+        if (drainOnRefusal && response.status >= 400) {
           return discardUnreadRequestBody(request, options?.onDiscardRequestBody).then(
             () => response
           )
@@ -72,7 +73,8 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
       try {
         const url = new URL(request.url)
         const pathname = url.pathname
-        mobileApi = pathname.startsWith(MOBILE_API_ROOT)
+        drainOnRefusal ||=
+          pathname.startsWith(MOBILE_API_ROOT) || pathname.startsWith(APP_FEEDBACK_ROOT)
         const matched = matchRoute(request.method, pathname)
         options?.onRoute?.(matched?.template ?? UNMATCHED_ROUTE)
 
@@ -81,13 +83,14 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
         // route handlers so no handler carries auth code of its own.
         if (mountedRoutesOnly && matched === undefined) return finish(routeNotFound())
         const mobileAuth = authorizeMobileRequest({
+          method: request.method,
           pathname,
           peer,
           authorization: request.headers.get('authorization'),
           store: deps.mobileAuthStore,
         })
         if (mobileAuth.kind !== 'allow') {
-          if (mobileAuth.kind === 'scope_denied' && !mobileApi) {
+          if (mobileAuth.kind === 'scope_denied' && !drainOnRefusal) {
             await discardUnreadRequestBody(request, options?.onDiscardRequestBody)
           }
           return finish(mobileAuthRefusalResponse(mobileAuth.kind))

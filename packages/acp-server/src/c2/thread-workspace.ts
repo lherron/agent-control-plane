@@ -1271,7 +1271,8 @@ export async function addWorkspaceThought(
   body: string,
   uploadIds: string[],
   store: MobileImageInputStore | undefined,
-  timings: ThoughtSaveTimings
+  timings: ThoughtSaveTimings,
+  feedbackProjectId?: string
 ) {
   const comment = await commitThoughtComment(
     work,
@@ -1280,7 +1281,8 @@ export async function addWorkspaceThought(
     body,
     uploadIds,
     store,
-    timings
+    timings,
+    feedbackProjectId
   )
   const projected = await projectThought(work, thread, comment)
   if (!projected) throw new ThreadRequestError('thought_attachment_unconfirmed', 503)
