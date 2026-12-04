@@ -226,7 +226,10 @@ export function outputText(text: string): string {
     .split('\n')
     .filter((line) => !/^\s*(?:[-*]\s*)?(?:revision|commit|pin|sha)(?: hash)?\s*[:=]/i.test(line))
     .join('\n')
-    .replace(/`?\b(?=[0-9a-f]{7,64}\b)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b`?/gi, '')
+    .replace(
+      /`?\b([\w.-]+@`?)?\b(?=[0-9a-f]{7,64}\b)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b`?(,?[ \t]*)/gi,
+      (_match, repo, separator) => (repo ? '' : separator)
+    )
 }
 
 function isRuling(text: string): boolean {
