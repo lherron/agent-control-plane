@@ -40,7 +40,7 @@ Routes:
 | `POST /v1/mobile/messages/query`, `POST /v1/mobile/messages/dm` | http | Collaboration-ledger query and room-envelope send. |
 | `GET /v1/mobile/messages/watch` | http/ws | Message watch stream. |
 | `POST /v1/mobile/sessions` | http | Provision a new session — a suffix-roster slot for the quick-pick lanes, or the one exact scope the operator named. The client supplies a stable `requestId` per button press; transport retries reuse it. |
-| `POST /v1/mobile/sessions/:hostSessionId/input` | http | Literal input to a session. |
+| `POST /v1/mobile/sessions/:hostSessionId/input` | http | Submit input to a session. |
 | `POST /v1/mobile/sessions/:hostSessionId/interrupt` | http | Interrupt a session. |
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
@@ -189,6 +189,13 @@ Refused connections return 503 `gateway_jobhunt_unavailable` (POST:
 (with `details.submitted: "unknown"` and `details.status`). The phone must read
 the lead again after an uncertain write. These errors use
 `{error: {code, message, details}}`. Jobhunt owns lead semantics and fences.
+
+### Mobile session input
+
+Submitting text or images to a local terminal session requests an HRC steer.
+The input can join a running turn or start one on an idle seat. ACP checks
+supplied generation and host-session fences before sending. An explicit
+`enter: false` types without submitting. Codex Desktop uses its own input queue.
 
 ### Mobile session creation
 

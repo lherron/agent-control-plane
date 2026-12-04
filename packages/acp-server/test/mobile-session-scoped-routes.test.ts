@@ -8,6 +8,7 @@ import {
   HrcErrorCode,
   type HrcRuntimeSnapshot,
   type HrcSessionRecord,
+  type SteerSubmissionRequest,
 } from 'hrc-core'
 
 import type { AcpHrcClient } from '../src/deps.js'
@@ -55,16 +56,10 @@ const RUNTIME: HrcRuntimeSnapshot = {
   updatedAt: NOW,
 }
 
-type DeliverCall = {
-  selectorSessionRef: string
-  text: string
-  enter?: boolean | undefined
-}
-
 function makeHrcClient(input: {
   sessions: HrcSessionRecord[]
   runtimes?: HrcRuntimeSnapshot[]
-  onDeliver?: ((call: DeliverCall) => void) | undefined
+  onSteer?: ((call: SteerSubmissionRequest) => void) | undefined
   onInterrupt?: ((runtimeId: string) => void) | undefined
   deliverThrows?: Error | undefined
   interruptThrows?: Error | undefined
@@ -81,20 +76,13 @@ function makeHrcClient(input: {
       (input.runtimes ?? []).filter(
         (rt) => hostSessionId === undefined || rt.hostSessionId === hostSessionId
       ),
-    deliverLiteralBySelector: async (request: {
-      selector: { sessionRef: string }
-      text: string
-      enter?: boolean | undefined
-    }) => {
+    steer: async (request: SteerSubmissionRequest) => {
       if (input.deliverThrows !== undefined) throw input.deliverThrows
-      input.onDeliver?.({
-        selectorSessionRef: request.selector.sessionRef,
-        text: request.text,
-        enter: request.enter,
-      })
+      input.onSteer?.(request)
       return {
-        delivered: true as const,
-        sessionRef: request.selector.sessionRef,
+        admission: 'admitted',
+        submissionId: 'submission-mobile-scoped',
+        runId: 'run-mobile-scoped',
         hostSessionId: HOST_SESSION_ID,
         generation: SESSION.generation,
       }
@@ -161,12 +149,12 @@ describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
     }
   })
 
-  test('mobile input for a hostSessionId delivers the text to that session sessionRef with enter', async () => {
-    const calls: DeliverCall[] = []
+  test('mobile input without a journal steers text to the selected session', async () => {
+    const calls: SteerSubmissionRequest[] = []
     const hrcClient = makeHrcClient({
       sessions: [OTHER_SESSION, SESSION],
       runtimes: [RUNTIME],
-      onDeliver: (call) => calls.push(call),
+      onSteer: (call) => calls.push(call),
     })
 
     await withWiredServer(
@@ -182,9 +170,10 @@ describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
         expect(body.clientInputId).toBe('cli-1')
         expect(calls).toEqual([
           {
-            selectorSessionRef: 'agent:cody:project:agent-spaces/lane:main',
-            text: 'hello world',
-            enter: true,
+            target: 'agent:cody:project:agent-spaces/lane:main',
+            body: 'hello world',
+            origin: { principalRef: 'agent:lance' },
+            idempotencyKey: `mobile-input:${HOST_SESSION_ID}:cli-1`,
           },
         ])
       },
@@ -192,7 +181,7 @@ describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
     )
   })
 
-  test('mobile input returns 422 input_failed carrying the HRC delivery error', async () => {
+  test('mobile input without a journal returns uncertainty on a transport failure', async () => {
     const hrcClient = makeHrcClient({
       sessions: [SESSION],
       runtimes: [RUNTIME],
@@ -206,7 +195,7 @@ describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
           path: `/v1/mobile/sessions/${HOST_SESSION_ID}/input`,
           body: { clientInputId: 'cli-2', text: 'hello' },
         })
-        expect(response.status).toBe(422)
+        expect(response.status).toBe(409)
         const body = await json<{
           ok: boolean
           code: string
@@ -214,9 +203,8 @@ describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
           message: string
         }>(response)
         expect(body.ok).toBe(false)
-        expect(body.code).toBe('input_failed')
+        expect(body.code).toBe('input_uncertain')
         expect(body.clientInputId).toBe('cli-2')
-        expect(body.message).toBe('boom')
       },
       { hrcClient }
     )
@@ -245,7 +233,7 @@ describe('POST /v1/mobile/sessions/:hostSessionId/input', () => {
     )
   })
 
-  test('refuses remote projection literal input before invoking local HRC methods', async () => {
+  test('refuses remote projection input before invoking local HRC methods', async () => {
     let getSessionCalls = 0
     const hrcClient = {
       getSession: async () => {

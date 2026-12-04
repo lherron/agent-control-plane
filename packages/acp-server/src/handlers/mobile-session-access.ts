@@ -4,6 +4,7 @@ import {
   type HrcFence,
   type HrcRuntimeSnapshot,
   type HrcSessionRecord,
+  parseFence,
   splitSessionRef,
 } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
@@ -430,7 +431,7 @@ function imageCaption(text: string): string {
   return text
 }
 
-function literalRefusal(error: unknown): MobileInputFailure | undefined {
+function terminalInputRefusal(error: unknown): MobileInputFailure | undefined {
   if (!(error instanceof HrcDomainError)) return undefined
   switch (error.code) {
     case 'stale_context':
@@ -453,37 +454,90 @@ function literalRefusal(error: unknown): MobileInputFailure | undefined {
   }
 }
 
-async function confirmImageAdmission(
+async function deliverMobileTerminalInput(
   hrc: AcpHrcClient,
-  hostSessionId: string,
-  generation: number,
-  runId: string
-): Promise<'accepted' | 'refused' | 'uncertain'> {
-  const { events } = await hrc.tailEvents({
-    hostSessionId,
-    generation,
-    runId,
-    eventKind: 'submission.admission',
-    limit: 10,
-  })
-  const admission = events.find(
-    (event) =>
-      event.hostSessionId === hostSessionId &&
-      event.generation === generation &&
-      event.runId === runId &&
-      event.eventKind === 'submission.admission' &&
-      isRecord(event.payload) &&
-      event.payload['door'] === 'literal-flush' &&
-      event.payload['outcome'] === 'routed'
-  )
-  if (!isRecord(admission?.payload)) return 'uncertain'
-  switch (admission.payload['routeOutcome']) {
-    case 'accepted':
-      return 'accepted'
-    case 'rejected_unlanded':
-      return 'refused'
-    default:
-      return 'uncertain'
+  session: HrcSessionRecord,
+  body: Record<string, unknown>,
+  clientInputId: string,
+  text: string
+): Promise<{ runId?: string; inputApplicationId?: string } | MobileInputFailure> {
+  const { hostSessionId, generation, scopeRef, laneRef } = session
+  const target = sessionRef(scopeRef, laneRef.replace(/^lane:/, ''))
+  const idempotencyKey = `mobile-input:${hostSessionId}:${clientInputId}`
+  const rawFence = body['fences']
+  const fences =
+    typeof rawFence === 'object' && rawFence !== null ? (rawFence as HrcFence) : undefined
+
+  try {
+    if (body['enter'] === false) {
+      const reply = await hrc.deliverLiteralBySelector({
+        selector: { sessionRef: target },
+        text,
+        enter: false,
+        idempotencyKey,
+        ...(fences === undefined ? {} : { fences }),
+      })
+      if (reply.uncertain || !reply.delivered) return INPUT_UNCERTAIN
+      return reply.inputApplicationId === undefined
+        ? {}
+        : { inputApplicationId: reply.inputApplicationId }
+    }
+
+    // By-host lookup also returns archived generations. Steer resolves the current
+    // generation by session ref, so refuse old hosts and check fences before sending.
+    const fence = parseFence(fences)
+    if (
+      session.status !== 'active' ||
+      (fence.expectedHostSessionId !== undefined &&
+        fence.expectedHostSessionId !== hostSessionId) ||
+      (fence.expectedGeneration !== undefined && fence.expectedGeneration !== generation)
+    ) {
+      return STALE_CONTEXT
+    }
+
+    const reply = await hrc.steer({
+      target,
+      body: text,
+      origin: { principalRef: 'agent:lance' },
+      idempotencyKey,
+    })
+    const disposition = reply.disposition
+    const type = disposition?.type
+    const reason =
+      reply.reason ??
+      (disposition?.type === 'rejected' || disposition?.type === 'lost'
+        ? disposition.reason
+        : type === 'expired' || type === 'cancelled'
+          ? type
+          : undefined)
+    if (
+      reply.admission === 'rejected' ||
+      type === 'rejected' ||
+      type === 'lost' ||
+      type === 'expired' ||
+      type === 'cancelled'
+    ) {
+      return {
+        status: 422,
+        code: 'input_refused',
+        message: reason ?? 'HRC refused this input.',
+        ...(reason === undefined ? {} : { reason }),
+      }
+    }
+    if (reply.admission !== 'admitted') return INPUT_UNCERTAIN
+    // The fence pre-check can race with rotation. The receipt still acknowledges
+    // delivery, but a successor's run cannot identify a frame on the requested host.
+    if (
+      'runId' in reply &&
+      reply.hostSessionId === hostSessionId &&
+      reply.generation === generation &&
+      typeof reply.runId === 'string'
+    ) {
+      return { runId: reply.runId }
+    }
+    return {}
+  } catch (error) {
+    return terminalInputRefusal(error) ?? INPUT_UNCERTAIN
   }
 }
 
@@ -497,14 +551,8 @@ async function deliverLegacyMobileText(
   try {
     const { record, runtime } = await resolveMobileSessionByHostSessionId(hrcClient, hostSessionId)
     if (isMobileDesktopRuntime(runtime)) return inputError(INPUT_UNAVAILABLE, clientInputId)
-    await hrcClient.deliverLiteralBySelector({
-      selector: { sessionRef: sessionRef(record.scopeRef, record.laneRef) },
-      text,
-      enter: body['enter'] !== false,
-      ...(typeof body['fences'] === 'object' && body['fences'] !== null
-        ? { fences: body['fences'] as HrcFence }
-        : {}),
-    })
+    const delivery = await deliverMobileTerminalInput(hrcClient, record, body, clientInputId, text)
+    if ('code' in delivery) return inputError(delivery, clientInputId)
     return json({ ok: true, clientInputId, acceptedAt: new Date().toISOString() })
   } catch (error) {
     return inputError(
@@ -616,7 +664,7 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
           : STALE_CONTEXT
       )
     }
-    const { generation, scopeRef, laneRef } = target.record
+    const { generation } = target.record
     const desktop = record.queue !== undefined || isMobileDesktopRuntime(target.runtime)
     let queueFences: HrcFence | undefined
     if (desktop) {
@@ -668,50 +716,18 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
       return await dispatchMobileQueue(hrc, store, host, delivery, queueFences)
     }
 
-    let runId: string | undefined
-    try {
-      const reply = await hrc.deliverLiteralBySelector({
-        selector: {
-          sessionRef: sessionRef(
-            scopeRef,
-            image === undefined ? laneRef : laneRef.replace(/^lane:/, '')
-          ),
-        },
-        text: prepared.deliveredText ?? text,
-        enter: body['enter'] !== false,
-        idempotencyKey: `mobile-input:${host}:${clientInputId}`,
-        ...(image !== undefined
-          ? { fences: image.fences }
-          : typeof body['fences'] === 'object' && body['fences'] !== null
-            ? { fences: body['fences'] as HrcFence }
-            : {}),
-      })
-      if (reply.inputApplicationId !== undefined)
-        outcome.inputApplicationId = reply.inputApplicationId
-      if (reply.uncertain || !reply.delivered) return finish(INPUT_UNCERTAIN)
-      if (image !== undefined) {
-        runId = reply.runId
-        if (
-          reply.hostSessionId !== host ||
-          reply.generation !== generation ||
-          runId === undefined
-        ) {
-          return finish(INPUT_UNCERTAIN)
-        }
-        const admission = await confirmImageAdmission(hrc, host, generation, runId)
-        if (admission === 'refused') {
-          return finish({
-            status: 422,
-            code: 'input_refused',
-            message: 'The terminal broker refused this input.',
-          })
-        }
-        if (admission === 'uncertain') return finish(INPUT_UNCERTAIN)
-      }
-    } catch (error) {
-      return finish(literalRefusal(error) ?? INPUT_UNCERTAIN)
-    }
+    const delivery = await deliverMobileTerminalInput(
+      hrc,
+      target.record,
+      body,
+      clientInputId,
+      prepared.deliveredText ?? text
+    )
+    if ('code' in delivery) return finish(delivery)
+    if (delivery.inputApplicationId !== undefined)
+      outcome.inputApplicationId = delivery.inputApplicationId
 
+    const runId = image === undefined ? undefined : delivery.runId
     const acceptedAt = new Date().toISOString()
     const timelineIdentity =
       runId === undefined
