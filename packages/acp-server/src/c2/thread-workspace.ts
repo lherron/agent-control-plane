@@ -654,29 +654,39 @@ function threadTimeline(
 export async function workspaceDetail(
   work: WorkClient,
   thread: Thread,
-  project: string | null,
-  projects: readonly TimelineProject[],
-  seat: { scopeRef: string; state: string; canOpen: boolean } | null,
+  presentation: Promise<{
+    project: string | null
+    projects: readonly TimelineProject[]
+    seat: { scopeRef: string; state: string; canOpen: boolean } | null
+  }>,
   artifactExists: (ref: string, task: Thread | undefined) => Promise<boolean>
 ) {
   const ids = covers(thread)
-  const [comments, room, progressExt, evidence, fixture, actions, coveredTasks] = await Promise.all(
-    [
-      recentComments(work, thread.id, 250),
-      maybe(
-        work.wrkq.room.logView({
-          room: thread.roomLocator ?? thread.id,
-          task: thread.id,
-          limit: 100,
-        })
-      ),
-      workspaceExtension(work, thread.id, 'progress'),
-      workspaceExtension(work, thread.id, 'evidence'),
-      workspaceExtension(work, thread.id, 'fixture'),
-      workspaceExtension(work, thread.id, 'actions'),
-      mapLimit(ids.slice(0, TIMELINE_TASK_LIMIT), 5, (id) => taskRecord(work, id)),
-    ]
-  )
+  const [
+    { project, projects, seat },
+    comments,
+    room,
+    progressExt,
+    evidence,
+    fixture,
+    actions,
+    coveredTasks,
+  ] = await Promise.all([
+    presentation,
+    recentComments(work, thread.id, 250),
+    maybe(
+      work.wrkq.room.logView({
+        room: thread.roomLocator ?? thread.id,
+        task: thread.id,
+        limit: 100,
+      })
+    ),
+    workspaceExtension(work, thread.id, 'progress'),
+    workspaceExtension(work, thread.id, 'evidence'),
+    workspaceExtension(work, thread.id, 'fixture'),
+    workspaceExtension(work, thread.id, 'actions'),
+    mapLimit(ids.slice(0, TIMELINE_TASK_LIMIT), 5, (id) => taskRecord(work, id)),
+  ])
   const tasks = coveredTasks.slice(0, 10)
   const entries = validOutputs(thread, evidence)
   const visibleTasks = new Set(ids.slice(0, 10))

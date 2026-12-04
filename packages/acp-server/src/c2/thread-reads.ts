@@ -335,7 +335,7 @@ const WORKSPACE_SEAT_STATES: Record<string, string> = {
   'Seat idle': 'idle',
 }
 
-async function workspaceBody(
+async function workspacePresentation(
   ctx: ThreadContext,
   work: WorkClient,
   thread: Thread,
@@ -377,16 +377,26 @@ async function workspaceBody(
   const project = registry.find(
     (row) => row.id === thread.covers?.container || row.slug === thread.covers?.container
   )
-  return Promise.all([
-    workspaceDetail(
-      work,
-      thread,
+  return {
+    project:
       project?.slug ?? (binding?.coverageFromOwner ? null : (scopeRef?.split(':')[3] ?? null)),
-      registry,
-      projected,
-      (ref, task) => threadArtifactExists(work, thread, ref, task)
+    projects: registry,
+    seat: projected,
+    dedicated: Boolean(bare),
+  }
+}
+
+function workspaceBody(ctx: ThreadContext, work: WorkClient, thread: Thread, packetOnly: boolean) {
+  const presentation = workspacePresentation(ctx, work, thread, packetOnly)
+  return Promise.all([
+    workspaceDetail(work, thread, presentation, (ref, task) =>
+      threadArtifactExists(work, thread, ref, task)
     ),
-    packetOnly ? null : readyToComplete(ctx, work, thread, scopeRef, Boolean(bare)),
+    packetOnly
+      ? null
+      : presentation.then(({ seat, dedicated }) =>
+          readyToComplete(ctx, work, thread, seat?.scopeRef ?? null, dedicated)
+        ),
   ])
 }
 

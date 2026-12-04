@@ -231,15 +231,11 @@ async function readGraph(
   thread: Thread,
   reader: ReturnType<typeof taskReaders>
 ): Promise<Graph> {
-  const [working, companion] = await Promise.allSettled([
+  const bindings = Promise.allSettled([
     seatRecord(work, thread.id),
     vestaCompanionRecord(work, thread.id),
   ])
-  const bindingsKnown = working.status === 'fulfilled' && companion.status === 'fulfilled'
-  const roots = [working, companion].flatMap((result) =>
-    result.status === 'fulfilled' && result.value ? [result.value] : []
-  )
-  let complete = bindingsKnown
+  let complete = true
   const tasks = new Map<string, TaskSelector>()
   const seen = new Set<string>()
   let next = thread.covers?.tasks ?? []
@@ -272,12 +268,16 @@ async function readGraph(
       })
     ).flat()
   }
+  const [working, companion] = await bindings
+  const roots = [working, companion].flatMap((result) =>
+    result.status === 'fulfilled' && result.value ? [result.value] : []
+  )
   return {
     id: thread.id,
     working: working.status === 'fulfilled' ? working.value : null,
     roots,
     tasks,
-    complete,
+    complete: complete && working.status === 'fulfilled' && companion.status === 'fulfilled',
     workingKnown: working.status === 'fulfilled',
   }
 }
@@ -567,6 +567,30 @@ function hasTaskIdentity(origin: Origin, graph: Graph) {
   return taskId !== undefined && graph.tasks.get(taskId)?.projectId === projectId
 }
 
+const DETAIL_GRAPH_HINT_LIMIT = 16
+
+export type DetailGraphHints = Map<string, Graph>
+
+function rememberDetailGraph(hints: DetailGraphHints, id: string, graph: Graph | undefined) {
+  hints.delete(id)
+  if (!graph?.complete) return
+  if (hints.size >= DETAIL_GRAPH_HINT_LIMIT) {
+    const oldest = hints.keys().next().value
+    if (oldest !== undefined) hints.delete(oldest)
+  }
+  hints.set(id, graph)
+}
+
+function sameSelectors(previous: Graph, current: Graph): boolean {
+  return (
+    previous.id === current.id &&
+    previous.roots.length === current.roots.length &&
+    previous.roots.every((root, index) => root === current.roots[index]) &&
+    previous.tasks.size === current.tasks.size &&
+    [...previous.tasks].every(([id, task]) => current.tasks.get(id)?.projectId === task.projectId)
+  )
+}
+
 export async function joinThreadCards(
   hrc: AcpHrcClient,
   work: WorkClient,
@@ -574,9 +598,18 @@ export async function joinThreadCards(
   node: string,
   selected?: readonly Thread[],
   onlyOrigin?: string,
-  localDisplayDeadline?: number
+  localDisplayDeadline?: number,
+  detailGraphHints?: DetailGraphHints
 ): Promise<ThreadCardsInput> {
   const readers = taskReaders(work)
+  const detailThread = selected?.length === 1 ? selected[0] : undefined
+  const hintId = localDisplayDeadline !== undefined && !onlyOrigin ? detailThread?.id : undefined
+  const previous = hintId && detailGraphHints?.get(hintId)
+  // The hint only schedules an early owner read. This request still rebuilds
+  // the graph and can use that observation only after verifying its selectors.
+  const early = previous
+    ? graphCandidates(hrc, [previous], localDisplayDeadline).catch(() => undefined)
+    : undefined
   const graphReads = mapLimit(
     (selected ?? (await listWorkstreams(work, { summary: true }))).filter(
       (thread) => thread.state === 'open' && THREAD_ID.test(thread.id)
@@ -587,9 +620,13 @@ export async function joinThreadCards(
   const graphs = await (localDisplayDeadline === undefined
     ? graphReads
     : withinOwnerRead(graphReads, localDisplayDeadline))
+  const current = graphs[0]
+  if (hintId && detailGraphHints) rememberDetailGraph(detailGraphHints, hintId, current)
+  const reused =
+    previous && current?.complete && sameSelectors(previous, current) ? await early : undefined
   const found: GraphRead = onlyOrigin
     ? { items: new Map(), complete: true }
-    : await graphCandidates(hrc, graphs, localDisplayDeadline)
+    : (reused ?? (await graphCandidates(hrc, graphs, localDisplayDeadline)))
   const input = ordinaryCardsInput(await ordinary)
   const allowed = ordinaryCardPredicate(input)
   const tags = new Set(graphs.flatMap((graph) => [graph.id, ...graph.tasks.keys()]))

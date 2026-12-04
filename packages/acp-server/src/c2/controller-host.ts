@@ -44,6 +44,7 @@ import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js
 import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
+  type DetailGraphHints,
   type ThreadCardsInput,
   cardsDisplayDeadline,
   checkThreadCardAdmission,
@@ -390,6 +391,7 @@ export function createC2Service(
     log: (line) => log('c2.host', { line }),
   })
   const canJoin = workClient !== undefined && hrcClient.readMemberContinuities !== undefined
+  const detailGraphHints: DetailGraphHints = new Map()
   async function ordinaryInput(): Promise<Input> {
     const [seats, annotations] = await Promise.all([host.seats(), host.annotations()])
     return {
@@ -440,7 +442,8 @@ export function createC2Service(
         node,
         threads,
         undefined,
-        deadline
+        deadline,
+        view === 'detail' ? detailGraphHints : undefined
       )
       if (await observed) return joined
       return {
