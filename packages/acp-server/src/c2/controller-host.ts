@@ -432,9 +432,7 @@ export function createC2Service(
         status.node.nodeId,
         threads,
         undefined,
-        view && deadline !== undefined
-          ? { view, deadline, peers: (status.node.peers ?? []).map((peer) => peer.nodeId) }
-          : undefined
+        deadline
       )
       if (observed) return joined
       return {
