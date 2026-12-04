@@ -49,10 +49,10 @@ export const EXPECTED_CONSUMER_PRODUCERS = [
   },
   {
     setName: 'hrc',
-    setVersion: '0.5.13-dev.20261203201434',
+    setVersion: '0.5.13-dev.20261203210452',
     repository: 'hrc-runtime',
     canonicalRemote: 'git@github.com:lherron/hrc-runtime.git',
-    sourceCommit: 'db0574af4fc8f3e8dab96de5d34a364eda4a3031',
+    sourceCommit: '9f424df7acf1dbb9337fa5386c05e38f1e0ba174',
   },
 ] as const satisfies readonly ExpectedConsumerProducer[]
 

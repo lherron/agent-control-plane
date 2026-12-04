@@ -19,8 +19,8 @@
     "acp-state-store": "*",
     "agent-scope": "0.1.1-dev.20261203120020",
     "coordination-substrate": "*",
-    "hrc-core": "0.5.13-dev.20261203201434",
-    "hrc-sdk": "0.5.13-dev.20261203201434",
+    "hrc-core": "0.5.13-dev.20261203210452",
+    "hrc-sdk": "0.5.13-dev.20261203210452",
     "spaces-runtime": "0.1.1-dev.20261203120020"
   },
   "devDependencies": {

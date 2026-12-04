@@ -59,7 +59,7 @@
         "acp-interface-store": "*",
         "acp-ops-projection": "*",
         "acp-server": "*",
-        "agent-action-render": "0.5.13-dev.20261203201434",
+        "agent-action-render": "0.5.13-dev.20261203210452",
         "agent-scope": "0.1.1-dev.20261203120020",
         "chalk": "^5.6.2",
         "cli-kit": "0.1.1-dev.20261203120020",
@@ -109,8 +109,8 @@
         "acp-state-store": "*",
         "agent-scope": "0.1.1-dev.20261203120020",
         "coordination-substrate": "*",
-        "hrc-core": "0.5.13-dev.20261203201434",
-        "hrc-sdk": "0.5.13-dev.20261203201434",
+        "hrc-core": "0.5.13-dev.20261203210452",
+        "hrc-sdk": "0.5.13-dev.20261203210452",
         "spaces-runtime": "0.1.1-dev.20261203120020",
       },
       "devDependencies": {
@@ -136,8 +136,8 @@
       "name": "acp-ops-projection",
       "version": "0.1.0",
       "dependencies": {
-        "agent-action-render": "0.5.13-dev.20261203201434",
-        "hrc-core": "0.5.13-dev.20261203201434",
+        "agent-action-render": "0.5.13-dev.20261203210452",
+        "hrc-core": "0.5.13-dev.20261203210452",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -173,8 +173,8 @@
         "agent-scope": "0.1.1-dev.20261203120020",
         "ajv": "8.20.0",
         "coordination-substrate": "*",
-        "hrc-core": "0.5.13-dev.20261203201434",
-        "hrc-sdk": "0.5.13-dev.20261203201434",
+        "hrc-core": "0.5.13-dev.20261203210452",
+        "hrc-sdk": "0.5.13-dev.20261203210452",
         "spaces-aspc": "0.1.1-dev.20261203120020",
         "spaces-aspc-protocol": "0.1.1-dev.20261203120020",
         "spaces-runtime": "0.1.1-dev.20261203120020",
@@ -192,7 +192,7 @@
         "acp-core": "*",
         "agent-scope": "0.1.1-dev.20261203120020",
         "better-sqlite3": "^11.10.0",
-        "hrc-core": "0.5.13-dev.20261203201434",
+        "hrc-core": "0.5.13-dev.20261203210452",
       },
       "devDependencies": {
         "@types/better-sqlite3": "^7.6.12",
@@ -251,10 +251,10 @@
         "acp-core": "*",
         "acp-interface-store": "*",
         "acp-ops-projection": "*",
-        "agent-action-render": "0.5.13-dev.20261203201434",
+        "agent-action-render": "0.5.13-dev.20261203210452",
         "agent-scope": "0.1.1-dev.20261203120020",
         "discord.js": "^14.16.0",
-        "hrc-frame-render": "0.5.13-dev.20261203201434",
+        "hrc-frame-render": "0.5.13-dev.20261203210452",
         "spaces-aspc-protocol": "0.1.1-dev.20261203120020",
         "spaces-runtime": "0.1.1-dev.20261203120020",
       },
@@ -271,8 +271,8 @@
       },
       "dependencies": {
         "agent-scope": "0.1.1-dev.20261203120020",
-        "hrc-core": "0.5.13-dev.20261203201434",
-        "hrc-sdk": "0.5.13-dev.20261203201434",
+        "hrc-core": "0.5.13-dev.20261203210452",
+        "hrc-sdk": "0.5.13-dev.20261203210452",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -288,7 +288,7 @@
       "dependencies": {
         "acp-core": "*",
         "agent-scope": "0.1.1-dev.20261203120020",
-        "hrc-sdk": "0.5.13-dev.20261203201434",
+        "hrc-sdk": "0.5.13-dev.20261203210452",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -324,13 +324,13 @@
   },
   "overrides": {
     "@types/bun": "1.4.5",
-    "agent-action-render": "0.5.13-dev.20261203201434",
+    "agent-action-render": "0.5.13-dev.20261203210452",
     "agent-scope": "0.1.1-dev.20261203120020",
     "agent-spaces": "0.1.1-dev.20261203120020",
     "cli-kit": "0.1.1-dev.20261203120020",
-    "hrc-core": "0.5.13-dev.20261203201434",
-    "hrc-frame-render": "0.5.13-dev.20261203201434",
-    "hrc-sdk": "0.5.13-dev.20261203201434",
+    "hrc-core": "0.5.13-dev.20261203210452",
+    "hrc-frame-render": "0.5.13-dev.20261203210452",
+    "hrc-sdk": "0.5.13-dev.20261203210452",
     "spaces-aspc": "0.1.1-dev.20261203120020",
     "spaces-aspc-protocol": "0.1.1-dev.20261203120020",
     "spaces-config": "0.1.1-dev.20261203120020",
@@ -810,7 +810,7 @@
 
     "adapter-jsonrpc-stdio": ["adapter-jsonrpc-stdio@0.0.0-dev.20261023124042", "http://mini:4873/adapter-jsonrpc-stdio/-/adapter-jsonrpc-stdio-0.0.0-dev.20261023124042.tgz", { "dependencies": { "cap-rpc": "0.0.0-dev.20261023124042", "capability-protocol": "0.0.0-dev.20261023124042", "invoke-engine": "0.0.0-dev.20261023124042" } }, "sha512-iOrLIG8azV8lkpVZkZ8Q0YqLlNWIUaBHuoRQUUV8KBGUNJXtSuKEO6JTg5Nt6j7VAuHeN09FhWRJ6Rsy3bbFZQ=="],
 
-    "agent-action-render": ["agent-action-render@0.5.13-dev.20261203201434", "http://mini:4873/agent-action-render/-/agent-action-render-0.5.13-dev.20261203201434.tgz", {}, "sha512-jhVR3QvPpK5rmhBtpp6MQ8hwNdPJWB8gC35ABlExyaJqhhSlqK9msHsIgOxU0oCayc81dWIkpsrj2zxmb7uRqw=="],
+    "agent-action-render": ["agent-action-render@0.5.13-dev.20261203210452", "http://mini:4873/agent-action-render/-/agent-action-render-0.5.13-dev.20261203210452.tgz", {}, "sha512-PlNdaiBE2Bbgpo79il5wXKbJ0R4D814PUevjmRepoizs4Fg4SG699Zlv1JTNT0XpO5iXMtJADurt6bHeIZIKlg=="],
 
     "agent-base": ["agent-base@9.0.0", "http://mini:4873/agent-base/-/agent-base-9.0.0.tgz", {}, "sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA=="],
 
@@ -1006,11 +1006,11 @@
 
     "hosted-git-info": ["hosted-git-info@9.0.3", "http://mini:4873/hosted-git-info/-/hosted-git-info-9.0.3.tgz", { "dependencies": { "lru-cache": "^11.1.0" } }, "sha512-Hc+ghLoSt6QaYZUv0WBiIvmMDZuZZ7oaDvdH8MbfOO4lOsxdXLEvuC6ePoGs9H1X9oCLyq6+NVN0MKqD+ydxyg=="],
 
-    "hrc-core": ["hrc-core@0.5.13-dev.20261203201434", "http://mini:4873/hrc-core/-/hrc-core-0.5.13-dev.20261203201434.tgz", { "dependencies": { "agent-scope": "latest", "spaces-runtime-contracts": "latest" } }, "sha512-vCcwqk6cI5n7bDjSiK8t1uzeY51YAHQx8hFWAYNVmunhzmANHFwNLT+8Br3MKMCcDNN8fDjrD4UBrx4oQa4PAw=="],
+    "hrc-core": ["hrc-core@0.5.13-dev.20261203210452", "http://mini:4873/hrc-core/-/hrc-core-0.5.13-dev.20261203210452.tgz", { "dependencies": { "agent-scope": "latest", "spaces-runtime-contracts": "latest" } }, "sha512-w7KwwM/08M69zpgifjMeOXmDzeq1ZCQJUZr6eEeBs1KV9Do2DTPCTU+jpw6W22Bme+bwcGc9y9hAEdv9bNADvg=="],
 
-    "hrc-frame-render": ["hrc-frame-render@0.5.13-dev.20261203201434", "http://mini:4873/hrc-frame-render/-/hrc-frame-render-0.5.13-dev.20261203201434.tgz", { "dependencies": { "agent-action-render": "0.5.13-dev.20261203201434", "agent-scope": "latest" } }, "sha512-fnRCZO3J8A6D9VLZq91o4XJXaf4Td2PXGpSDxyDAAgr04p+mFgZy+DQ03lgyvQtGohNiw/FK/9NgELV0NsCyyQ=="],
+    "hrc-frame-render": ["hrc-frame-render@0.5.13-dev.20261203210452", "http://mini:4873/hrc-frame-render/-/hrc-frame-render-0.5.13-dev.20261203210452.tgz", { "dependencies": { "agent-action-render": "0.5.13-dev.20261203210452", "agent-scope": "latest" } }, "sha512-X3ogytM1YroXHTz4mLv84zfwHGNuRw61NW4RnmrhNTiv1jeoX5zO/IIMeQwrcABX8XW16cylJBguUX7ARo9zhA=="],
 
-    "hrc-sdk": ["hrc-sdk@0.5.13-dev.20261203201434", "http://mini:4873/hrc-sdk/-/hrc-sdk-0.5.13-dev.20261203201434.tgz", { "dependencies": { "agent-scope": "latest", "hrc-core": "0.5.13-dev.20261203201434", "spaces-harness-broker-protocol": "latest" } }, "sha512-kn26LWmbKBcD7BaL9hJYYW0YpGl0f6jnaXfJ82hqnw6P7JgATdo59871OZ3YvoU1gkOJl+xdh6bBhOOiYrtv8w=="],
+    "hrc-sdk": ["hrc-sdk@0.5.13-dev.20261203210452", "http://mini:4873/hrc-sdk/-/hrc-sdk-0.5.13-dev.20261203210452.tgz", { "dependencies": { "agent-scope": "latest", "hrc-core": "0.5.13-dev.20261203210452", "spaces-harness-broker-protocol": "latest" } }, "sha512-PgCGNzu1xuJHyjygCQib/X96bkOXVPx3FHmE4t0e4mARrWwdyl5PSrTU+nxVYwSWpzqIaxhmb95Uvl4sIltWtA=="],
 
     "hrc-viewer": ["hrc-viewer@workspace:packages/hrc-viewer"],
 
