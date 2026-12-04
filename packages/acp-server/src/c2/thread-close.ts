@@ -1,9 +1,11 @@
 /** Closing a thread: commit the outcome, then retire its seats and tell those who should know. */
+import { createHash } from 'node:crypto'
 import type { WorkClient } from '@wrkq/client'
+import { writeLogLine } from 'acp-core'
 import { mapLimit } from './hrc-adapter.js'
 import { seatRecord, threadVestaScope, vestaCompanionRecord } from './thread-bindings.js'
 import { mailThreadSeat } from './thread-bookmarks.js'
-import type { ThreadContext } from './thread-context.js'
+import { type ThreadContext, type ThreadsDeps, threadContext } from './thread-context.js'
 import { openExchangeProposals, readExchanges, vestaScope } from './thread-exchanges.js'
 import {
   type ThreadSeat,
@@ -26,112 +28,244 @@ import {
 import { scopeProject } from './thread-seat-start.js'
 import { sequenceThread } from './thread-sequence.js'
 
-/** Seats on the thread before the close: its own seat, else the bookmarks. */
-async function observeCloseSeats(ctx: ThreadContext, work: WorkClient, thread: Thread) {
-  const scope = await seatRecord(work, thread.id)
-  const seats = await threadSeats(ctx.host(), scope ?? undefined, !scope)
-  return scope
-    ? seats
-    : seats.filter(
-        (seat) => seat.work?.kind === 'workstream' && seat.work.workstreamId === thread.id
-      )
+type CleanupReceipt = {
+  status: 'pending' | 'finished'
+  threadId: string
+  requestId: string
+  expectEtag: number
+  outcome: string
+  committedEtag: number
+  completedAt: Thread['completedAt']
+  beforeMs: number
+  scope: string | null
+  workspace: boolean
+  response: Awaited<ReturnType<typeof buildCloseResponse>>
 }
 
-async function captureCloseSeats(fresh: boolean, observe: () => Promise<ThreadSeat[]>) {
-  if (!fresh) return { seats: null, error: null }
+type CleanupJob = { key: string; receipt: CleanupReceipt }
+
+function readCleanupReceipt(saved: string | null | undefined): CleanupReceipt | undefined {
+  return saved ? (JSON.parse(saved) as CleanupReceipt) : undefined
+}
+
+const cleanupPrefix = 'close-cleanup:'
+const pendingCleanup = { status: 'pending', ok: false, reason: 'pending' } as const
+const runningCleanup = new WeakMap<object, Map<string, Promise<void>>>()
+const elapsed = (startedAt: number) => Math.round(performance.now() - startedAt)
+
+function closeLog(event: string, data: Record<string, unknown>, level: 'info' | 'warn' = 'info') {
+  writeLogLine({ level, component: 'acp-c2', event, data })
+}
+
+function isCurrentClose(
+  current: Thread,
+  closed: { etag: number; completedAt?: string | undefined }
+) {
+  return (
+    current.state === 'completed' &&
+    current.completedAt === closed.completedAt &&
+    current.etag === closed.etag
+  )
+}
+
+function predatesClose(seat: ThreadSeat, beforeMs: number) {
+  const createdAt = Date.parse((seat.runtimeId ? seat.runtimeCreatedAt : seat.createdAt) ?? '')
+  return Number.isFinite(createdAt) && createdAt < beforeMs
+}
+
+async function sendClosureNote(
+  work: WorkClient,
+  id: string,
+  scope: string,
+  text: string,
+  key: string,
+  note = false
+) {
   try {
-    return { seats: await observe(), error: null }
+    await mailThreadSeat(work, id, scope, text, key, note)
   } catch (error) {
-    return { seats: [], error: reason(error) }
+    // A retry can collide with a note older than the recent log, or in the campaign room.
+    const log = await work.wrkq.room.logView({ room: id, task: id })
+    if (log.items.some((item) => item.idempotencyKey === key)) return
+    const campaign = log.room.links.find((link) => link.relation === 'coalesced_into')
+    if (campaign) {
+      const linked = await work.wrkq.room.logView({ room: campaign.key, task: id })
+      if (linked.items.some((item) => item.idempotencyKey === key)) return
+    }
+    throw error
   }
 }
 
-/** Cleanup touches only the runtime seen before the close, or, on replay, one older than it. */
-function closeSeatMatches(observed: ThreadSeat[] | null, current: ThreadSeat, committed: Thread) {
-  if (observed) {
-    return observed.some(
-      (seat) => sameThreadRuntime(seat, current) && seat.workEtag === current.workEtag
+async function cleanClosedThread(
+  ctx: ThreadContext,
+  receipt: CleanupReceipt,
+  phases: Record<string, number>
+) {
+  const { threadId: id, requestId, committedEtag, completedAt, beforeMs, scope } = receipt
+  const work = await ctx.client()
+  const hrc = ctx.host()
+  const stillClosed = async () => {
+    const current = await readThread(work, id)
+    return (
+      isCurrentClose(current, { etag: committedEtag, completedAt }) &&
+      (await seatRecord(work, id)) === scope
     )
   }
-  if (!current.runtimeId) return true
-  const createdAt = Date.parse(current.runtimeCreatedAt ?? '')
-  const completedAt = Date.parse(committed.completedAt ?? '')
-  return Number.isFinite(createdAt) && createdAt < completedAt
-}
+  const bindingStarted = performance.now()
+  const current = await readThread(work, id)
+  const eligible =
+    isCurrentClose(current, { etag: committedEtag, completedAt }) &&
+    (await seatRecord(work, id)) === scope
+  phases['bindingReadMs'] = elapsed(bindingStarted)
+  if (!eligible) return 'superseded'
 
-async function archiveClosedSeat(
-  ctx: ThreadContext,
-  scope: string,
-  committed: Thread,
-  observed: ThreadSeat[] | null,
-  currentClose: () => Promise<boolean>,
-  currentBinding: () => Promise<string | null>
-) {
-  const [seat] = await threadSeats(ctx.host(), scope)
-  if (!seat) return
-  if (
-    !(await currentClose()) ||
-    (await currentBinding()) !== scope ||
-    !closeSeatMatches(observed, seat, committed)
-  )
-    throw new Error('close_cleanup_runtime_changed')
-  await archiveThreadSeat(ctx.host(), seat, `Thread ${committed.id} closed`)
-}
+  const vesta = /^W-\d+$/.test(id) ? threadVestaScope(id) : undefined
+  const discoverStarted = performance.now()
+  const [seats, companion] = await Promise.all([
+    scope === vesta ? [] : threadSeats(hrc, scope ?? undefined, !scope),
+    vesta ? null : vestaCompanionRecord(work, id),
+  ])
+  phases['seatDiscoveryMs'] = elapsed(discoverStarted)
 
-async function archiveClosedCompanion(
-  ctx: ThreadContext,
-  work: WorkClient,
-  committed: Thread,
-  primary: string | null | undefined,
-  observed: ThreadSeat[] | null,
-  currentClose: () => Promise<boolean>
-) {
-  if (primary === threadVestaScope(committed.id)) return
-  const binding = () => vestaCompanionRecord(work, committed.id)
-  const companion = await binding()
-  if (companion) await archiveClosedSeat(ctx, companion, committed, observed, currentClose, binding)
-}
+  async function archive(seat: ThreadSeat | undefined, binding: () => Promise<string | null>) {
+    if (!seat?.runtimeId || !predatesClose(seat, beforeMs)) return
+    const [latest] = await threadSeats(hrc, seat.scopeRef)
+    if (
+      latest &&
+      sameThreadRuntime(seat, latest) &&
+      (await stillClosed()) &&
+      (await binding()) === seat.scopeRef
+    )
+      await archiveThreadSeat(hrc, latest, `Thread ${id} closed`)
+  }
 
-async function clearClosedBookmarks(
-  ctx: ThreadContext,
-  work: WorkClient,
-  committed: Thread,
-  requestId: string,
-  observed: ThreadSeat[] | null,
-  currentClose: () => Promise<boolean>,
-  cleanupRefused: (error: unknown) => void,
-  errors: string[],
-  vestaScope: string | undefined
-) {
-  const id = committed.id
-  try {
-    for (const seat of await threadSeats(ctx.host(), undefined, true)) {
-      if (seat.scopeRef === vestaScope) continue
-      if (seat.work?.kind !== 'workstream' || seat.work.workstreamId !== id) continue
-      try {
-        if (!(await currentClose()) || !closeSeatMatches(observed, seat, committed))
-          throw new Error('close_cleanup_runtime_changed')
-        if ((await ctx.host().getSessionWork?.(seat.scopeRef))?.workEtag !== seat.workEtag)
-          throw new Error('close_cleanup_binding_changed')
-        await writeThreadWork(ctx.host(), seat.scopeRef, { kind: 'none' }, seat.workEtag)
-      } catch (error) {
-        cleanupRefused(error)
+  const archiveStarted = performance.now()
+  if (scope && scope !== vesta) await archive(seats[0], () => seatRecord(work, id))
+  if (companion && companion !== scope) {
+    const [seat] = await threadSeats(hrc, companion)
+    await archive(seat, () => vestaCompanionRecord(work, id))
+  }
+  phases['archiveMs'] = elapsed(archiveStarted)
+
+  const errors: unknown[] = []
+  if (scope && (await stillClosed())) {
+    const noteStarted = performance.now()
+    await sendClosureNote(
+      work,
+      id,
+      `mable@${scopeProject(scope)}:primary`,
+      `Lance closed thread ${id}: ${current.title}. Outcome: ${current.outcome ?? ''}`,
+      `${requestId}:close-note`,
+      true
+    )
+    phases['notesMs'] = elapsed(noteStarted)
+  } else if (!scope) {
+    for (const seat of seats) {
+      if (
+        seat.scopeRef === vesta ||
+        seat.work?.kind !== 'workstream' ||
+        seat.work.workstreamId !== id ||
+        seat.workEtag === undefined ||
+        !predatesClose(seat, beforeMs)
+      )
         continue
-      }
       try {
-        await mailThreadSeat(
+        const [latest] = await threadSeats(hrc, seat.scopeRef)
+        if (
+          !latest ||
+          !sameThreadRuntime(seat, latest) ||
+          !(await stillClosed()) ||
+          (await hrc.getSessionWork?.(seat.scopeRef))?.workEtag !== seat.workEtag
+        )
+          continue
+        const noteStarted = performance.now()
+        await sendClosureNote(
           work,
           id,
           seat.scopeRef,
           `Lance closed thread ${id}.`,
           `${requestId}:closed:${seat.scopeRef}`
         )
+        phases['notesMs'] = (phases['notesMs'] ?? 0) + elapsed(noteStarted)
+        // The note can itself wake a parked seat. Its work fence still protects the bookmark.
+        if (!(await stillClosed())) continue
+        const bindingStarted = performance.now()
+        await writeThreadWork(hrc, seat.scopeRef, { kind: 'none' }, seat.workEtag)
+        phases['bindingWriteMs'] = (phases['bindingWriteMs'] ?? 0) + elapsed(bindingStarted)
       } catch (error) {
-        errors.push(reason(error))
+        errors.push(error)
       }
     }
-  } catch (error) {
-    cleanupRefused(error)
+  }
+  if (errors.length) throw errors[0]
+  return 'completed'
+}
+
+function scheduleCloseCleanup(ctx: ThreadContext, { key, receipt }: CleanupJob): Promise<void> {
+  const journal = ctx.deps.interfaceStore?.c2ThreadRequests
+  if (!journal) return Promise.resolve()
+  let jobs = runningCleanup.get(journal)
+  if (!jobs) {
+    jobs = new Map()
+    runningCleanup.set(journal, jobs)
+  }
+  const running = jobs.get(key)
+  if (running) return running
+  const { threadId, requestId } = receipt
+  const job = new Promise<void>((resolve) => setImmediate(resolve))
+    .then(async () => {
+      const startedAt = performance.now()
+      const phases = {
+        bindingReadMs: 0,
+        seatDiscoveryMs: 0,
+        archiveMs: 0,
+        notesMs: 0,
+        bindingWriteMs: 0,
+      }
+      let outcome: 'completed' | 'superseded' | 'retry_pending' | undefined
+      let failure: string | undefined
+      try {
+        const home = ctx.hrc ?? (await ctx.client())
+        outcome = await sequenceThread(home, threadId, async () => {
+          if (readCleanupReceipt(journal.get(key)?.session_json)?.status !== 'pending') return
+          const result = await cleanClosedThread(ctx, receipt, phases)
+          journal.finish(key, Date.now(), JSON.stringify({ ...receipt, status: 'finished' }))
+          return result
+        })
+      } catch (error) {
+        outcome = 'retry_pending'
+        const code = reason(error)
+        failure = /^[a-zA-Z0-9_]+$/.test(code) ? code : 'close_cleanup_unconfirmed'
+      }
+      if (!outcome) return
+      closeLog(
+        'thread.close.cleanup',
+        {
+          threadId,
+          requestId,
+          ...phases,
+          totalMs: elapsed(startedAt),
+          outcome,
+          ...(failure && { reason: failure }),
+        },
+        failure ? 'warn' : 'info'
+      )
+    })
+    .finally(() => jobs.delete(key))
+  jobs.set(key, job)
+  return job
+}
+
+/** Recover acknowledged closes whose background cleanup was interrupted. */
+export function recoverThreadCloseCleanup(deps: ThreadsDeps) {
+  const journal = deps.interfaceStore?.c2ThreadRequests
+  if (!journal) return
+  const ctx = threadContext(deps)
+  for (const row of journal.pending(cleanupPrefix)) {
+    void scheduleCloseCleanup(ctx, {
+      key: row.request_id,
+      receipt: JSON.parse(row.session_json) as CleanupReceipt,
+    })
   }
 }
 
@@ -170,7 +304,7 @@ type CloseResponse = Awaited<ReturnType<typeof prepareClose>>['response']
 
 const pendingCloseResponses = new WeakMap<object, Map<string, CloseResponse>>()
 
-/** `workspace` closes answer the workspace wire: cleanup, outstanding tasks and open proposals. */
+/** Workspace closes also return the workspace projections and cleanup acknowledgment. */
 export async function closeThread(
   ctx: ThreadContext,
   selector: string,
@@ -183,39 +317,81 @@ export async function closeThread(
     surface?: 'desktop' | 'mobile'
   } = {}
 ) {
+  const startedAt = performance.now()
   const work = await ctx.client()
   const { id } = await readThread(work, selector)
   const outcome = body.outcome?.trim() ? body.outcome : ''
   const home = ctx.hrc ?? work
   const key = JSON.stringify([id, body.requestId, body.expectEtag, outcome, workspace, surface])
+  const cleanupKey =
+    cleanupPrefix +
+    createHash('sha256')
+      .update(JSON.stringify([id, body.requestId]))
+      .digest('hex')
+  const journal = ctx.deps.interfaceStore?.c2ThreadRequests
+  const savedReceipt = () => readCleanupReceipt(journal?.get(cleanupKey)?.session_json)
   let responses = pendingCloseResponses.get(home)
   if (!responses) {
     responses = new Map()
     pendingCloseResponses.set(home, responses)
   }
-  // The owner has committed this exact request. Its replay need not wait on the seat lock.
-  const saved = responses.get(key)
-  if (saved) return saved
-  return sequenceThread(home, id, async () => {
-    const saved = responses.get(key)
-    if (saved) return saved
-    const { response, wake } = await prepareClose(ctx, work, id, body, {
+  const responseCache = responses
+  const phases = { wrkqCloseMs: 0, bindingReadMs: 0, workspaceMs: 0, wakeHandoffMs: 0 }
+  let replay = false
+  const close = async () => {
+    const saved = responseCache.get(key)
+    if (saved) {
+      replay = true
+      return saved
+    }
+    const receipt = savedReceipt()
+    const { response, wake, cleanup } = await prepareClose(ctx, work, id, body, {
       outcome,
       workspace,
       surface,
+      cleanupKey,
+      receipt,
+      phases,
     })
-    if (wake) {
-      responses.set(key, response)
-      deferVestaWake({ threadId: id, requestId: body.requestId, operation: 'close' }, async () => {
-        try {
-          return await sequenceThread(home, id, wake)
-        } finally {
-          responses.delete(key)
-        }
-      })
+    if (wake || cleanup) {
+      responseCache.set(key, response)
+      const handoffStarted = performance.now()
+      const cleaning = cleanup ? scheduleCloseCleanup(ctx, cleanup) : Promise.resolve()
+      if (wake) {
+        deferVestaWake(
+          { threadId: id, requestId: body.requestId, operation: 'close' },
+          async () => {
+            try {
+              return await sequenceThread(home, id, wake)
+            } finally {
+              await cleaning
+              responseCache.delete(key)
+            }
+          }
+        )
+      } else {
+        void cleaning.finally(() => responseCache.delete(key))
+      }
+      phases.wakeHandoffMs = elapsed(handoffStarted)
     }
+    replay = replay || receipt !== undefined
     return response
+  }
+  // A journaled exact replay can read the owner result while recovery holds the seat sequence.
+  const receipt = savedReceipt()
+  const saved = responseCache.get(key)
+  const exact = receipt?.expectEtag === body.expectEtag && receipt.outcome === outcome
+  replay = saved !== undefined || exact
+  const response = saved ?? (exact ? await close() : await sequenceThread(home, id, close))
+  closeLog('thread.close.response', {
+    threadId: id,
+    requestId: body.requestId,
+    surface,
+    ...phases,
+    totalMs: elapsed(startedAt),
+    outcome: replay && response.outcome !== 'conflict' ? 'replayed' : response.outcome,
   })
+  return response
 }
 
 async function prepareClose(
@@ -227,27 +403,56 @@ async function prepareClose(
     outcome,
     workspace,
     surface,
-  }: { outcome: string; workspace: boolean; surface: 'desktop' | 'mobile' }
+    cleanupKey,
+    receipt,
+    phases,
+  }: {
+    outcome: string
+    workspace: boolean
+    surface: 'desktop' | 'mobile'
+    cleanupKey: string
+    receipt: CleanupReceipt | undefined
+    phases: { wrkqCloseMs: number; bindingReadMs: number; workspaceMs: number }
+  }
 ) {
-  const vestaScope = /^W-\d+$/.test(id) ? threadVestaScope(id) : undefined
+  const conflict = async () => ({
+    response: { ok: false, outcome: 'conflict', current: await readThreadView(ctx, id) } as const,
+    wake: undefined,
+    cleanup: undefined,
+  })
+  const effects = (committed: Thread, response: CleanupReceipt['response']) => {
+    const currentClose = async () => isCurrentClose(await readThread(work, id), committed)
+    // The exact Vesta seat documents the closure before the idle sweep retires it.
+    const wake = /^W-\d+$/.test(id)
+      ? () => wakeVestaForClose(ctx, work, committed, body.requestId, surface, currentClose)
+      : undefined
+    const cleanup = receipt?.status === 'pending' ? { key: cleanupKey, receipt } : undefined
+    return { response, cleanup, wake }
+  }
+  if (
+    receipt?.expectEtag === body.expectEtag &&
+    receipt.outcome === outcome &&
+    receipt.workspace === workspace
+  )
+    return effects(receipt.response.thread, receipt.response)
+
   const thread = await readThread(work, id)
   if (
+    !receipt &&
     workspace &&
     thread.state !== 'open' &&
     (thread.state !== 'completed' || thread.etag === body.expectEtag)
   )
-    return {
-      response: { ok: false, outcome: 'conflict', current: await readThreadView(ctx, id) },
-      wake: undefined,
-    }
+    return conflict()
+
+  const journal = ctx.deps.interfaceStore?.c2ThreadRequests
+  if (!journal) throw new Error('close_cleanup_journal_unavailable')
+  const bindingStarted = performance.now()
+  const scope = receipt ? receipt.scope : await seatRecord(work, id)
+  phases.bindingReadMs = elapsed(bindingStarted)
   const fresh = thread.state === 'open' && thread.etag === body.expectEtag
-  const [observed, observedVesta] = await Promise.all([
-    captureCloseSeats(fresh, () => observeCloseSeats(ctx, work, thread)),
-    captureCloseSeats(fresh && !vestaScope, async () => {
-      const scope = await vestaCompanionRecord(work, id)
-      return scope ? threadSeats(ctx.host(), scope) : []
-    }),
-  ])
+  const beforeMs = Date.now()
+  const closeStarted = performance.now()
   let committed: Thread
   try {
     committed = await work.wrkq.task.update({
@@ -258,114 +463,55 @@ async function prepareClose(
       patch: { state: 'completed', outcome },
     })
   } catch (error) {
-    if (ownerConflict(error))
-      return {
-        response: { ok: false, outcome: 'conflict', current: await readThreadView(ctx, id) },
-        wake: undefined,
-      }
+    if (ownerConflict(error)) return conflict()
     throw error
+  } finally {
+    phases.wrkqCloseMs = elapsed(closeStarted)
   }
+
+  const workspaceStarted = performance.now()
+  const response = await buildCloseResponse(ctx, work, committed, scope, workspace)
+  phases.workspaceMs = elapsed(workspaceStarted)
+  if (!receipt) {
+    receipt = {
+      status: 'pending',
+      threadId: id,
+      requestId: body.requestId,
+      expectEtag: body.expectEtag,
+      outcome,
+      committedEtag: committed.etag,
+      completedAt: committed.completedAt,
+      beforeMs: fresh ? beforeMs : Date.parse(committed.completedAt ?? ''),
+      scope,
+      workspace,
+      response,
+    }
+    journal.reserve(cleanupKey, id, Date.now(), JSON.stringify(receipt))
+  }
+  return effects(committed, response)
+}
+
+async function buildCloseResponse(
+  ctx: ThreadContext,
+  work: WorkClient,
+  committed: Thread,
+  scope: string | null,
+  workspace: boolean
+) {
   const errors: string[] = []
-  const cleanupErrors: string[] = []
-  const currentClose = async () => {
-    const current = await readThread(work, id)
-    return (
-      current.state === 'completed' &&
-      current.completedAt === committed.completedAt &&
-      current.etag === committed.etag
-    )
-  }
-  const cleanupRefused = (error: unknown) => {
-    const code = reason(error)
-    cleanupErrors.push(code)
-    errors.push(code)
-  }
-  if (observed.error) cleanupRefused(observed.error)
-  if (observedVesta.error) cleanupRefused(observedVesta.error)
-  let scope: string | null | undefined
-  let cleanupEligible = true
-  try {
-    cleanupEligible = await currentClose()
-  } catch (error) {
-    cleanupRefused(error)
-    cleanupEligible = false
-  }
-  if (cleanupEligible) {
-    try {
-      scope = await seatRecord(work, id)
-    } catch (error) {
-      cleanupRefused(error)
-    }
-  }
-  if (!cleanupEligible) {
-    if (!cleanupErrors.length) cleanupRefused('close_state_changed')
-  } else if (scope) {
-    try {
-      if (scope !== vestaScope)
-        await archiveClosedSeat(ctx, scope, committed, observed.seats, currentClose, () =>
-          seatRecord(work, id)
-        )
-    } catch (error) {
-      cleanupRefused(error)
-    }
-    try {
-      await mailThreadSeat(
-        work,
-        id,
-        `mable@${scopeProject(scope)}:primary`,
-        `Lance closed thread ${id}: ${thread.title}. Outcome: ${committed.outcome ?? ''}`,
-        `${body.requestId}:close-note`,
-        true
-      )
-    } catch (error) {
-      errors.push(reason(error))
-    }
-  } else if (scope === null) {
-    await clearClosedBookmarks(
-      ctx,
-      work,
-      committed,
-      body.requestId,
-      observed.seats,
-      currentClose,
-      cleanupRefused,
-      errors,
-      vestaScope
-    )
-  }
-  if (cleanupEligible && !vestaScope) {
-    try {
-      await archiveClosedCompanion(ctx, work, committed, scope, observedVesta.seats, currentClose)
-    } catch (error) {
-      cleanupRefused(error)
-    }
-  }
-  // The exact Vesta seat documents the closure before the idle sweep retires it.
-  const wake = vestaScope
-    ? () => wakeVestaForClose(ctx, work, committed, body.requestId, surface, currentClose)
-    : undefined
-  const threadResult = workspace
-    ? { ...committed, note: committed.description, seatScopeRef: scope ?? null }
-    : await readThreadView(ctx, id)
-  const outstanding = workspace ? await outstandingTasks(work, committed, errors) : []
-  const openProposals = workspace ? await closeProposals(ctx, work, committed, errors) : []
-  const response = {
+  const [outstanding, openProposals] = workspace
+    ? await Promise.all([
+        outstandingTasks(work, committed, errors),
+        closeProposals(ctx, work, committed, errors),
+      ])
+    : [[], []]
+  return {
     ok: errors.length === 0,
     closed: true,
     outcome: errors.length ? 'seat_refused' : 'closed',
     reasons: errors,
-    thread: threadResult,
-    ...(wake && { vestaWake: pendingVestaWake }),
-    ...(workspace
-      ? {
-          cleanup: {
-            ok: cleanupErrors.length === 0,
-            ...(cleanupErrors[0] ? { reason: cleanupErrors[0] } : {}),
-          },
-          outstandingTasks: outstanding,
-          openProposals,
-        }
-      : {}),
+    thread: { ...committed, note: committed.description, seatScopeRef: scope },
+    ...(/^W-\d+$/.test(committed.id) && { vestaWake: pendingVestaWake }),
+    ...(workspace ? { cleanup: pendingCleanup, outstandingTasks: outstanding, openProposals } : {}),
   }
-  return { response, wake }
 }

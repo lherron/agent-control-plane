@@ -16,6 +16,14 @@ export class C2ThreadRequestRepo {
       .get(requestId) as ThreadOpenRow | undefined
   }
 
+  pending(prefix: string): { request_id: string; session_json: string }[] {
+    return this.context.sqlite
+      .prepare(
+        "SELECT request_id, session_json FROM c2_thread_opens WHERE request_id GLOB ? AND json_extract(session_json, '$.status') = 'pending' ORDER BY recorded_at"
+      )
+      .all(`${prefix}*`) as { request_id: string; session_json: string }[]
+  }
+
   reserve(requestId: string, threadId: string, now: number, receipt?: string): boolean {
     return (
       this.context.sqlite

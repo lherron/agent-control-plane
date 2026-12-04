@@ -18,6 +18,7 @@ export type ThreadSeat = {
   runtimeId?: string | null | undefined
   runtimeStatus?: string | null | undefined
   runtimeCreatedAt?: string | undefined
+  createdAt?: string | undefined
   lastActivityAt?: string
   disposition?: string | null | undefined
   work?: ThreadWork

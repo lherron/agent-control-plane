@@ -3,6 +3,7 @@ import { writeLogLine } from 'acp-core'
 import { isTerminalRuntimeStatus } from 'hrc-core'
 import type { ResolvedAcpServerDeps } from '../deps.js'
 import { hasDedicatedThreadBinding } from './thread-bindings.js'
+import { recoverThreadCloseCleanup } from './thread-close.js'
 import {
   archiveThreadSeat,
   dedicatedThreadId,
@@ -26,6 +27,7 @@ export function startThreadSweep(deps: ResolvedAcpServerDeps): () => void {
     if (!hrc || running) return
     running = true
     try {
+      recoverThreadCloseCleanup(deps)
       const runtimes = await hrc.listRuntimes({ omitState: true })
       const work = await createThreads(deps).client()
       for (const runtime of runtimes) {
@@ -69,6 +71,7 @@ export function startThreadSweep(deps: ResolvedAcpServerDeps): () => void {
       running = false
     }
   }
+  recoverThreadCloseCleanup(deps)
   const timer = setInterval(() => void sweep(), config.threadSweepMs ?? 600_000)
   timer.unref?.()
   return () => clearInterval(timer)

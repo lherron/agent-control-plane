@@ -207,7 +207,11 @@ also require `expectEtag`. Reopen reports its seat result separately from
 the committed open state.
 Close accepts an optional `outcome` string. Omitted and whitespace-only
 outcomes are recorded as empty. A committed close returns HTTP 200 and
-`closed:true` even when seat cleanup fails. Mobile thought saves and
+`closed:true` and `cleanup: {status:"pending",ok:false,reason:"pending"}`.
+ACP records deferred seat cleanup before responding and recovers unfinished
+cleanup after restart. `thread.close.response` logs close, binding and handoff
+timings. `thread.close.cleanup` logs discovery, archive, binding changes,
+closure notes and the outcome. Mobile thought saves and
 W-thread closes return `vestaWake: {status:"pending",ok:false,reason:"pending"}`
 with the committed result. ACP schedules Vesta admission after returning
 the response. Replaying the same request preserves the one-wake key.
