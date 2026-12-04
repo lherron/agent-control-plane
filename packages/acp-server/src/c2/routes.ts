@@ -57,6 +57,9 @@ export const handleC2Snapshot: RouteHandler = async ({ request, url, deps, logFi
       homeReachable: result.reachable,
       itemCount: unchanged ? 0 : feed.length,
       entryCount: unchanged ? 0 : source.body.entries.length,
+      ...(source.memberOwnersComplete !== undefined && {
+        memberOwnersComplete: source.memberOwnersComplete,
+      }),
       ...snapshotFenceCounts(feed, source.body.entries, source.asksReadTimes, Date.now()),
     }
   }

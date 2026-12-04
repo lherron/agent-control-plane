@@ -34,6 +34,7 @@ import { type Thread, listWorkstreams, missingThreadRecord, readThread } from '.
 
 const READ_CONCURRENCY = 8
 const OWNER_READ_MS = 3_000
+const SNAPSHOT_PEER_READ_MS = 750
 // The local graph and origin reads share this budget. Leave time for the
 // workspace response within the mobile detail latency target.
 const DETAIL_READ_MS = 800
@@ -268,7 +269,8 @@ async function readGraph(
 async function discover(
   hrc: AcpHrcClient,
   request: ReadMemberContinuitiesRequest,
-  deadline: number
+  deadline: number,
+  onTimeout?: () => void
 ) {
   const items = new Map<string, MemberContinuityItem>()
   if (!hrc.readMemberContinuities) return { items, complete: false }
@@ -277,7 +279,7 @@ async function discover(
   const consumed = new Set<string>()
   try {
     do {
-      if (Date.now() >= deadline) return { items, complete: false }
+      if (Date.now() >= deadline) throw new OwnerReadTimeout()
       const pending = hrc.readMemberContinuities({
         ...request,
         limit: 100,
@@ -299,7 +301,8 @@ async function discover(
       if (page.nextCursor && page.nextCursor === cursor) return { items, complete: false }
       cursor = page.nextCursor
     } while (cursor)
-  } catch {
+  } catch (error) {
+    if (error instanceof OwnerReadTimeout) onTimeout?.()
     complete = false
   }
   return { items, complete }
@@ -436,6 +439,11 @@ type GraphRead = {
   complete: boolean
 }
 
+export type SnapshotPeerDiscovery = {
+  skipped: ReadonlySet<string>
+  onTimeout(node: string): void
+}
+
 function mergeDiscovery(reads: readonly GraphRead[]): GraphRead {
   const items = new Map<string, MemberContinuityItem>()
   const conflicts = new Set<string>()
@@ -462,11 +470,15 @@ async function readSelectors(
   hrc: AcpHrcClient,
   nodes: readonly string[],
   selectors: readonly ReadMemberContinuitiesRequest[],
-  deadline = Date.now() + OWNER_READ_MS
+  deadline = Date.now() + OWNER_READ_MS,
+  snapshotPeers?: SnapshotPeerDiscovery
 ): Promise<GraphRead> {
+  const peerDeadline = Date.now() + SNAPSHOT_PEER_READ_MS
   return mergeDiscovery(
     await Promise.all(
       nodes.map(async (node) => {
+        const boundedPeer = node === 'local' ? undefined : snapshotPeers
+        if (boundedPeer?.skipped.has(node)) return { items: new Map(), complete: false }
         const pages: GraphRead[] = []
         for (let i = 0; i < selectors.length; i += 150) {
           const group = selectors.slice(i, i + 150)
@@ -479,9 +491,11 @@ async function readSelectors(
                 roleChildrenOf: group.flatMap((part) => part.roleChildrenOf ?? []),
                 workstreamIds: group.flatMap((part) => part.workstreamIds ?? []),
               },
-              deadline
+              boundedPeer ? Math.min(deadline, peerDeadline) : deadline,
+              boundedPeer && (() => boundedPeer.onTimeout(node))
             )
           )
+          if (boundedPeer?.skipped.has(node)) break
         }
         return mergeDiscovery(pages)
       })
@@ -492,7 +506,8 @@ async function readSelectors(
 async function graphCandidates(
   hrc: AcpHrcClient,
   graphs: readonly Graph[],
-  localDisplayDeadline?: number
+  localDisplayDeadline?: number,
+  snapshotPeers?: SnapshotPeerDiscovery
 ): Promise<GraphRead> {
   if (!graphs.length) return { items: new Map(), complete: true }
   // Thread detail and drawer read local questions. The member-cards feed remains federated.
@@ -517,7 +532,8 @@ async function graphCandidates(
       ...[...roots.values()].map((root) => ({ roleChildrenOf: [root] })),
       ...graphs.map((graph) => ({ workstreamIds: [graph.id] })),
     ],
-    localDisplayDeadline
+    localDisplayDeadline,
+    snapshotPeers
   )
   // Work is lane-local. An independently attached parent can give that lane's
   // role child a path even if HRC placed the child's scope on a different node.
@@ -530,7 +546,8 @@ async function graphCandidates(
         hrc,
         nodes,
         attached.map(({ scopeRef, laneRef }) => ({ roleChildrenOf: [{ scopeRef, laneRef }] })),
-        localDisplayDeadline
+        localDisplayDeadline,
+        snapshotPeers
       )
     : { items: new Map(), complete: true }
   const result = mergeDiscovery([first, descendants])
@@ -574,6 +591,21 @@ function sameSelectors(previous: Graph, current: Graph): boolean {
   )
 }
 
+export async function readThreadCardGraphs(work: WorkClient, selected?: readonly Thread[]) {
+  const readers = taskReaders(work)
+  const threads = selected ?? (await listWorkstreams(work, { summary: true }))
+  return mapLimit(
+    threads.filter((thread) => thread.state === 'open' && THREAD_ID.test(thread.id)),
+    READ_CONCURRENCY,
+    (thread) => readGraph(work, thread, readers)
+  )
+}
+
+type JoinedCardsOptions = {
+  snapshotPeers?: SnapshotPeerDiscovery | undefined
+  readGraphs?: (() => ReturnType<typeof readThreadCardGraphs>) | undefined
+}
+
 export async function joinThreadCards(
   hrc: AcpHrcClient,
   work: WorkClient,
@@ -582,9 +614,9 @@ export async function joinThreadCards(
   selected?: readonly Thread[],
   onlyOrigin?: string,
   localDisplayDeadline?: number,
-  detailGraphHints?: DetailGraphHints
+  detailGraphHints?: DetailGraphHints,
+  options?: JoinedCardsOptions
 ): Promise<ThreadCardsInput> {
-  const readers = taskReaders(work)
   const detailThread = selected?.length === 1 ? selected[0] : undefined
   const hintId = localDisplayDeadline !== undefined && !onlyOrigin ? detailThread?.id : undefined
   const previous = hintId && detailGraphHints?.get(hintId)
@@ -593,13 +625,7 @@ export async function joinThreadCards(
   const early = previous
     ? graphCandidates(hrc, [previous], localDisplayDeadline).catch(() => undefined)
     : undefined
-  const graphReads = mapLimit(
-    (selected ?? (await listWorkstreams(work, { summary: true }))).filter(
-      (thread) => thread.state === 'open' && THREAD_ID.test(thread.id)
-    ),
-    READ_CONCURRENCY,
-    (thread) => readGraph(work, thread, readers)
-  )
+  const graphReads = options?.readGraphs?.() ?? readThreadCardGraphs(work, selected)
   const graphs = await (localDisplayDeadline === undefined
     ? graphReads
     : withinOwnerRead(graphReads, localDisplayDeadline))
@@ -609,7 +635,7 @@ export async function joinThreadCards(
     previous && current?.complete && sameSelectors(previous, current) ? await early : undefined
   const found: GraphRead = onlyOrigin
     ? { items: new Map(), complete: true }
-    : (reused ?? (await graphCandidates(hrc, graphs, localDisplayDeadline)))
+    : (reused ?? (await graphCandidates(hrc, graphs, localDisplayDeadline, options?.snapshotPeers)))
   const origins = new Map<string, Origin>()
   let complete = found.complete
   function readOrigins(refs: readonly string[]) {

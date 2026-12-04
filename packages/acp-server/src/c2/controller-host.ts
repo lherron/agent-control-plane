@@ -45,12 +45,14 @@ import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
   type DetailGraphHints,
+  type SnapshotPeerDiscovery,
   type ThreadCardsInput,
   cardsDisplayDeadline,
   checkThreadCardAdmission,
   joinThreadCards,
   ordinaryCardPredicate,
   readCardReceipt,
+  readThreadCardGraphs,
   readyOriginKey,
   unavailableCardsInput,
   withinOwnerRead,
@@ -85,6 +87,7 @@ export const LONG_POLL_MAX_MS = 25_000
 export const SNAPSHOT_FRESH_MS = 5_000
 /** Cold start only: how long a GET waits for the first snapshot before home_unavailable. */
 export const COLD_SNAPSHOT_WAIT_MS = 10_000
+const SNAPSHOT_PEER_HEALTH_WAIT_MS = 3_000
 
 type WireThreadCards = Omit<ThreadCards, 'entries'> & { entries: ReturnType<typeof wireEntry>[] }
 type MemberCardsBatch = {
@@ -103,6 +106,7 @@ type Snapshot = {
   okAt: number
   node: string
   asksReadTimes: ReadonlyMap<string, number>
+  memberOwnersComplete?: boolean
 }
 type FullSnapshot = C2WireBody & {
   ok: true
@@ -392,6 +396,53 @@ export function createC2Service(
   })
   const canJoin = workClient !== undefined && hrcClient.readMemberContinuities !== undefined
   const detailGraphHints: DetailGraphHints = new Map()
+  const skippedPeers = new Set<string>()
+  function snapshotPeerObservation(): SnapshotPeerDiscovery {
+    // Keep the exclusions fixed for this observation even if a probe finishes midway.
+    const skipped = new Set(skippedPeers)
+    return {
+      skipped,
+      onTimeout(node) {
+        skipped.add(node)
+        skippedPeers.add(node)
+        log('c2.snapshot.peer_timed_out', { node })
+      },
+    }
+  }
+  let probingPeers = false
+  let lastPeerProbeAt = Number.NEGATIVE_INFINITY
+  function probeSkippedPeers(): void {
+    if (!skippedPeers.size || probingPeers || performance.now() - lastPeerProbeAt < pollMs) return
+    const skippedAtStart = new Set(skippedPeers)
+    probingPeers = true
+    lastPeerProbeAt = performance.now()
+    void withinOwnerRead(
+      hrcClient.getStatus({ includeSessions: false, includePeerHealth: true }),
+      Date.now() + SNAPSHOT_PEER_HEALTH_WAIT_MS
+    )
+      .then(({ peerHealth }) => {
+        for (const peer of peerHealth ?? []) {
+          if (peer.state === 'healthy' && skippedAtStart.has(peer.nodeId)) {
+            skippedPeers.delete(peer.nodeId)
+            log('c2.snapshot.peer_recovered', { node: peer.nodeId })
+          }
+        }
+      })
+      .catch((error: unknown) => log('c2.snapshot.peer_probe_failed', { error: String(error) }))
+      .finally(() => {
+        probingPeers = false
+      })
+  }
+
+  let globalGraphs: ReturnType<typeof readThreadCardGraphs> | undefined
+  // The controller and snapshot can join the same graph under the same WRKQ principal.
+  function sharedGraphs(work: Parameters<typeof readThreadCardGraphs>[0]) {
+    globalGraphs ??= readThreadCardGraphs(work).finally(() => {
+      globalGraphs = undefined
+    })
+    return globalGraphs
+  }
+
   async function ordinaryInput(): Promise<Input> {
     const [seats, annotations] = await Promise.all([host.seats(), host.annotations()])
     return {
@@ -404,7 +455,8 @@ export function createC2Service(
   async function joinedInput(
     threads?: readonly Thread[],
     captureOrdinary?: (input: Input) => void,
-    view?: 'detail' | 'drawer'
+    view?: 'detail' | 'drawer',
+    globalRead?: 'shared' | SnapshotPeerDiscovery
   ): Promise<ThreadCardsInput> {
     const deadline = view ? cardsDisplayDeadline(view) : undefined
     const read = <T>(pending: Promise<T>) =>
@@ -423,9 +475,7 @@ export function createC2Service(
         await ordinary,
         threads?.map((thread) => thread.id)
       )
-    // Scoped discovery and the ordinary snapshot read are independent until
-    // their candidates are joined. Give both the same display deadline.
-    const joinInput = view ? ordinary : await ordinary
+    // Discovery and ordinary observations run independently until joining their candidates.
     try {
       const [work, node] = await read(
         Promise.all([
@@ -438,12 +488,16 @@ export function createC2Service(
       const joined = await joinThreadCards(
         hrcClient,
         work,
-        joinInput,
+        ordinary,
         node,
         threads,
         undefined,
         deadline,
-        view === 'detail' ? detailGraphHints : undefined
+        view === 'detail' ? detailGraphHints : undefined,
+        globalRead && {
+          readGraphs: () => sharedGraphs(work),
+          ...(globalRead !== 'shared' && { snapshotPeers: globalRead }),
+        }
       )
       if (await observed) return joined
       return {
@@ -468,9 +522,14 @@ export function createC2Service(
   let joining: Promise<ThreadCardsInput> | undefined
   let joiningOrdinary: ReturnType<typeof ordinaryCardPredicate> | undefined
   function sharedInput(): Promise<ThreadCardsInput> {
-    joining ??= joinedInput(undefined, (ordinary) => {
-      joiningOrdinary = ordinaryCardPredicate(ordinary)
-    }).finally(() => {
+    joining ??= joinedInput(
+      undefined,
+      (ordinary) => {
+        joiningOrdinary = ordinaryCardPredicate(ordinary)
+      },
+      undefined,
+      'shared'
+    ).finally(() => {
       joining = undefined
       joiningOrdinary = undefined
     })
@@ -571,9 +630,10 @@ export function createC2Service(
   let refreshing: Promise<Snapshot> | null = null
 
   async function readSnapshot(): Promise<Snapshot> {
+    probeSkippedPeers()
     // The three controller-facing reads join the same host observation before yielding.
     const [input, asksReadTimes, node] = await Promise.all([
-      canJoin ? sharedInput() : undefined,
+      canJoin ? joinedInput(undefined, undefined, undefined, snapshotPeerObservation()) : undefined,
       host.asksReadTimes(),
       host.node(),
     ])
@@ -590,6 +650,7 @@ export function createC2Service(
       okAt: Date.now(),
       node,
       asksReadTimes,
+      ...(input && { memberOwnersComplete: input.ownerReadComplete }),
     }
     const changed = last?.revision !== revision
     last = snapshot
