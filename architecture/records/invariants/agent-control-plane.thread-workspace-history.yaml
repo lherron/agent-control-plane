@@ -1,0 +1,56 @@
+id: agent-control-plane.thread-workspace-history
+kind: invariant
+status: active
+owner_project: agent-control-plane
+scope: ACP desktop and mobile thread workspace Done and thought/action history
+predicate: >
+  WRKQ owns workstream coverage, task state and retained provenance. ACP owns
+  the workspace projection and its opaque cursors. Workspace v2 opts into
+  paged history with history=paged. Unpaged v2 retains its report-backed Outputs,
+  thoughts, timeline window and attention during rollout. Paged workspace
+  hydration of task bodies and reports is active-only. Terminal references
+  remain addressable through their existing provenance reads.
+  The paged workspace supplies an exact Done count. Done pages contain plain
+  terminal rows in canonical ID order. The cursor binds the thread, coverage
+  etag and terminal ID/state membership from one consistent owner observation.
+  Lifecycle changes that alter membership refuse the stale cursor with
+  409 cursor_changed before returning rows. Current title and outcome metadata
+  may change without moving a row across the cursor.
+  ACP resolves explicit and inferred thought-to-action associations before
+  page selection. An action retains its canonical identity and exact parent
+  across pages. Each root page selects at most 20 roots and 20 inline children,
+  with at most 10 inline children per thought. A thought with more children
+  carries childrenNextCursor, including when it received no inline slots.
+  Child pages select at most 20 actions for the cursor's exact parentId. Root
+  and child cursors have independent exclusive ordering boundaries. Both read
+  newest slices first and return chronological order within each slice.
+  The initial workspace and every timeline page return timelineRevision.
+  Timeline cursors bind thread, cursor kind, revision and ordering boundary,
+  plus parent ID for a child cursor. The revision covers the owner sources
+  used for association and rendering, and hydration honors their read fences.
+  A changed revision refuses a held cursor with 409 cursor_changed. Clients
+  retain loaded pages across a head refresh only at the same revision. Root
+  pages use parentId null. A child page can be applied only under its parentId.
+authority: Daedalus approval of T-15491 design revision submitted in EN-74599, 2026-12-04
+source:
+  - wrkq:T-15491
+  - wrkq:EN-74599
+  - wrkq:T-15422
+  - wrkq:T-15423
+  - wrkq:T-15493
+  - packages/acp-server/src/c2/thread-workspace.ts
+  - packages/acp-server/src/c2/thread-workspace-routes.ts
+required_tests:
+  - T-15491 installed 5/52 open-only workspace scaling, legacy v2 compatibility and paired paged-client acceptance
+  - T-15491 Done completeness and restart after completion behind a held cursor
+  - T-15491 retained cross-page parentage, wide and zero-inline thought groups, bounded hydration and complete child continuation acceptance
+last_verified: >
+  2026-12-04 design review checked the paging guarantees against owner lifecycle
+  event 335443, retained W-15368 links, the existing projection and the legacy
+  clients. Implementation and installed acceptance are pending.
+reopen_when:
+  - Done membership, ordering, coverage fences or owner authority changes
+  - Timeline parentage, row identity, pagination bounds or revision semantics change
+  - Legacy workspace compatibility or the active-only hydration boundary changes
+supersedes: []
+superseded_by: null

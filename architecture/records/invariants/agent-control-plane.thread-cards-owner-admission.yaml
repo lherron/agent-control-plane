@@ -8,7 +8,14 @@ predicate: >
   continuity and asks row. Membership uses WRKQ working and companion
   bindings, explicit covers and exact task ancestry, and HRC's exact
   continuity, role and lane-local work reads. Task seats match each member's
-  own canonical project slug and full task ID. Shared and bookmarked origins
+  own canonical project slug and full task ID. For thread-scoped Cards display,
+  drawer counts, member supplements and fresh admission, ACP selects and reads
+  only task origins with current active WRKQ state for thread membership.
+  A WRKQ set read walks exact ordinary and named ancestry from covered roots,
+  traversing non-deleted terminal roots and intermediates to preserve active
+  descendants. Terminal tasks supply ancestry only. WRKQ lifecycle also gates
+  task-scoped origins selected via tags, role children or direct attachment. Dedicated thread and
+  companion origins keep their existing proofs. Shared and bookmarked origins
   require an explicit matching row tag. Absence in an incomplete read leaves
   membership unknown. Independently proven rows may remain actionable when
   their delivery authority is verified. The same origin row appears once per
@@ -76,17 +83,21 @@ predicate: >
 authority: >
   Daedalus approval of T-15351 specification etag 7 in response to EN-72066,
   amended by etag 12 in response to EN-72170 and by etag 16 in response to
-  EN-72248, 2026-12-03.
+  EN-72248, 2026-12-03. Task lifecycle selection and ancestry traversal amended
+  by T-15491 design revision in EN-74599, 2026-12-04.
 source:
   - wrkq:T-15351
   - wrkq:T-15350
   - wrkq:T-15354
+  - wrkq:T-15491
+  - wrkq:EN-74599
   - packages/acp-server/src/routing/param-routes.ts
   - packages/acp-server/src/c2/controller-host.ts
   - packages/acp-server/src/c2/hrc-adapter.ts
   - packages/acp-server/src/c2/thread-workspace.ts
   - packages/acp-server/src/c2/thread-workspace-routes.ts
   - packages/acp-server/src/c2/thread-reads.ts
+  - packages/acp-server/src/c2/thread-card-owners.ts
   - packages/acp-server/src/c2/waiting-snapshot.ts
 required_tests:
   - T-15351 exact owner membership, partial coverage, origin identity and downgrade acceptance
@@ -94,6 +105,7 @@ required_tests:
   - T-15351 dual-shape consumer, retained progress and ordinary status and Ready cutover acceptance
   - T-15351 etag 12 exact working Ready versus same-ID child, desktop count and cursor, and immutable member revision acceptance
   - T-15351 etag 16 legacy Ready suppression, verified Waiting, ordinary-origin Mac marker merge and stale scoped admission acceptance
+  - T-15491 active descendant discovery through terminal ordinary and named ancestry, exact scoped admission, and partial owner coverage acceptance
 last_verified: >
   2026-12-03 preimplementation design reviewed against ACP, C2 and iOS
   source, the WRKQ and HRC owner readbacks, and the prior build 141 decoder
@@ -101,6 +113,9 @@ last_verified: >
   C2 source at 30738e2. The etag 16 feed review checked the tagged iOS build 144
   controls, ACP Waiting, and the Mac merge against the C2 ordinary-origin
   projection. ACP feature implementation and installed acceptance are pending.
+  The 2026-12-04 T-15491 design review verified the open named descendant of
+  completed T-09905 against current owner data and code. Installed evidence for
+  the amended task lifecycle selection is pending.
 reopen_when:
   - Owner membership, origin identity, row proof or partial-read semantics change
   - Action routing, receipt, claim, Open, steer or home addressability changes
