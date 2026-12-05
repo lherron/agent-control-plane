@@ -1,0 +1,1843 @@
+{
+  "results": [
+    {
+      "label": "activity first",
+      "ok": {
+        "ok": true,
+        "items": [
+          {
+            "kind": "system",
+            "author": "agent:lance",
+            "at": "2026-11-23T10:00:00.000Z",
+            "text": "Shipped at  today",
+            "ref": "event:9",
+            "etag": 7
+          },
+          {
+            "kind": "output",
+            "author": "agent:cody",
+            "at": "2026-11-22T12:00:00.000Z",
+            "text": "Extension updated: acp/thread/evidence",
+            "ref": "event:8"
+          },
+          {
+            "kind": "output",
+            "at": "2026-11-22T12:00:00.000Z",
+            "author": "agent:cody",
+            "ref": "O-2",
+            "text": "Thread-level output"
+          },
+          {
+            "kind": "output",
+            "at": "2026-11-21T12:10:00.000Z",
+            "author": "agent:cody",
+            "ref": "O-1",
+            "text": "Delivered the build"
+          },
+          {
+            "kind": "progress",
+            "at": "2026-11-21T10:00:00.000Z",
+            "author": "agent:cody",
+            "ref": "progress",
+            "text": "Halfway there"
+          },
+          {
+            "kind": "exchange",
+            "author": "agent:vesta",
+            "at": "2026-11-21T09:00:00.000Z",
+            "text": "c2-ask/1 Should we ship?",
+            "ref": "EN-1"
+          },
+          {
+            "kind": "system",
+            "author": "agent:cody",
+            "at": "2026-11-21T08:00:00.000Z",
+            "text": "Working note on T-00010 for C-1: the long-form update that runs past eighty characters easily.",
+            "ref": "C-2"
+          },
+          {
+            "kind": "progress",
+            "at": "2026-11-20T12:00:00.000Z",
+            "author": "agent:cody",
+            "ref": "progress:2026-11-20T12:00:00Z:agent:cody",
+            "text": "Started"
+          },
+          {
+            "kind": "thought",
+            "author": "agent:lance",
+            "at": "2026-11-20T11:00:00.000Z",
+            "text": "First thought",
+            "ref": "C-1"
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "label": "activity next",
+      "ok": {
+        "ok": true,
+        "items": [
+          {
+            "kind": "system",
+            "author": "agent:lance",
+            "at": "2026-11-23T10:00:00.000Z",
+            "text": "Shipped at  today",
+            "ref": "event:9",
+            "etag": 7
+          },
+          {
+            "kind": "output",
+            "author": "agent:cody",
+            "at": "2026-11-22T12:00:00.000Z",
+            "text": "Extension updated: acp/thread/evidence",
+            "ref": "event:8"
+          },
+          {
+            "kind": "output",
+            "at": "2026-11-22T12:00:00.000Z",
+            "author": "agent:cody",
+            "ref": "O-2",
+            "text": "Thread-level output"
+          },
+          {
+            "kind": "output",
+            "at": "2026-11-21T12:10:00.000Z",
+            "author": "agent:cody",
+            "ref": "O-1",
+            "text": "Delivered the build"
+          },
+          {
+            "kind": "progress",
+            "at": "2026-11-21T10:00:00.000Z",
+            "author": "agent:cody",
+            "ref": "progress",
+            "text": "Halfway there"
+          },
+          {
+            "kind": "exchange",
+            "author": "agent:vesta",
+            "at": "2026-11-21T09:00:00.000Z",
+            "text": "c2-ask/1 Should we ship?",
+            "ref": "EN-1"
+          },
+          {
+            "kind": "system",
+            "author": "agent:cody",
+            "at": "2026-11-21T08:00:00.000Z",
+            "text": "Working note on T-00010 for C-1: the long-form update that runs past eighty characters easily.",
+            "ref": "C-2"
+          },
+          {
+            "kind": "progress",
+            "at": "2026-11-20T12:00:00.000Z",
+            "author": "agent:cody",
+            "ref": "progress:2026-11-20T12:00:00Z:agent:cody",
+            "text": "Started"
+          },
+          {
+            "kind": "thought",
+            "author": "agent:lance",
+            "at": "2026-11-20T11:00:00.000Z",
+            "text": "First thought",
+            "ref": "C-1"
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "label": "activity bad cursor",
+      "error": {
+        "name": "Error",
+        "message": "invalid_cursor",
+        "status": 400
+      }
+    },
+    {
+      "label": "timeline head",
+      "ok": {
+        "comments": [
+          {
+            "id": "C-1",
+            "task": "W-00001",
+            "body": "First thought",
+            "createdAt": "2026-11-20T11:00:00Z",
+            "createdByPrincipalRef": "agent:lance",
+            "deletedAt": null
+          },
+          {
+            "id": "C-2",
+            "task": "W-00001",
+            "body": "Working note on T-00010 for C-1: the long-form update that runs past eighty characters easily.",
+            "createdAt": "2026-11-21T08:00:00Z",
+            "createdByPrincipalRef": "agent:cody",
+            "deletedAt": null,
+            "scope": "agent:cody:project:acp:task:W-00001"
+          },
+          {
+            "id": "C-3",
+            "task": "W-00001",
+            "body": "Second thought",
+            "createdAt": "2026-11-22T08:00:00Z",
+            "createdByPrincipalRef": "agent:lance",
+            "deletedAt": null
+          }
+        ],
+        "page": {
+          "items": [
+            {
+              "id": "task_filed:T-00010",
+              "at": "2026-11-20T10:00:00.000Z",
+              "task": {
+                "id": "T-00010",
+                "title": "Task T-00010",
+                "project": "acp",
+                "state": "completed"
+              },
+              "kind": "task_filed"
+            },
+            {
+              "id": "task_filed:T-00011",
+              "at": "2026-11-20T10:00:00.000Z",
+              "task": {
+                "id": "T-00011",
+                "title": "Pin  next",
+                "project": "acp",
+                "state": "in_progress"
+              },
+              "kind": "task_filed"
+            },
+            {
+              "id": "task_filed:T-00012",
+              "at": "2026-11-20T10:00:00.000Z",
+              "task": {
+                "id": "T-00012",
+                "title": "Task T-00012",
+                "project": "acp",
+                "state": "completed"
+              },
+              "kind": "task_filed"
+            },
+            {
+              "id": "C-1",
+              "body": "First thought",
+              "author": "agent:lance",
+              "at": "2026-11-20T11:00:00.000Z",
+              "refs": [],
+              "kind": "thought",
+              "children": [
+                {
+                  "id": "C-2",
+                  "body": "Working note on T-00010 for C-1: the long-form update that runs past eighty characters easily.",
+                  "author": "agent:cody",
+                  "at": "2026-11-21T08:00:00.000Z",
+                  "refs": [],
+                  "kind": "note"
+                }
+              ],
+              "childrenNextCursor": null
+            },
+            {
+              "id": "task_done:T-00010",
+              "at": "2026-11-21T12:00:00.000Z",
+              "task": {
+                "id": "T-00010",
+                "title": "Task T-00010",
+                "project": "acp",
+                "state": "completed"
+              },
+              "kind": "task_done",
+              "evidence": {
+                "title": "Shipped ",
+                "build": "build 9"
+              }
+            },
+            {
+              "id": "C-3",
+              "body": "Second thought",
+              "author": "agent:lance",
+              "at": "2026-11-22T08:00:00.000Z",
+              "refs": [],
+              "kind": "thought",
+              "children": [],
+              "childrenNextCursor": null
+            },
+            {
+              "id": "task_done:T-00012",
+              "at": "2026-11-22T09:00:00.000Z",
+              "task": {
+                "id": "T-00012",
+                "title": "Task T-00012",
+                "project": "acp",
+                "state": "completed"
+              },
+              "kind": "task_done",
+              "evidence": null
+            }
+          ],
+          "nextCursor": null,
+          "timelineRevision": "rev-1",
+          "parentId": null
+        }
+      }
+    },
+    {
+      "label": "timeline stale etag",
+      "error": {
+        "name": "Error",
+        "message": "cursor_changed",
+        "status": 409
+      }
+    },
+    {
+      "label": "done first",
+      "ok": {
+        "items": [
+          {
+            "id": "T-00010"
+          }
+        ],
+        "nextCursor": "done-2"
+      }
+    },
+    {
+      "label": "done next",
+      "ok": {
+        "items": [
+          {
+            "id": "T-00012"
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "label": "source comment",
+      "ok": {
+        "source": {
+          "kind": "comment",
+          "ref": "C-10",
+          "label": "C-10",
+          "resolved": true
+        },
+        "author": "agent:cody",
+        "at": "2026-11-21T11:00:00.000Z",
+        "text": "Done: built it at abc1234def\nrevision: deadbeefcafe\nshipped",
+        "truncated": false
+      }
+    },
+    {
+      "label": "source envelope",
+      "ok": {
+        "source": {
+          "kind": "envelope",
+          "ref": "EN-1",
+          "label": "EN-1",
+          "resolved": true
+        },
+        "author": "agent:vesta",
+        "at": "2026-11-21T09:00:00.000Z",
+        "text": "c2-ask/1 Should we ship?\n\n--- packet (ACP, bounded) ---\nhidden packet",
+        "truncated": false
+      }
+    },
+    {
+      "label": "source report",
+      "ok": {
+        "source": {
+          "kind": "task_report",
+          "ref": "T-00010",
+          "label": "T-00010",
+          "resolved": true
+        },
+        "author": "agent:cody",
+        "at": "2026-11-21T11:00:00.000Z",
+        "text": "Done: built it at abc1234def\nrevision: deadbeefcafe\nshipped",
+        "truncated": false
+      }
+    },
+    {
+      "label": "source foreign",
+      "error": {
+        "name": "Error",
+        "message": "source_unavailable",
+        "status": 404
+      }
+    },
+    {
+      "label": "source kind",
+      "error": {
+        "name": "Error",
+        "message": "source_unavailable",
+        "status": 404
+      }
+    },
+    {
+      "label": "detail",
+      "ok": {
+        "v": 2,
+        "thread": {
+          "id": "W-00001",
+          "title": "Ship the thing",
+          "note": "note",
+          "state": "completed",
+          "outcome": "Shipped",
+          "etag": 7,
+          "project": "acp",
+          "seatScopeRef": "agent:cody:project:acp:task:W-00001",
+          "createdAt": "2026-11-20T10:00:00Z",
+          "updatedAt": "2026-11-20T10:00:00Z",
+          "completedAt": "2026-11-23T10:00:00Z",
+          "fixture": false,
+          "tags": [
+            "alpha"
+          ]
+        },
+        "seat": {
+          "scopeRef": "agent:cody:project:acp:task:W-00001",
+          "state": "idle",
+          "canOpen": true
+        },
+        "progress": {
+          "v": 1,
+          "summary": "Halfway there",
+          "next": "Finish docs",
+          "sources": [
+            {
+              "kind": "comment",
+              "ref": "C-2",
+              "label": "note",
+              "resolved": true
+            }
+          ],
+          "history": [
+            {
+              "summary": "Started",
+              "next": null,
+              "by": "agent:cody",
+              "at": "2026-11-20T12:00:00Z"
+            }
+          ],
+          "etag": 2,
+          "updatedBy": "agent:cody",
+          "updatedByName": "Cody",
+          "updatedAt": "2026-11-21T10:00:00Z"
+        },
+        "latest": null,
+        "newerActivity": {
+          "count": 4,
+          "latestAt": "2026-11-22T12:00:00.000Z"
+        },
+        "thoughts": [
+          {
+            "id": "C-3",
+            "body": "Second thought",
+            "author": "agent:lance",
+            "at": "2026-11-22T08:00:00.000Z",
+            "refs": []
+          },
+          {
+            "id": "C-1",
+            "body": "First thought",
+            "author": "agent:lance",
+            "at": "2026-11-20T11:00:00.000Z",
+            "refs": []
+          }
+        ],
+        "timeline": [
+          {
+            "kind": "task_filed",
+            "id": "task_filed:T-00010",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00010",
+              "title": "Task T-00010",
+              "state": "completed",
+              "project": "acp"
+            }
+          },
+          {
+            "kind": "task_filed",
+            "id": "task_filed:T-00011",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00011",
+              "title": "Pin  next",
+              "state": "in_progress",
+              "project": "acp"
+            }
+          },
+          {
+            "kind": "task_filed",
+            "id": "task_filed:T-00012",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00012",
+              "title": "Task T-00012",
+              "state": "completed",
+              "project": "acp"
+            }
+          },
+          {
+            "id": "C-1",
+            "body": "First thought",
+            "author": "agent:lance",
+            "at": "2026-11-20T11:00:00.000Z",
+            "refs": [],
+            "kind": "thought",
+            "children": [
+              {
+                "id": "C-2",
+                "body": "Working note on T-00010 for C-1: the long-form update that runs past eighty characters easily.",
+                "author": "agent:cody",
+                "at": "2026-11-21T08:00:00.000Z",
+                "refs": [],
+                "kind": "note"
+              }
+            ]
+          },
+          {
+            "kind": "task_done",
+            "id": "task_done:T-00010",
+            "at": "2026-11-21T12:00:00.000Z",
+            "task": {
+              "id": "T-00010",
+              "title": "Task T-00010",
+              "state": "completed",
+              "project": "acp"
+            },
+            "evidence": {
+              "title": "Shipped ",
+              "build": "build 9"
+            }
+          },
+          {
+            "id": "C-3",
+            "body": "Second thought",
+            "author": "agent:lance",
+            "at": "2026-11-22T08:00:00.000Z",
+            "refs": [],
+            "kind": "thought",
+            "children": []
+          },
+          {
+            "kind": "task_done",
+            "id": "task_done:T-00012",
+            "at": "2026-11-22T09:00:00.000Z",
+            "task": {
+              "id": "T-00012",
+              "title": "Task T-00012",
+              "state": "completed",
+              "project": "acp"
+            },
+            "evidence": null
+          }
+        ],
+        "outputs": [
+          {
+            "task": {
+              "id": "T-00010",
+              "title": "Task T-00010",
+              "state": "completed",
+              "assignee": "agent:cody"
+            },
+            "report": {
+              "completion": {
+                "id": "C-10",
+                "body": "Done: built it at \nshipped",
+                "author": "agent:cody",
+                "at": "2026-11-21T11:00:00.000Z",
+                "refs": []
+              },
+              "corrections": [
+                {
+                  "id": "C-12",
+                  "body": "Correction: also fixed docs",
+                  "author": "agent:cody",
+                  "at": "2026-11-22T11:00:00.000Z",
+                  "refs": []
+                }
+              ],
+              "rulings": [
+                {
+                  "kind": "review",
+                  "ref": "C-11",
+                  "label": "Ruling",
+                  "resolved": true
+                },
+                {
+                  "kind": "review",
+                  "ref": "EN-3",
+                  "label": "Ruling",
+                  "resolved": true
+                }
+              ]
+            },
+            "entries": [
+              {
+                "id": "O-1",
+                "task": "T-00010",
+                "title": "Shipped ",
+                "delivered": "Delivered the build",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-21T12:10:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-21T12:10:00Z",
+                "limitation": "none",
+                "verification": [
+                  {
+                    "status": "verified",
+                    "text": "smoke ok"
+                  }
+                ],
+                "sources": [
+                  {
+                    "kind": "comment",
+                    "ref": "C-10",
+                    "label": "report",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "envelope",
+                    "ref": "EN-1",
+                    "label": "ask",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "url",
+                    "ref": "https://x.test/a",
+                    "label": "link",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "task_report",
+                    "ref": "T-00010",
+                    "label": "final",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "artifact",
+                    "ref": "T-00010:out.txt",
+                    "label": "artifact",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "review",
+                    "ref": "C-20",
+                    "label": "foreign",
+                    "resolved": false
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "task": {
+              "id": "T-00011",
+              "title": "Pin  next",
+              "state": "in_progress",
+              "assignee": "agent:cody"
+            },
+            "report": {
+              "completion": null,
+              "corrections": [],
+              "rulings": []
+            },
+            "entries": []
+          },
+          {
+            "task": {
+              "id": "T-00012",
+              "title": "Task T-00012",
+              "state": "completed",
+              "assignee": "agent:cody"
+            },
+            "report": {
+              "completion": null,
+              "corrections": [],
+              "rulings": []
+            },
+            "entries": []
+          },
+          {
+            "task": null,
+            "report": null,
+            "entries": [
+              {
+                "id": "O-2",
+                "task": null,
+                "title": "Thread note",
+                "delivered": "Thread-level output",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-22T12:00:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-22T12:00:00Z",
+                "limitation": null,
+                "verification": [],
+                "sources": []
+              }
+            ]
+          }
+        ],
+        "pins": [
+          {
+            "kind": "url",
+            "ref": "https://pin.test",
+            "label": "pinned",
+            "resolved": true
+          }
+        ],
+        "evidenceEtag": 3,
+        "systemNotes": {
+          "count": 1,
+          "latestAt": "2026-11-22T10:00:00.000Z"
+        },
+        "attention": {
+          "outstandingTasks": [
+            {
+              "id": "T-00011",
+              "title": "Pin 0123abcdef9 next",
+              "state": "in_progress"
+            }
+          ],
+          "openProposals": 0
+        },
+        "readyToComplete": null,
+        "vesta": {
+          "exchanges": 0,
+          "latestState": null,
+          "busy": false
+        },
+        "truncated": {
+          "thoughts": false,
+          "outputs": false,
+          "tasks": false,
+          "timeline": false
+        }
+      }
+    },
+    {
+      "label": "detail paged",
+      "ok": {
+        "v": 2,
+        "thread": {
+          "id": "W-00001",
+          "title": "Ship the thing",
+          "note": "note",
+          "state": "completed",
+          "outcome": "Shipped",
+          "etag": 7,
+          "project": "acp",
+          "seatScopeRef": "agent:cody:project:acp:task:W-00001",
+          "createdAt": "2026-11-20T10:00:00Z",
+          "updatedAt": "2026-11-20T10:00:00Z",
+          "completedAt": "2026-11-23T10:00:00Z",
+          "fixture": false,
+          "tags": [
+            "alpha"
+          ]
+        },
+        "seat": {
+          "scopeRef": "agent:cody:project:acp:task:W-00001",
+          "state": "idle",
+          "canOpen": true
+        },
+        "progress": {
+          "v": 1,
+          "summary": "Halfway there",
+          "next": "Finish docs",
+          "sources": [
+            {
+              "kind": "comment",
+              "ref": "C-2",
+              "label": "note"
+            }
+          ],
+          "history": [
+            {
+              "summary": "Started",
+              "next": null,
+              "by": "agent:cody",
+              "at": "2026-11-20T12:00:00Z"
+            }
+          ],
+          "etag": 2,
+          "updatedBy": "agent:cody",
+          "updatedByName": "Cody",
+          "updatedAt": "2026-11-21T10:00:00Z"
+        },
+        "latest": null,
+        "newerActivity": {
+          "count": 4,
+          "latestAt": "2026-11-22T12:00:00.000Z"
+        },
+        "thoughts": [
+          {
+            "id": "C-3",
+            "body": "Second thought",
+            "author": "agent:lance",
+            "at": "2026-11-22T08:00:00.000Z",
+            "refs": []
+          },
+          {
+            "id": "C-1",
+            "body": "First thought",
+            "author": "agent:lance",
+            "at": "2026-11-20T11:00:00.000Z",
+            "refs": []
+          }
+        ],
+        "timeline": [
+          {
+            "id": "task_filed:T-00010",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00010",
+              "title": "Task T-00010",
+              "project": "acp",
+              "state": "completed"
+            },
+            "kind": "task_filed"
+          },
+          {
+            "id": "task_filed:T-00011",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00011",
+              "title": "Pin  next",
+              "project": "acp",
+              "state": "in_progress"
+            },
+            "kind": "task_filed"
+          },
+          {
+            "id": "task_filed:T-00012",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00012",
+              "title": "Task T-00012",
+              "project": "acp",
+              "state": "completed"
+            },
+            "kind": "task_filed"
+          },
+          {
+            "id": "C-1",
+            "body": "First thought",
+            "author": "agent:lance",
+            "at": "2026-11-20T11:00:00.000Z",
+            "refs": [],
+            "kind": "thought",
+            "children": [
+              {
+                "id": "C-2",
+                "body": "Working note on T-00010 for C-1: the long-form update that runs past eighty characters easily.",
+                "author": "agent:cody",
+                "at": "2026-11-21T08:00:00.000Z",
+                "refs": [],
+                "kind": "note"
+              }
+            ],
+            "childrenNextCursor": null
+          },
+          {
+            "id": "task_done:T-00010",
+            "at": "2026-11-21T12:00:00.000Z",
+            "task": {
+              "id": "T-00010",
+              "title": "Task T-00010",
+              "project": "acp",
+              "state": "completed"
+            },
+            "kind": "task_done",
+            "evidence": {
+              "title": "Shipped ",
+              "build": "build 9"
+            }
+          },
+          {
+            "id": "C-3",
+            "body": "Second thought",
+            "author": "agent:lance",
+            "at": "2026-11-22T08:00:00.000Z",
+            "refs": [],
+            "kind": "thought",
+            "children": [],
+            "childrenNextCursor": null
+          },
+          {
+            "id": "task_done:T-00012",
+            "at": "2026-11-22T09:00:00.000Z",
+            "task": {
+              "id": "T-00012",
+              "title": "Task T-00012",
+              "project": "acp",
+              "state": "completed"
+            },
+            "kind": "task_done",
+            "evidence": null
+          }
+        ],
+        "doneCount": 2,
+        "timelineRevision": "rev-1",
+        "timelineNextCursor": null,
+        "outputs": [
+          {
+            "task": {
+              "id": "T-00011",
+              "title": "Pin  next",
+              "state": "in_progress",
+              "assignee": "agent:cody"
+            },
+            "report": {
+              "completion": null,
+              "corrections": [],
+              "rulings": []
+            },
+            "entries": []
+          },
+          {
+            "task": null,
+            "report": null,
+            "entries": [
+              {
+                "id": "O-2",
+                "task": null,
+                "title": "Thread note",
+                "delivered": "Thread-level output",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-22T12:00:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-22T12:00:00Z",
+                "limitation": null,
+                "verification": [],
+                "sources": []
+              }
+            ]
+          }
+        ],
+        "pins": [
+          {
+            "kind": "url",
+            "ref": "https://pin.test",
+            "label": "pinned",
+            "resolved": true
+          }
+        ],
+        "evidenceEtag": 3,
+        "systemNotes": {
+          "count": 1,
+          "latestAt": "2026-11-22T10:00:00.000Z"
+        },
+        "attention": {
+          "outstandingTasks": [
+            {
+              "id": "T-00011",
+              "title": "Pin 0123abcdef9 next",
+              "state": "in_progress"
+            }
+          ],
+          "openProposals": 0
+        },
+        "readyToComplete": null,
+        "vesta": {
+          "exchanges": 0,
+          "latestState": null,
+          "busy": false
+        },
+        "truncated": {
+          "thoughts": false,
+          "outputs": true,
+          "tasks": false,
+          "timeline": false
+        }
+      }
+    },
+    {
+      "label": "pin existing",
+      "ok": {
+        "ok": true,
+        "evidence": {
+          "etag": 3,
+          "body": {
+            "v": 1,
+            "outputs": [
+              {
+                "id": "O-1",
+                "task": "T-00010",
+                "title": "Shipped abc1234def",
+                "delivered": "Delivered the build",
+                "build": "build 9",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-21T12:10:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-21T12:10:00Z",
+                "limitation": "none",
+                "verification": [
+                  {
+                    "status": "verified",
+                    "text": "smoke ok"
+                  },
+                  {
+                    "status": "bogus",
+                    "text": "dropped"
+                  }
+                ],
+                "sources": [
+                  {
+                    "kind": "comment",
+                    "ref": "C-10",
+                    "label": "report"
+                  },
+                  {
+                    "kind": "envelope",
+                    "ref": "EN-1",
+                    "label": "ask"
+                  },
+                  {
+                    "kind": "url",
+                    "ref": "https://x.test/a",
+                    "label": "link"
+                  },
+                  {
+                    "kind": "url",
+                    "ref": "http://x.test/a",
+                    "label": "insecure"
+                  },
+                  {
+                    "kind": "task_report",
+                    "ref": "T-00010",
+                    "label": "final"
+                  },
+                  {
+                    "kind": "artifact",
+                    "ref": "T-00010:out.txt",
+                    "label": "artifact"
+                  },
+                  {
+                    "kind": "revision",
+                    "ref": "abc",
+                    "label": "rev"
+                  },
+                  {
+                    "kind": "review",
+                    "ref": "C-20",
+                    "label": "foreign"
+                  }
+                ]
+              },
+              {
+                "id": "O-2",
+                "task": null,
+                "title": "Thread note",
+                "delivered": "Thread-level output",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-22T12:00:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-22T12:00:00Z",
+                "sources": []
+              },
+              {
+                "id": "O-3",
+                "task": "T-55555",
+                "title": "uncovered"
+              }
+            ],
+            "pins": [
+              {
+                "kind": "url",
+                "ref": "https://pin.test",
+                "label": "pinned"
+              }
+            ]
+          }
+        },
+        "pin": {
+          "kind": "url",
+          "ref": "https://pin.test",
+          "label": "pinned"
+        }
+      }
+    },
+    {
+      "label": "pin stale",
+      "ok": {
+        "ok": false,
+        "outcome": "conflict",
+        "current": {
+          "etag": 3,
+          "body": {
+            "v": 1,
+            "outputs": [
+              {
+                "id": "O-1",
+                "task": "T-00010",
+                "title": "Shipped abc1234def",
+                "delivered": "Delivered the build",
+                "build": "build 9",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-21T12:10:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-21T12:10:00Z",
+                "limitation": "none",
+                "verification": [
+                  {
+                    "status": "verified",
+                    "text": "smoke ok"
+                  },
+                  {
+                    "status": "bogus",
+                    "text": "dropped"
+                  }
+                ],
+                "sources": [
+                  {
+                    "kind": "comment",
+                    "ref": "C-10",
+                    "label": "report"
+                  },
+                  {
+                    "kind": "envelope",
+                    "ref": "EN-1",
+                    "label": "ask"
+                  },
+                  {
+                    "kind": "url",
+                    "ref": "https://x.test/a",
+                    "label": "link"
+                  },
+                  {
+                    "kind": "url",
+                    "ref": "http://x.test/a",
+                    "label": "insecure"
+                  },
+                  {
+                    "kind": "task_report",
+                    "ref": "T-00010",
+                    "label": "final"
+                  },
+                  {
+                    "kind": "artifact",
+                    "ref": "T-00010:out.txt",
+                    "label": "artifact"
+                  },
+                  {
+                    "kind": "revision",
+                    "ref": "abc",
+                    "label": "rev"
+                  },
+                  {
+                    "kind": "review",
+                    "ref": "C-20",
+                    "label": "foreign"
+                  }
+                ]
+              },
+              {
+                "id": "O-2",
+                "task": null,
+                "title": "Thread note",
+                "delivered": "Thread-level output",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-22T12:00:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-22T12:00:00Z",
+                "sources": []
+              },
+              {
+                "id": "O-3",
+                "task": "T-55555",
+                "title": "uncovered"
+              }
+            ],
+            "pins": [
+              {
+                "kind": "url",
+                "ref": "https://pin.test",
+                "label": "pinned"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "label": "pin new",
+      "ok": {
+        "ok": true,
+        "evidence": {
+          "body": {
+            "v": 1,
+            "outputs": [
+              {
+                "id": "O-1",
+                "task": "T-00010",
+                "title": "Shipped abc1234def",
+                "delivered": "Delivered the build",
+                "build": "build 9",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-21T12:10:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-21T12:10:00Z",
+                "limitation": "none",
+                "verification": [
+                  {
+                    "status": "verified",
+                    "text": "smoke ok"
+                  },
+                  {
+                    "status": "bogus",
+                    "text": "dropped"
+                  }
+                ],
+                "sources": [
+                  {
+                    "kind": "comment",
+                    "ref": "C-10",
+                    "label": "report"
+                  },
+                  {
+                    "kind": "envelope",
+                    "ref": "EN-1",
+                    "label": "ask"
+                  },
+                  {
+                    "kind": "url",
+                    "ref": "https://x.test/a",
+                    "label": "link"
+                  },
+                  {
+                    "kind": "url",
+                    "ref": "http://x.test/a",
+                    "label": "insecure"
+                  },
+                  {
+                    "kind": "task_report",
+                    "ref": "T-00010",
+                    "label": "final"
+                  },
+                  {
+                    "kind": "artifact",
+                    "ref": "T-00010:out.txt",
+                    "label": "artifact"
+                  },
+                  {
+                    "kind": "revision",
+                    "ref": "abc",
+                    "label": "rev"
+                  },
+                  {
+                    "kind": "review",
+                    "ref": "C-20",
+                    "label": "foreign"
+                  }
+                ]
+              },
+              {
+                "id": "O-2",
+                "task": null,
+                "title": "Thread note",
+                "delivered": "Thread-level output",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-22T12:00:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-22T12:00:00Z",
+                "sources": []
+              },
+              {
+                "id": "O-3",
+                "task": "T-55555",
+                "title": "uncovered"
+              }
+            ],
+            "pins": [
+              {
+                "kind": "url",
+                "ref": "https://pin.test",
+                "label": "pinned"
+              },
+              {
+                "kind": "comment",
+                "ref": "C-1",
+                "label": "thought",
+                "addedBy": "agent:lance",
+                "addedAt": "2026-12-01T12:00:00.000Z"
+              }
+            ]
+          },
+          "etag": 4
+        },
+        "pin": {
+          "kind": "comment",
+          "ref": "C-1",
+          "label": "thought",
+          "addedBy": "agent:lance",
+          "addedAt": "2026-12-01T12:00:00.000Z"
+        }
+      }
+    },
+    {
+      "label": "thought",
+      "ok": {
+        "ok": true,
+        "comment": {
+          "id": "C-107",
+          "body": "A new thought",
+          "author": "agent:lance",
+          "at": "2026-12-01T12:00:00.000Z",
+          "refs": []
+        }
+      }
+    },
+    {
+      "label": "detail without progress",
+      "ok": {
+        "v": 2,
+        "thread": {
+          "id": "W-00001",
+          "title": "Ship the thing",
+          "note": "note",
+          "state": "completed",
+          "outcome": "Shipped",
+          "etag": 7,
+          "project": "acp",
+          "seatScopeRef": "agent:cody:project:acp:task:W-00001",
+          "createdAt": "2026-11-20T10:00:00Z",
+          "updatedAt": "2026-11-20T10:00:00Z",
+          "completedAt": "2026-11-23T10:00:00Z",
+          "fixture": false,
+          "tags": [
+            "alpha"
+          ]
+        },
+        "seat": {
+          "scopeRef": "agent:cody:project:acp:task:W-00001",
+          "state": "idle",
+          "canOpen": true
+        },
+        "progress": null,
+        "latest": {
+          "kind": "system",
+          "author": "agent:cody",
+          "at": "2026-11-22T10:00:00.000Z",
+          "text": "Seat report: everything is green across the board and the docs landed, long enough to count.",
+          "ref": "EN-2"
+        },
+        "newerActivity": {
+          "count": 0,
+          "latestAt": null
+        },
+        "thoughts": [
+          {
+            "id": "C-107",
+            "body": "A new thought",
+            "author": "agent:lance",
+            "at": "2026-12-01T12:00:00.000Z",
+            "refs": []
+          },
+          {
+            "id": "C-3",
+            "body": "Second thought",
+            "author": "agent:lance",
+            "at": "2026-11-22T08:00:00.000Z",
+            "refs": []
+          },
+          {
+            "id": "C-1",
+            "body": "First thought",
+            "author": "agent:lance",
+            "at": "2026-11-20T11:00:00.000Z",
+            "refs": []
+          }
+        ],
+        "timeline": [
+          {
+            "kind": "task_filed",
+            "id": "task_filed:T-00010",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00010",
+              "title": "Task T-00010",
+              "state": "completed",
+              "project": "acp"
+            }
+          },
+          {
+            "kind": "task_filed",
+            "id": "task_filed:T-00011",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00011",
+              "title": "Pin  next",
+              "state": "in_progress",
+              "project": "acp"
+            }
+          },
+          {
+            "kind": "task_filed",
+            "id": "task_filed:T-00012",
+            "at": "2026-11-20T10:00:00.000Z",
+            "task": {
+              "id": "T-00012",
+              "title": "Task T-00012",
+              "state": "completed",
+              "project": "acp"
+            }
+          },
+          {
+            "id": "C-1",
+            "body": "First thought",
+            "author": "agent:lance",
+            "at": "2026-11-20T11:00:00.000Z",
+            "refs": [],
+            "kind": "thought",
+            "children": [
+              {
+                "id": "C-2",
+                "body": "Working note on T-00010 for C-1: the long-form update that runs past eighty characters easily.",
+                "author": "agent:cody",
+                "at": "2026-11-21T08:00:00.000Z",
+                "refs": [],
+                "kind": "note"
+              }
+            ]
+          },
+          {
+            "kind": "task_done",
+            "id": "task_done:T-00010",
+            "at": "2026-11-21T12:00:00.000Z",
+            "task": {
+              "id": "T-00010",
+              "title": "Task T-00010",
+              "state": "completed",
+              "project": "acp"
+            },
+            "evidence": {
+              "title": "Shipped ",
+              "build": "build 9"
+            }
+          },
+          {
+            "id": "C-3",
+            "body": "Second thought",
+            "author": "agent:lance",
+            "at": "2026-11-22T08:00:00.000Z",
+            "refs": [],
+            "kind": "thought",
+            "children": []
+          },
+          {
+            "kind": "task_done",
+            "id": "task_done:T-00012",
+            "at": "2026-11-22T09:00:00.000Z",
+            "task": {
+              "id": "T-00012",
+              "title": "Task T-00012",
+              "state": "completed",
+              "project": "acp"
+            },
+            "evidence": null
+          },
+          {
+            "id": "C-107",
+            "body": "A new thought",
+            "author": "agent:lance",
+            "at": "2026-12-01T12:00:00.000Z",
+            "refs": [],
+            "kind": "thought",
+            "children": []
+          }
+        ],
+        "outputs": [
+          {
+            "task": {
+              "id": "T-00010",
+              "title": "Task T-00010",
+              "state": "completed",
+              "assignee": "agent:cody"
+            },
+            "report": {
+              "completion": {
+                "id": "C-10",
+                "body": "Done: built it at \nshipped",
+                "author": "agent:cody",
+                "at": "2026-11-21T11:00:00.000Z",
+                "refs": []
+              },
+              "corrections": [
+                {
+                  "id": "C-12",
+                  "body": "Correction: also fixed docs",
+                  "author": "agent:cody",
+                  "at": "2026-11-22T11:00:00.000Z",
+                  "refs": []
+                }
+              ],
+              "rulings": [
+                {
+                  "kind": "review",
+                  "ref": "C-11",
+                  "label": "Ruling",
+                  "resolved": true
+                },
+                {
+                  "kind": "review",
+                  "ref": "EN-3",
+                  "label": "Ruling",
+                  "resolved": true
+                }
+              ]
+            },
+            "entries": [
+              {
+                "id": "O-1",
+                "task": "T-00010",
+                "title": "Shipped ",
+                "delivered": "Delivered the build",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-21T12:10:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-21T12:10:00Z",
+                "limitation": "none",
+                "verification": [
+                  {
+                    "status": "verified",
+                    "text": "smoke ok"
+                  }
+                ],
+                "sources": [
+                  {
+                    "kind": "comment",
+                    "ref": "C-10",
+                    "label": "report",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "envelope",
+                    "ref": "EN-1",
+                    "label": "ask",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "url",
+                    "ref": "https://x.test/a",
+                    "label": "link",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "task_report",
+                    "ref": "T-00010",
+                    "label": "final",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "artifact",
+                    "ref": "T-00010:out.txt",
+                    "label": "artifact",
+                    "resolved": true
+                  },
+                  {
+                    "kind": "review",
+                    "ref": "C-20",
+                    "label": "foreign",
+                    "resolved": false
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "task": {
+              "id": "T-00011",
+              "title": "Pin  next",
+              "state": "in_progress",
+              "assignee": "agent:cody"
+            },
+            "report": {
+              "completion": null,
+              "corrections": [],
+              "rulings": []
+            },
+            "entries": []
+          },
+          {
+            "task": {
+              "id": "T-00012",
+              "title": "Task T-00012",
+              "state": "completed",
+              "assignee": "agent:cody"
+            },
+            "report": {
+              "completion": null,
+              "corrections": [],
+              "rulings": []
+            },
+            "entries": []
+          },
+          {
+            "task": null,
+            "report": null,
+            "entries": [
+              {
+                "id": "O-2",
+                "task": null,
+                "title": "Thread note",
+                "delivered": "Thread-level output",
+                "reportedBy": "agent:cody",
+                "reportedAt": "2026-11-22T12:00:00Z",
+                "addedBy": "agent:cody",
+                "addedAt": "2026-11-22T12:00:00Z",
+                "limitation": null,
+                "verification": [],
+                "sources": []
+              }
+            ]
+          }
+        ],
+        "pins": [
+          {
+            "kind": "url",
+            "ref": "https://pin.test",
+            "label": "pinned",
+            "resolved": true
+          },
+          {
+            "kind": "comment",
+            "ref": "C-1",
+            "label": "thought",
+            "resolved": true
+          }
+        ],
+        "evidenceEtag": 4,
+        "systemNotes": {
+          "count": 1,
+          "latestAt": "2026-11-21T08:00:00.000Z"
+        },
+        "attention": {
+          "outstandingTasks": [
+            {
+              "id": "T-00011",
+              "title": "Pin 0123abcdef9 next",
+              "state": "in_progress"
+            }
+          ],
+          "openProposals": 0
+        },
+        "readyToComplete": null,
+        "vesta": {
+          "exchanges": 0,
+          "latestState": null,
+          "busy": false
+        },
+        "truncated": {
+          "thoughts": false,
+          "outputs": false,
+          "tasks": false,
+          "timeline": false
+        }
+      }
+    }
+  ],
+  "calls": [
+    "wrkq.comment.add",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.listView",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.comment.show",
+    "wrkq.envelope.listView",
+    "wrkq.envelope.listView",
+    "wrkq.envelope.show",
+    "wrkq.envelope.show",
+    "wrkq.envelope.show",
+    "wrkq.envelope.show",
+    "wrkq.envelope.show",
+    "wrkq.envelope.show",
+    "wrkq.envelope.show",
+    "wrkq.envelope.show",
+    "wrkq.envelope.show",
+    "wrkq.ext.put",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.history.listView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.room.logView",
+    "wrkq.task.show",
+    "wrkq.task.show",
+    "wrkq.task.show",
+    "wrkq.task.show",
+    "wrkq.task.show",
+    "wrkq.task.show",
+    "wrkq.task.show",
+    "wrkq.task.show",
+    "wrkq.workstream.taskDone",
+    "wrkq.workstream.taskDone",
+    "wrkq.workstream.taskSummary",
+    "wrkq.workstream.timelineKeys",
+    "wrkq.workstream.timelineKeys",
+    "wrkq.workstream.timelineKeys",
+    "wrkq.workstream.timelineRows",
+    "wrkq.workstream.timelineRows"
+  ],
+  "evidence": {
+    "body": {
+      "v": 1,
+      "outputs": [
+        {
+          "id": "O-1",
+          "task": "T-00010",
+          "title": "Shipped abc1234def",
+          "delivered": "Delivered the build",
+          "build": "build 9",
+          "reportedBy": "agent:cody",
+          "reportedAt": "2026-11-21T12:10:00Z",
+          "addedBy": "agent:cody",
+          "addedAt": "2026-11-21T12:10:00Z",
+          "limitation": "none",
+          "verification": [
+            {
+              "status": "verified",
+              "text": "smoke ok"
+            },
+            {
+              "status": "bogus",
+              "text": "dropped"
+            }
+          ],
+          "sources": [
+            {
+              "kind": "comment",
+              "ref": "C-10",
+              "label": "report"
+            },
+            {
+              "kind": "envelope",
+              "ref": "EN-1",
+              "label": "ask"
+            },
+            {
+              "kind": "url",
+              "ref": "https://x.test/a",
+              "label": "link"
+            },
+            {
+              "kind": "url",
+              "ref": "http://x.test/a",
+              "label": "insecure"
+            },
+            {
+              "kind": "task_report",
+              "ref": "T-00010",
+              "label": "final"
+            },
+            {
+              "kind": "artifact",
+              "ref": "T-00010:out.txt",
+              "label": "artifact"
+            },
+            {
+              "kind": "revision",
+              "ref": "abc",
+              "label": "rev"
+            },
+            {
+              "kind": "review",
+              "ref": "C-20",
+              "label": "foreign"
+            }
+          ]
+        },
+        {
+          "id": "O-2",
+          "task": null,
+          "title": "Thread note",
+          "delivered": "Thread-level output",
+          "reportedBy": "agent:cody",
+          "reportedAt": "2026-11-22T12:00:00Z",
+          "addedBy": "agent:cody",
+          "addedAt": "2026-11-22T12:00:00Z",
+          "sources": []
+        },
+        {
+          "id": "O-3",
+          "task": "T-55555",
+          "title": "uncovered"
+        }
+      ],
+      "pins": [
+        {
+          "kind": "url",
+          "ref": "https://pin.test",
+          "label": "pinned"
+        },
+        {
+          "kind": "comment",
+          "ref": "C-1",
+          "label": "thought",
+          "addedBy": "agent:lance",
+          "addedAt": "2026-12-01T12:00:00.000Z"
+        }
+      ]
+    },
+    "etag": 4
+  }
+}

@@ -17,6 +17,35 @@ export const TERMINAL = new Set(['completed', 'archived', 'cancelled', 'deleted'
 export function missingThreadRecord(error: unknown): boolean {
   return error instanceof WorkRpcError && /NOT_FOUND/.test(error.domainCode ?? '')
 }
+/** The owner's answer, or null when the record it names does not exist. */
+export async function unlessMissing<T>(read: Promise<T>): Promise<T | null> {
+  try {
+    return await read
+  } catch (error) {
+    if (missingThreadRecord(error)) return null
+    throw error
+  }
+}
+/** An owner JSON value as an object; anything else reads as empty. */
+export function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+/** An owner JSON value as an array; anything else reads as empty. */
+export function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+/** The well-formed task and workstream ids a thread covers, once each. */
+export function coveredTaskIds(thread: Thread): string[] {
+  return [
+    ...new Set(
+      (thread.covers?.tasks ?? []).filter((id) =>
+        /^(?:W-\d{5,}|T-\d{5,}(?:\.[A-Za-z0-9_-]+)?)$/.test(id)
+      )
+    ),
+  ]
+}
 /** An owner fence refusal: the record moved past the etag the caller read. */
 export function ownerConflict(error: unknown): boolean {
   return error instanceof WorkRpcError && /CONFLICT/.test(error.domainCode ?? '')

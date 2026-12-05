@@ -5,6 +5,7 @@ import { confirmFixture, fixtureMarkFor, readSeatRecord } from './thread-binding
 import { bindBookmark, preflightSeat } from './thread-bookmarks.js'
 import { localProjects, threadAgents } from './thread-composer.js'
 import type { ThreadContext } from './thread-context.js'
+import { THREAD_FIXTURE_LABEL, workspaceExtension } from './thread-extensions.js'
 import {
   LANCE,
   type Thread,
@@ -15,7 +16,6 @@ import {
 } from './thread-records.js'
 import { startThreadSeat } from './thread-seat-start.js'
 import { sequenceThread } from './thread-sequence.js'
-import { THREAD_FIXTURE_LABEL, workspaceExtension } from './thread-workspace.js'
 
 function createPath(title: string, submitSlug: string) {
   const prefix = title

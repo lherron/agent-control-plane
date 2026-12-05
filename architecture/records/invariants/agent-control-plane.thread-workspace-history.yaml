@@ -39,6 +39,8 @@ source:
   - wrkq:T-15423
   - wrkq:T-15493
   - packages/acp-server/src/c2/thread-workspace.ts
+  - packages/acp-server/src/c2/thread-workspace-timeline.ts
+  - packages/acp-server/src/c2/thread-workspace-cursor.ts
   - packages/acp-server/src/c2/thread-workspace-routes.ts
 required_tests:
   - T-15491 installed 5/52 open-only workspace scaling, legacy v2 compatibility and paired paged-client acceptance

@@ -17,7 +17,7 @@ import {
 } from './thread-exchange-ledger.js'
 import { type Proposal, proposalReceipts, readExchanges } from './thread-exchanges.js'
 import { type Thread, ThreadRequestError, missingThreadRecord, reason } from './thread-records.js'
-import { openWorkspaceSource } from './thread-workspace.js'
+import { openWorkspaceSource } from './thread-workspace-sources.js'
 import type { createThreads } from './threads.js'
 
 type ProposalInput = {

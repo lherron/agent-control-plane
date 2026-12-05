@@ -10,6 +10,7 @@ import {
 } from './app-feedback-target.js'
 import { existingC2Service } from './controller-host.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
+import { pinWorkspaceSource } from './thread-extensions.js'
 import { deferVestaWake, pendingVestaWake } from './thread-open.js'
 import {
   ThreadRequestError,
@@ -25,15 +26,10 @@ import {
   readThoughtImage,
   thoughtUploadScope,
 } from './thread-thought-images.js'
-import {
-  addWorkspaceThought,
-  openWorkspaceSource,
-  parseWorkspaceSource,
-  pinWorkspaceSource,
-  readWorkspaceTimeline,
-  workspaceActivity,
-  workspaceDone,
-} from './thread-workspace.js'
+import { workspaceActivity } from './thread-workspace-activity.js'
+import { addWorkspaceThought } from './thread-workspace-rows.js'
+import { openWorkspaceSource, parseWorkspaceSource } from './thread-workspace-sources.js'
+import { readWorkspaceTimeline, workspaceDone } from './thread-workspace-timeline.js'
 import { createThreads } from './threads.js'
 
 type Operation =

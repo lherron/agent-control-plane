@@ -95,6 +95,7 @@ source:
   - packages/acp-server/src/c2/controller-host.ts
   - packages/acp-server/src/c2/hrc-adapter.ts
   - packages/acp-server/src/c2/thread-workspace.ts
+  - packages/acp-server/src/c2/thread-extensions.ts
   - packages/acp-server/src/c2/thread-workspace-routes.ts
   - packages/acp-server/src/c2/thread-reads.ts
   - packages/acp-server/src/c2/thread-card-owners.ts

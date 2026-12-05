@@ -13,6 +13,7 @@ import {
   readExchanges,
   vestaScope,
 } from './thread-exchanges.js'
+import { THREAD_FIXTURE_LABEL, isFixtureMark, workspaceExtension } from './thread-extensions.js'
 import { observeTrackedSeats } from './thread-observed-seat.js'
 import {
   type ProjectedThreadSeat,
@@ -29,14 +30,8 @@ import {
   missingThreadRecord,
   readThread,
 } from './thread-records.js'
-import {
-  THREAD_FIXTURE_LABEL,
-  encodeWorkspaceCursor,
-  isFixtureMark,
-  workspaceCursor,
-  workspaceDetail,
-  workspaceExtension,
-} from './thread-workspace.js'
+import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
+import { workspaceDetail } from './thread-workspace.js'
 
 /** The thread record with its note and own-seat scope. */
 export async function readThreadView(ctx: ThreadContext, id: string) {

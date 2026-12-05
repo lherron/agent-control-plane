@@ -1,3 +1,5 @@
+import { record } from './thread-records.js'
+
 export type TimelineCommentKey = {
   id: string
   at: string
@@ -20,12 +22,6 @@ export function normalizeAt(at: string): string {
 
 export function timelineOrder(a: { id: string; at: string }, b: { id: string; at: string }) {
   return a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
 }
 
 export function timelineParents(

@@ -58,7 +58,7 @@ import {
 } from './thread-card-owners.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
 import { type Thread, missingThreadRecord } from './thread-records.js'
-import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace.js'
+import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
 import { createThreads } from './threads.js'
 import type { C2WireBody } from './waiting-snapshot.js'
 

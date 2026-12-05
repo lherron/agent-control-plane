@@ -3,7 +3,7 @@ import { lstat, open, opendir, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { WorkClient } from '@wrkq/client'
 import { type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
-import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace.js'
+import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
 
 const MIME: Record<string, string> = {
   '.txt': 'text/plain',

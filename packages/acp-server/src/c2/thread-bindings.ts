@@ -1,8 +1,8 @@
 /** The acp/thread extension records that bind a thread: its own seat, Vesta companion and fixture mark. */
 import type { WorkClient } from '@wrkq/client'
+import { THREAD_FIXTURE_LABEL, isFixtureMark, workspaceExtension } from './thread-extensions.js'
 import { dedicatedThreadId } from './thread-hrc.js'
 import { LANCE, type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
-import { THREAD_FIXTURE_LABEL, isFixtureMark, workspaceExtension } from './thread-workspace.js'
 
 export type SeatBinding = {
   scope: string

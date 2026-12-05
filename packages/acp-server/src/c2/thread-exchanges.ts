@@ -19,13 +19,12 @@ import {
   writeReceipt,
 } from './thread-exchange-ledger.js'
 import { type Thread, ThreadRequestError } from './thread-records.js'
+import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
 import {
   type WorkspaceSource,
-  encodeWorkspaceCursor,
   openWorkspaceSource,
   parseWorkspaceSource,
-  workspaceCursor,
-} from './thread-workspace.js'
+} from './thread-workspace-sources.js'
 
 type CreateProposal = {
   id: string
