@@ -92,7 +92,11 @@ export interface MobileAuthStore {
   verifyToken(token: string): MobileAuthDevice | undefined
   mintPairingCode(scope?: string, tag?: string): MintedPairingCode
   /** Consumes the outstanding code on first success only. */
-  redeemPairingCode(code: string, deviceName?: string | undefined): RedeemedPairing | undefined
+  redeemPairingCode(
+    code: string,
+    deviceName?: string,
+    expectedScope?: string
+  ): RedeemedPairing | undefined
   revokeDevice(deviceId: string): MobileAuthPublicDevice | undefined
   /** Throws `MobileAuthEmptyRosterError` when enabling against an empty roster without `force`. */
   setEnforce(enforce: boolean, options?: { force?: boolean | undefined }): { enforce: boolean }
@@ -259,7 +263,7 @@ export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): Mob
       return { code, expiresAt: new Date(expiresAtMs).toISOString() }
     },
 
-    redeemPairingCode(code, deviceName) {
+    redeemPairingCode(code, deviceName, expectedScope) {
       const presented = normalizeCode(code)
       if (presented.length === 0) {
         return undefined
@@ -278,6 +282,9 @@ export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): Mob
       }
       if (now() > outstanding.expiresAtMs) {
         outstandingCode = undefined
+        return undefined
+      }
+      if (expectedScope !== undefined && outstanding.scope !== expectedScope) {
         return undefined
       }
 

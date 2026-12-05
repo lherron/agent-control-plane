@@ -11,6 +11,7 @@ import { writeLogLine } from 'acp-core'
 import { APP_FEEDBACK_ROOT, appFeedbackProject } from '../app-feedback-paths.js'
 import { MOBILE_API_ROOT, matchesMobileApiScope, mobileApiIdForScope } from '../mobile-apis.js'
 import { isLoopbackPeer } from '../routing/peer.js'
+import { nativeMobileFeedbackProject } from './scopes.js'
 
 import type { RequestPeer } from '../routing/peer.js'
 import type { MobileAuthStore } from './store.js'
@@ -95,16 +96,19 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
   const loopback = isLoopbackPeer(input.peer)
   const token = parseBearerToken(input.authorization)
   const device = token === undefined ? undefined : input.store.verifyToken(token)
+  const scope = device?.scope
+  const nativeProject = scope === undefined ? undefined : nativeMobileFeedbackProject(scope)
   const feedback = input.pathname.startsWith(APP_FEEDBACK_ROOT)
-  if (loopback && (!feedback || device?.scope === undefined)) {
+  if (loopback && nativeProject === undefined && (!feedback || scope === undefined)) {
     return { kind: 'allow', deviceId: device?.deviceId ?? 'loopback', deviceTag: device?.tag }
   }
   if (device !== undefined) {
     const feedbackProject = appFeedbackProject(input.method, input.pathname)
     if (
-      device.scope !== undefined &&
-      !matchesMobileApiScope(input.pathname, device.scope) &&
-      (feedbackProject === undefined || feedbackProject !== mobileApiIdForScope(device.scope))
+      scope !== undefined &&
+      !(nativeProject === undefined && matchesMobileApiScope(input.pathname, scope)) &&
+      (feedbackProject === undefined ||
+        feedbackProject !== (nativeProject ?? mobileApiIdForScope(scope)))
     ) {
       writeLogLine({
         level: 'warn',

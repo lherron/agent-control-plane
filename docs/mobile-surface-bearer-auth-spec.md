@@ -44,7 +44,7 @@ The pairing endpoint returns `token` only on successful code redemption:
 - **Store**: flat JSON under the acp state dir (`mobile-auth.json`): `{ enforce: bool, devices: [{ tokenHash, deviceName, pairedAt, deviceId }] }`. A device can also carry a `scope`. Revocation deletes the entry (`acp mobile devices list|revoke`). Device tokens have no expiry.
 - Verification is constant-time against each stored hash. Tokens never appear in logs, access logs included.
 
-### API-scoped device tokens
+### Scoped device tokens
 
 Use `acp mobile pairing-code --scope api:signal-dial` to pair a device for
 Signal Dial alone. The server binds the registered API scope at code issuance
@@ -58,6 +58,20 @@ enforcement is off. Health, pairing, and socket-loopback access retain their
 own admission rules. App feedback requires a paired bearer on remote peers
 even when global enforcement is off. See the
 [mobile API relay invariant](../architecture/INVARIANTS.md#agent-control-planemobile-api-relay-scope).
+
+Mint a Foundry iOS code with `acp mobile pairing-code --scope api:foundry-ui --tag <device-tag>`.
+The app sends `expectedScope: "api:foundry-ui"` with its pairing code. The
+server compares the exact registered scope before consuming the code or
+issuing a device. A missing, blank, invalid, expired, replayed or mismatched
+code returns `401 {"ok":false,"code":"unauthorized"}`. A live code with a
+different scope remains usable. An invalid `expectedScope` returns 400.
+Guarded success includes the issued device's `scope`; unguarded replies keep
+their existing fields and blank-code handling.
+
+The Foundry bearer authorizes `GET /v1/mobile/app-feedback/foundry-ui/target`
+and `POST` to that project's `image-uploads` and `thoughts` endpoints.
+It returns 403 on other protected mobile paths, including relays and
+WebSocket upgrades, from any peer and with either enforcement setting.
 
 ## 3. Enforcement point
 
@@ -112,7 +126,7 @@ when activating enforcement.
 
 ## 6. Non-goals
 
-- API scopes bind to one registered relay. The surface has no general per-route roles, multi-user accounts, or scheduled token rotation.
+- Relay scopes bind to one registered relay. Native scopes grant access to explicit routes. The surface has no general per-route roles, multi-user accounts, or scheduled token rotation.
 - No TLS work — transport privacy is tailscale's job.
 - The separate non-production `gateway-ios` process (:18480, `ACP_IOS_GATEWAY_TOKEN`) is untouched and out of scope.
 - The acp-viewer vite dev proxy is out of scope but noted as a standing hazard: it forwards `/v1` (ws included) to 127.0.0.1:18470 and accepts tailnet hostnames, laundering remote browsers into the loopback tier while it runs. Operational rule, not spec mechanism: dev vite stays off the tailnet.

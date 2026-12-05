@@ -12,7 +12,7 @@
  */
 
 import { badRequest, json } from '../http.js'
-import { mobileApiIdForScope } from '../mobile-apis.js'
+import { isRegisteredMobileScope } from '../mobile-auth/scopes.js'
 import { MobileAuthEmptyRosterError, isMobilePairingTag } from '../mobile-auth/store.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 
@@ -56,10 +56,7 @@ export const handleMintMobilePairingCode: MobileAuthHandler = async ({ deps, pee
   // scope in a JSON object opts into scope validation.
   const body: unknown = await request.json().catch(() => undefined)
   const scope = isRecord(body) ? body['scope'] : undefined
-  if (
-    scope !== undefined &&
-    (typeof scope !== 'string' || mobileApiIdForScope(scope) === undefined)
-  ) {
+  if (scope !== undefined && !isRegisteredMobileScope(scope)) {
     badRequest('scope must name a registered mobile API as api:<apiId>', { field: 'scope' })
   }
   const tag = isRecord(body) ? body['tag'] : undefined
