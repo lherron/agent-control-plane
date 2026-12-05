@@ -58,11 +58,20 @@ export function rankedThreadSeats(seats: ProjectedThreadSeat[]): ProjectedThread
   )
 }
 
+export async function readThreadSeatInventory(hrc: AcpHrcClient) {
+  const [runtimes, status] = await Promise.all([
+    hrc.listRuntimes({ omitState: true }),
+    hrc.getStatus({ includeSessions: false }),
+  ])
+  return { runtimes, nodeId: status.node.nodeId }
+}
+
 export async function projectThreadSeats(
   hrc: AcpHrcClient,
   ownScopes: ReadonlySet<string>,
   threadIds: ReadonlySet<string>,
-  now: number
+  now: number,
+  inventory?: ReturnType<typeof readThreadSeatInventory>
 ): Promise<ProjectedThreadSeat[]> {
   if (!hrc.getSessionByContinuity || !hrc.getSessionWork)
     throw new Error('thread_seats_unavailable')
@@ -71,7 +80,7 @@ export async function projectThreadSeats(
 
   // C2's seat document observes live and recent seats. Named own seats retain
   // their exact continuity even after it ages out of the discovery window.
-  const [recent, runtimeRows, status] = await Promise.all([
+  const [recent, { runtimes: runtimeRows, nodeId }] = await Promise.all([
     threadIds.size
       ? hrc.listSessions({
           latestGeneration: true,
@@ -79,8 +88,7 @@ export async function projectThreadSeats(
           updatedSince: new Date(now - THREAD_WINDOW_MS).toISOString(),
         })
       : [],
-    hrc.listRuntimes({ omitState: true }),
-    hrc.getStatus({ includeSessions: false }),
+    inventory ?? readThreadSeatInventory(hrc),
   ])
   const scopes = new Set(ownScopes)
   for (const row of recent) {
@@ -116,7 +124,7 @@ export async function projectThreadSeats(
               hostSessionId,
               generation,
               runtimeId: runtime.runtimeId,
-              nodeId: status.node.nodeId,
+              nodeId,
               sessionRef: sessionRef(scopeRef, laneRef),
             }
           : undefined

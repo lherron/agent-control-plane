@@ -13,11 +13,13 @@ import {
   readExchanges,
   vestaScope,
 } from './thread-exchanges.js'
+import { observeTrackedSeats } from './thread-observed-seat.js'
 import {
   type ProjectedThreadSeat,
   THREAD_WINDOW_MS,
   projectThreadSeats,
   rankedThreadSeats,
+  readThreadSeatInventory,
   threadSeatState,
 } from './thread-projection.js'
 import {
@@ -70,19 +72,42 @@ function completedBoundary(value: unknown): CompletedBoundary | null {
     : null
 }
 
-async function visibleRows(ctx: ThreadContext, work: WorkClient, threads: Thread[]) {
+async function visibleRows(
+  ctx: ThreadContext,
+  work: WorkClient,
+  threads: Thread[],
+  includeObserved = false
+) {
   const now = Date.now()
   const [owned, registry] = await Promise.all([
     mapLimit(threads, 8, (thread) => readSeatRecord(work, thread.id)),
     loadWrkqProjectRegistry(work),
   ])
-  const seats = await projectThreadSeats(
-    ctx.host(),
-    new Set(owned.flatMap((binding) => (binding ? [binding.scope] : []))),
-    new Set(threads.filter((_, index) => !owned[index]).map((thread) => thread.id)),
-    now
-  )
+  const hrc = ctx.host()
+  const inventory = readThreadSeatInventory(hrc)
+  const [seats, runtimeInventory] = await Promise.all([
+    projectThreadSeats(
+      hrc,
+      new Set(owned.flatMap((binding) => (binding ? [binding.scope] : []))),
+      new Set(threads.filter((_, index) => !owned[index]).map((thread) => thread.id)),
+      now,
+      inventory
+    ),
+    inventory,
+  ])
   const byScope = new Map(seats.map((seat) => [seat.scopeRef, seat]))
+  const bookmarks = new Set(seats.map((seat) => seat.workstreamId))
+  const observed = includeObserved
+    ? await observeTrackedSeats(
+        hrc,
+        threads
+          .filter(
+            (thread, index) => thread.state === 'open' && !owned[index] && !bookmarks.has(thread.id)
+          )
+          .map((thread) => thread.id),
+        runtimeInventory
+      )
+    : undefined
   const byProject = new Map(registry.map((project) => [project.id, project.slug]))
   for (const project of registry) byProject.set(project.slug, project.slug)
 
@@ -102,6 +127,7 @@ async function visibleRows(ctx: ThreadContext, work: WorkClient, threads: Thread
       : rankedThreadSeats(seats.filter((seat) => seat.workstreamId === thread.id))
     const first = assigned[0]
     const closed = thread.state !== 'open'
+    const observedSeat = observed?.get(thread.id)
     const lastActivityAt = new Date(
       Math.max(
         Date.parse(thread.createdAt),
@@ -121,7 +147,14 @@ async function visibleRows(ctx: ThreadContext, work: WorkClient, threads: Thread
       updatedAt: thread.updatedAt,
       completedAt: thread.completedAt ?? null,
       lastActivityAt,
-      state: closed ? null : first ? threadSeatState(first) : 'No seat',
+      state: closed
+        ? null
+        : first
+          ? threadSeatState(first)
+          : observedSeat
+            ? `Vesta tracking · ${observedSeat.state}`
+            : 'No seat',
+      ...(observedSeat && { observedSeat }),
       closed,
       seatKind: own ? 'own' : first ? 'bookmark' : 'none',
       canOpen:
@@ -187,7 +220,7 @@ async function activeThreads(work: WorkClient, includeFixtures: boolean) {
 export async function listThreads(ctx: ThreadContext, includeFixtures = false) {
   const work = await ctx.client()
   const visible = await activeThreads(work, includeFixtures)
-  return visible.length ? visibleRows(ctx, work, visible) : []
+  return visible.length ? visibleRows(ctx, work, visible, true) : []
 }
 
 type ThreadCardsReader = C2Service['threadCards']
@@ -206,7 +239,7 @@ export async function activeThreadPage(
   )
   const page = rows.slice(0, 50)
   const [visible, cards] = await Promise.all([
-    page.length ? visibleRows(ctx, work, page) : [],
+    page.length ? visibleRows(ctx, work, page, true) : [],
     readCards?.(page.filter((thread) => thread.state === 'open')),
   ])
   const last = page.at(-1)
@@ -343,7 +376,8 @@ async function workspacePresentation(
 ) {
   const { hrc } = ctx
   const bindingRead = readSeatRecord(work, thread.id)
-  const [binding, registry, seats] = await Promise.all([
+  const inventory = hrc && !packetOnly ? readThreadSeatInventory(hrc) : undefined
+  const [binding, registry, seats, runtimeInventory] = await Promise.all([
     bindingRead,
     loadWrkqProjectRegistry(work),
     hrc && !packetOnly
@@ -352,10 +386,12 @@ async function workspacePresentation(
             hrc,
             new Set(binding ? [binding.scope] : []),
             new Set(binding ? [] : [thread.id]),
-            Date.now()
+            Date.now(),
+            inventory
           )
         )
       : [],
+    inventory,
   ])
   const bare = binding?.scope ?? null
   const seat = bare
@@ -383,6 +419,12 @@ async function workspacePresentation(
     projects: registry,
     seat: projected,
     dedicated: Boolean(bare),
+    observedSeat:
+      !projected && thread.state === 'open' && hrc && runtimeInventory
+        ? observeTrackedSeats(hrc, [thread.id], runtimeInventory).then((rows) =>
+            rows.get(thread.id)
+          )
+        : undefined,
   }
 }
 
@@ -407,6 +449,7 @@ function workspaceBody(
       : presentation.then(({ seat, dedicated }) =>
           readyToComplete(ctx, work, thread, seat?.scopeRef ?? null, dedicated)
         ),
+    presentation.then(({ observedSeat }) => observedSeat),
   ])
 }
 
@@ -422,7 +465,7 @@ export async function threadWorkspace(
   const thread = await readThread(work, id)
   if (packetOnly) return (await workspaceBody(ctx, work, thread, true))[0]
   const vesta = vestaScope(ctx.deps.c2)
-  const [[detail, ready], { exchanges }, busy, cards] = await Promise.all([
+  const [[detail, ready, observedSeat], { exchanges }, busy, cards] = await Promise.all([
     workspaceBody(ctx, work, thread, false, paged),
     readExchanges(work, thread, vesta),
     observeVestaBusy(ctx.hrc, vesta),
@@ -431,6 +474,7 @@ export async function threadWorkspace(
   return {
     ...detail,
     readyToComplete: ready,
+    ...(observedSeat && { observedSeat }),
     ...(cards && { cards: cards.get(thread.id) }),
     vesta: { exchanges: exchanges.length, latestState: exchanges[0]?.state ?? null, busy },
     attention: { ...detail.attention, openProposals: openExchangeProposals(exchanges).length },

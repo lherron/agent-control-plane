@@ -135,6 +135,15 @@ Use `?fixtures=include` to see them.
 
 Use `GET /v1/mobile/c2/threads/:id?v=2` for owner-backed workspace detail.
 
+An open workstream with a live Vesta main seat tracking it can include
+`observedSeat` on the list row and at the top level of v2 detail when there
+is no working seat or standing bookmark. The list displays
+`Vesta tracking · <status>` in `state`. The observation contains
+`scopeRef`, `laneRef`, display `state`, and an optional `session` with
+`scopeRef`, `laneRef`, `sessionRef`, `nodeId`, `hostSessionId`, numeric
+`generation`, and `runtimeId`. The observation is display data. Existing
+seat fields still govern Open and Ready.
+
 The v2 workspace includes a top-level `timeline` in chronological order.
 Each row has `kind`, `id`, and `at` (UTC). Ties sort by row ID.
 Linked actions appear once in their thought's `children` array, in the
