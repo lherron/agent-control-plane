@@ -67,7 +67,9 @@ Three parallel outbound paths exist:
 
 - **Delivery queue drain** (`runDeliveryLoop`): requests
   `GET /v1/gateway/:gatewayId/deliveries/stream?since=<cursor>&waitMs=60000`,
-  processes each delivery, advances the cursor, and immediately renews. An empty
+  processes each delivery, advances the cursor only after the whole batch is
+  processed (a batch interrupted by a failed row is re-read on the next poll),
+  and immediately renews. An empty
   page parks until an ACP store commit or the 60 s backstop. A timeout returns
   the initial empty page without a second scan; a commit causes one re-read.
   Omitting `waitMs` keeps the immediate response for external clients.
@@ -115,7 +117,10 @@ wait, and stopping the gateway cancels both page requests. The optional integer
 Dispatch by kind:
 
 - `job.*` → the fixed `#job-runs` channel (`ACP_DISCORD_JOB_RUNS_CHANNEL_ID`),
-  rendered by `buildJobRunCard` (`job-runs.ts`).
+  rendered by `buildJobRunCard` (`job-runs.ts`). ACP no longer emits
+  `job.*` events since its jobs runtime was retired (7591fe4; kernel
+  schedules and event hooks own automation), so this branch renders only
+  events appended through `POST /v1/admin/system-events`.
 - `wrkq.*` / `wrkf.*` → the fixed `#work-activity` channel
   (`ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID`), rendered by
   `buildWorkActivityCard` (`work-activity.ts`).
