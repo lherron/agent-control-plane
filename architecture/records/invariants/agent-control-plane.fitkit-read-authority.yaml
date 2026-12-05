@@ -1,0 +1,54 @@
+id: agent-control-plane.fitkit-read-authority
+kind: invariant
+status: active
+owner_project: agent-control-plane
+scope: ACP Fitkit desktop reads and Foundry mobile grid
+predicate: >
+  Foundry owns Fitkit facts and retained history. ACP consumes the supported
+  Foundry owner reads through registered roots. WRKQ owns standup phase, read
+  by the exact owner-admitted task ID. Taskboard owns Harvest.
+  The desktop /v1/fitkit read family is admitted on the explicit loopback and
+  tailnet listeners using the accepted listener's actual bind and its
+  observed socket peer. LAN and wildcard binds withhold admission. Host,
+  forwarded headers and Origin confer no authority. Browser CORS applies
+  only to GET and OPTIONS on the approved desktop reads for the configured
+  Taskboard origins, with credentials omitted. The Foundry mobile grid uses
+  the native bearer rule in agent-control-plane.mobile-api-relay-scope.
+  ACP serves common views from a background snapshot. Grid requests do not
+  initiate owner scans. An incomplete refresh preserves the last complete
+  data and its original read time, with observation status and staleness
+  reported separately. Unknown coverage stays distinct from an observed
+  empty result. An authoritative registry removal removes a root from the
+  current snapshot. A registry read failure preserves the prior cohort.
+  Desktop play history uses the retained owner ledger across projects,
+  including previously enrolled roots. Results use the exact owner play
+  definition and subject, newest sequence first, through cursor exhaustion.
+  An incomplete history is a retryable refusal.
+authority: >
+  Daedalus approval of T-15528 etag 7 Phase B in EN-75366, 2026-12-04.
+source:
+  - wrkq:T-15528
+  - wrkq:T-15529
+  - wrkq:T-15532
+  - wrkq:EN-75243
+  - wrkq:EN-75317
+  - wrkq:EN-75357
+  - wrkq:EN-75366
+  - packages/acp-server/src/serve-runtime.ts
+  - packages/acp-server/src/acp-listener.ts
+  - packages/acp-server/src/routing/peer.ts
+required_tests:
+  - T-15528 Phase B installed nine-route parity and nonempty exact-sequence play history acceptance, with owner paging and a previously enrolled root exercised
+  - T-15528 Phase B installed local and remote browsers with exact origins, untrusted listener refusal and unchanged Harvest
+  - T-15528 Phase B installed grid scope, owner coverage and stale snapshot acceptance, with zero request-triggered owner scans
+last_verified: >
+  2026-12-04 design reviewed against ACP listener source, installed bind
+  observations, Foundry owner contracts and live Taskboard readback. The
+  Taskboard api-review history carried eight rows across four projects,
+  all with subject play:api-review. Installed ACP Fitkit acceptance is pending.
+reopen_when:
+  - Fitkit or standup owner authority, resident selection, or retained history scope changes
+  - Desktop listener admission, browser origin policy, or grid credential admission changes
+  - Snapshot publication, failure semantics, or owner-read scheduling changes
+supersedes: []
+superseded_by: null

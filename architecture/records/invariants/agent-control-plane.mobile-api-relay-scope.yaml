@@ -10,8 +10,8 @@ predicate: >
   single-use pairing code binds the scope of the redeemed device. A recognized
   API-scoped bearer presented by a non-loopback peer authorizes only the
   exact registered API named by its scope, the app feedback operations
-  defined below for that same slug, and the native Foundry scheduled jobs read
-  under the exact scope defined below. The gate refuses that bearer on all
+  defined below for that same slug, and the native reads registered to its
+  exact scope. The gate refuses that bearer on all
   other protected mobile paths regardless of the enforcement setting. HTTP
   dispatch and mobile WebSocket upgrades apply this same decision using the
   same device store. Health and pairing retain their own admission rules.
@@ -58,6 +58,11 @@ predicate: >
   same destination. A retry after a committed save cannot publish in a
   different thread after a remap. A save uses the workspace thought writer and
   returns before the deferred Vesta wake.
+  The full ACP admits GET /v1/mobile/fitkit/grid only with a valid
+  paired-device bearer scoped exactly api:foundry-ui. The shared native
+  admission rule applies on loopback and tailnet independently of mobile
+  enforcement. The grid reads the ACP Fitkit snapshot under
+  agent-control-plane.fitkit-read-authority.
   The full ACP admits GET /v1/mobile/foundry/jobs only with a valid paired-device
   bearer scoped exactly api:foundry-ui. This native read extends the scoped
   route allowlist and overrides general loopback admission for this path.
@@ -81,6 +86,8 @@ authority: >
   amends native scope admission and guarded pairing.
   Daedalus approval of the T-15533 etag 6 rename submitted in EN-75344,
   2026-12-04, updates the scheduled jobs path before its first deployment.
+  Daedalus approval of T-15528 etag 7 Phase B in EN-75366, 2026-12-04,
+  adds the Foundry Fitkit grid to the exact native allowlist.
 source:
   - wrkq:T-14650
   - wrkq:T-14634
@@ -88,6 +95,7 @@ source:
   - wrkq:EN-74904
   - wrkq:T-15528
   - wrkq:EN-75304
+  - wrkq:EN-75366
   - wrkq:T-15533
   - wrkq:EN-75295
   - wrkq:EN-75274
@@ -107,6 +115,7 @@ required_tests:
   - T-15503 real WRKQ text-only retry across a remap yields conflict without a duplicate
   - T-15528 Phase A guarded redemption preserves code and roster on mismatch, confirms issued scope on success, and preserves unguarded pairing
   - T-15528 Phase A native admission on loopback and tailnet with enforcement on and off, installed guarded pairing and disposable feedback acceptance
+  - T-15528 Phase B installed paired grid and exact bearer refusals on loopback and tailnet
   - T-15533 paired max3 schedule read, exact bearer refusals and owner projection acceptance
 last_verified: >
   2026-11-25 revision 2 reviewed against the existing shared HTTP and mobile
@@ -122,6 +131,8 @@ last_verified: >
   2026-12-04 T-15528 Phase A design reviewed against the pairing handler,
   device issuance, shared HTTP and WebSocket gate, and the approved Foundry
   client pairing contract. Installed Phase A evidence is pending.
+  2026-12-04 T-15528 Phase B design reviewed against shared native admission
+  and the Foundry owner read contract. Installed grid evidence is pending.
 reopen_when:
   - Relay admission, scope issuance, scope enforcement or shared decision ownership changes
   - Native scope registration, guarded pairing or exact native route admission changes
