@@ -2,7 +2,7 @@ id: agent-control-plane.mobile-api-relay-scope
 kind: invariant
 status: active
 owner_project: agent-control-plane
-scope: ACP mobile API relay, native mobile scopes, app feedback, guarded pairing and Foundry scheduled jobs admission
+scope: ACP mobile API relay, native mobile scopes, app feedback, guarded pairing and Foundry read admission
 predicate: >
   The shared ACP mobile authorization decision treats /v1/mobile/apis/ as
   strict. A non-loopback peer must present a valid paired-device bearer
@@ -63,6 +63,13 @@ predicate: >
   admission rule applies on loopback and tailnet independently of mobile
   enforcement. The grid reads the ACP Fitkit snapshot under
   agent-control-plane.fitkit-read-authority.
+  The shared native admission rule also applies to exactly the Foundry
+  Measurements GET routes /v2/mobile/fitkit/measurements,
+  /v2/mobile/fitkit/measurements/checks/:check and
+  /v2/mobile/fitkit/measurements/projects/:project. The check route accepts
+  an exact project query selector within the same admission. Each route
+  requires the exact api:foundry-ui paired-device bearer on loopback and
+  tailnet and grants read authority for the Fitkit projection.
   The full ACP admits GET /v1/mobile/foundry/jobs only with a valid paired-device
   bearer scoped exactly api:foundry-ui. This native read extends the scoped
   route allowlist and overrides general loopback admission for this path.
@@ -88,6 +95,8 @@ authority: >
   2026-12-04, updates the scheduled jobs path before its first deployment.
   Daedalus approval of T-15528 etag 7 Phase B in EN-75366, 2026-12-04,
   adds the Foundry Fitkit grid to the exact native allowlist.
+  Daedalus approval of T-15612 etag 6 in EN-75937, 2026-12-05,
+  adds the three Foundry Measurements reads to the exact native allowlist.
 source:
   - wrkq:T-14650
   - wrkq:T-14634
@@ -101,6 +110,8 @@ source:
   - wrkq:EN-75274
   - wrkq:EN-75339
   - wrkq:EN-75344
+  - wrkq:T-15612
+  - wrkq:EN-75937
   - packages/acp-server/src/mobile-auth/gate.ts
   - packages/acp-server/src/mobile-auth/store.ts
   - packages/acp-server/src/handlers/mobile-pairing.ts
@@ -117,6 +128,7 @@ required_tests:
   - T-15528 Phase A native admission on loopback and tailnet with enforcement on and off, installed guarded pairing and disposable feedback acceptance
   - T-15528 Phase B installed paired grid and exact bearer refusals on loopback and tailnet
   - T-15533 paired max3 schedule read, exact bearer refusals and owner projection acceptance
+  - T-15612 paired max3 Measurements reads and exact bearer refusals on loopback and tailnet
 last_verified: >
   2026-11-25 revision 2 reviewed against the existing shared HTTP and mobile
   WebSocket admission paths, paired-device store and loopback streaming helper.

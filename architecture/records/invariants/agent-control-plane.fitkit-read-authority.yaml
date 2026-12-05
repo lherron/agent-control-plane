@@ -2,7 +2,7 @@ id: agent-control-plane.fitkit-read-authority
 kind: invariant
 status: active
 owner_project: agent-control-plane
-scope: ACP Fitkit desktop reads and Foundry mobile grid
+scope: ACP Fitkit desktop reads and Foundry mobile grid and Measurements reads
 predicate: >
   Foundry owns Fitkit facts and retained history. ACP consumes the supported
   Foundry owner reads through registered roots. WRKQ owns standup phase, read
@@ -32,10 +32,26 @@ predicate: >
   including previously enrolled roots. Results use the exact owner play
   definition and subject, newest sequence first, through cursor exhaustion.
   An incomplete history is a retryable refusal.
+  The Foundry mobile Measurements index, selected check with optional exact
+  project, and selected project read one background snapshot per response
+  without request-triggered owner I/O. Detail carries the owner display
+  catalog for its cells and cards in that observation. A project-local
+  note card uses local evidence and retains its fleet issue navigation
+  identity. Hook-duration detail carries observed verify-flake windows
+  matched by exact project and owner hook.
+  Current project observations, owner counts history and owner ledger
+  remediation retain independent evidence ages. Foundry's history read
+  supplies the America/Chicago calendar, cohort, as-of and per-pair exact
+  coverage. ACP treats sparse history as zero only within owner-confirmed
+  coverage. Remediation uses the paged owner ledger with sequence coverage
+  established independently of event timestamps. Historical waiver marks
+  stay distinct from current waiver state and attempt statistics.
 authority: >
   Daedalus approval of T-15528 etag 7 Phase B in EN-75366, 2026-12-04.
   Daedalus approval of the stale desktop cohort delta in T-15528 etag 16,
   EN-75548, 2026-12-04, defines the desktop wire for retained observations.
+  Daedalus approval of T-15612 etag 6 in EN-75937, 2026-12-05,
+  extends the authority and snapshot rules to the Foundry Measurements reads.
 source:
   - wrkq:T-15528
   - wrkq:T-15529
@@ -46,6 +62,9 @@ source:
   - wrkq:EN-75366
   - wrkq:EN-75518
   - wrkq:EN-75548
+  - wrkq:T-15612
+  - wrkq:EN-75919
+  - wrkq:EN-75937
   - packages/acp-server/src/serve-runtime.ts
   - packages/acp-server/src/acp-listener.ts
   - packages/acp-server/src/routing/peer.ts
@@ -57,6 +76,7 @@ required_tests:
   - T-15528 Phase B installed local and remote browsers with exact origins, untrusted listener refusal and unchanged Harvest
   - T-15528 Phase B installed grid scope, owner coverage and stale snapshot acceptance, with zero request-triggered owner scans
   - T-15528 and T-15529 isolated registry failure and recovery across ACP HTTP and the Taskboard browser, covering retained bodies and read times, approved CORS exposure, exact-project absence and unchanged native grid signals
+  - T-15612 installed Measurements selection parity, independent owner coverage and failure handling, with zero request-triggered owner scans
 last_verified: >
   2026-12-04 design reviewed against ACP listener source, installed bind
   observations, Foundry owner contracts and live Taskboard readback. The
@@ -69,7 +89,7 @@ last_verified: >
   corrected wire and browser recovery await joint acceptance.
 reopen_when:
   - Fitkit or standup owner authority, resident selection, or retained history scope changes
-  - Desktop listener admission, browser origin policy, or grid credential admission changes
+  - Desktop listener admission, browser origin policy, or Foundry mobile read credential admission changes
   - Snapshot publication, failure semantics, or owner-read scheduling changes
 supersedes: []
 superseded_by: null
