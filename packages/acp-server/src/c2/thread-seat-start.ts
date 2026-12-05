@@ -9,8 +9,16 @@ import {
   threadSeats,
   writeThreadWork,
 } from './thread-hrc.js'
+import { threadNoteImagePrompt } from './thread-note-images.js'
 import type { ThreadSession } from './thread-projection.js'
-import { TERMINAL, type Thread, knownRefusal, readThread, reason } from './thread-records.js'
+import {
+  TERMINAL,
+  THREAD_NOTE_IMAGE_LABEL,
+  type Thread,
+  knownRefusal,
+  readThread,
+  reason,
+} from './thread-records.js'
 
 /** Durable facts an open records as the seat is admitted, before the outcome is known. */
 export type OpenEvidence = {
@@ -113,12 +121,15 @@ export async function startThreadSeat(
             ? vestaThreadPrompt(thread)
             : `${threadLine(thread.id, scopeProject(scope))}\n\n${thread.description}`)
       // The owner-coverage binding identifies a dedicated Vesta from mobile create.
+      const imagePrompt = thread.labels.includes(THREAD_NOTE_IMAGE_LABEL)
+        ? await threadNoteImagePrompt(await ctx.client(), thread)
+        : ''
       const preferredMode = coverageFromOwner ? 'interactive' : 'headless'
       const receipt = await submitThreadPrompt(
         ctx.host(),
         scope,
         initialKey,
-        text,
+        text + imagePrompt,
         ensure,
         preferredMode,
         journal || evidence

@@ -53,11 +53,12 @@ Routes:
 | `/v1/mobile/c2/v2/*` (`snapshot`, `actions`, `actions/:requestId`, `artifacts/:id`) | http | C2 mobile cards host (`packages/acp-server/src/c2/`). The v1 C2 paths (`/v1/mobile/c2/cards`, `actions`, `artifacts`) answer `410 wire_version_unsupported`. |
 | `GET /v1/mobile/c2/threads`, `GET /v1/mobile/c2/threads/:id` | http | C2 thread rows and thread detail. |
 | `GET /v1/mobile/c2/threads/options`, `POST /v1/mobile/c2/threads`, `POST /v1/mobile/c2/threads/:id/open` | http | C2 composer options, dedicated-seat creation and session navigation. |
+| `POST /v1/mobile/c2/threads/create-image-uploads/:requestId` | http | Stage a PNG or JPEG for a new thread's note. |
 | `POST /v1/mobile/c2/threads/:id/vesta/open` | http | Open the canonical W-thread's exact main-lane Vesta session with `{requestId}`. Reuse the dedicated working Vesta when bound, or open a separate discussion seat. Completed threads return `thread_closed`. |
 | `POST /v1/mobile/c2/threads/:id/reopen` | http | Reopen the owner record and resume its dedicated seat from a saved continuation. |
 | `POST /v1/mobile/c2/threads/:id/thought-image-uploads` | http | Stage one PNG or JPEG for a thought. |
 | `POST /v1/mobile/c2/threads/:id/thoughts` | http | Add a thought with optional staged images. |
-| `GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId?commentId=...` | http | Read an image from a published thought. |
+| `GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId` | http | Read a thought image with `?commentId=C-…` or a thread note image with `?source=note`. |
 | `GET /v1/mobile/app-feedback/:project/target` | http | Read the project's current feedback thread ID and title. |
 | `POST /v1/mobile/app-feedback/:project/image-uploads` | http | Stage one PNG or JPEG for the project's feedback thought. |
 | `POST /v1/mobile/app-feedback/:project/thoughts` | http | Save an app feedback thought and schedule the thread seat wake. |
@@ -66,6 +67,24 @@ Routes:
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
 | `POST /v1/mobile/auth/devices/revoke` | http | Loopback-only. Revoke one device's bearer token. |
 | `POST /v1/mobile/auth/enforce` | http | Loopback-only. Arm/disarm bearer enforcement. |
+
+### Thread note images
+
+Use the same create `requestId` to stage each image and submit the thread.
+Each upload takes raw PNG or JPEG bytes, the matching `Content-Type`, and a
+stable per-image `Idempotency-Key`. The upload response returns `uploadId`,
+`contentType`, `sizeBytes` and `expiresAt`. Uploads are limited to 10 MiB
+each and staging expires after seven days.
+
+Add up to four staging IDs as the ordered `imageUploadIds` array on
+`POST /v1/mobile/c2/threads`. Use the same body for retries. ACP fits all
+images before creating a workstream, then verifies the owner attachments
+before publishing the thread and starting its seat. Mobile thread detail
+includes optional `thread.noteAttachments` entries with `kind`, `id`,
+`contentType`, `sizeBytes`, `width`, `height` and a fetchable `url`.
+The viewer can use its existing thought-image reader and 512 KiB limit.
+Remote clients need a paired, unscoped bearer to stage, create with images,
+and fetch note images.
 
 ### Active session execution
 

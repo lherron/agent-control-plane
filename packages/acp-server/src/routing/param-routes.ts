@@ -25,6 +25,7 @@ import {
 } from '../c2/thread-routes.js'
 import {
   handleAppFeedbackTarget,
+  handleThreadCreateImageUpload,
   handleWorkspaceActivity,
   handleWorkspaceArtifact,
   handleWorkspaceArtifactList,
@@ -313,6 +314,11 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('POST', '/v1/c2/threads/:id/close', handleThreadClose),
     createParamRoute('POST', '/v1/c2/threads/:id/reopen', handleWorkspaceReopen),
     createParamRoute('GET', '/v1/mobile/c2/threads/:id', handleMobileThreadRead),
+    createParamRoute(
+      'POST',
+      '/v1/mobile/c2/threads/create-image-uploads/:requestId',
+      handleThreadCreateImageUpload
+    ),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/actions', handleScopedC2Action),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/open', handleMobileThreadOpen),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/vesta/open', handleMobileThreadVestaOpen),

@@ -42,6 +42,8 @@ export type ThoughtImagePlan = {
   height: number
   checksum: string
 }
+export type PinnedThreadImage = ThoughtImagePlan & { bytes: Buffer }
+type ThreadImagePin = { fingerprint: string; images: PinnedThreadImage[] }
 type ThoughtUploadRequest = {
   fingerprint: string
   images: ThoughtImagePlan[]
@@ -174,6 +176,12 @@ export class MobileImageInputStore {
       CREATE INDEX IF NOT EXISTS mobile_upload_expiry ON mobile_uploads (expires_at);
 
       CREATE TABLE IF NOT EXISTS mobile_thought_requests (
+        owner_key TEXT PRIMARY KEY,
+        fingerprint TEXT NOT NULL,
+        images_json TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS mobile_thread_image_pins (
         owner_key TEXT PRIMARY KEY,
         fingerprint TEXT NOT NULL,
         images_json TEXT NOT NULL
@@ -378,6 +386,52 @@ export class MobileImageInputStore {
       fingerprint: row.fingerprint,
       images: JSON.parse(row.images_json) as ThoughtImagePlan[],
     }
+  }
+
+  readThreadImagePin(key: string): ThreadImagePin | undefined {
+    const row = this.db
+      .query<{ fingerprint: string; images_json: string }, [string]>(
+        'SELECT fingerprint, images_json FROM mobile_thread_image_pins WHERE owner_key = ?'
+      )
+      .get(key)
+    if (!row) return undefined
+    const images = JSON.parse(row.images_json) as (ThoughtImagePlan & { base64: string })[]
+    return {
+      fingerprint: row.fingerprint,
+      images: images.map(({ base64, ...plan }) => ({
+        ...plan,
+        bytes: Buffer.from(base64, 'base64'),
+      })),
+    }
+  }
+
+  pinThreadImages(key: string, pin: ThreadImagePin): ThreadImagePin | undefined {
+    return this.db
+      .transaction(() => {
+        const existing = this.readThreadImagePin(key)
+        if (existing) return existing
+        const json = JSON.stringify(
+          pin.images.map(({ bytes, ...plan }) => ({ ...plan, base64: bytes.toString('base64') }))
+        )
+        const used =
+          this.db
+            .query<{ bytes: number }, []>(
+              'SELECT COALESCE(SUM(length(images_json)), 0) AS bytes FROM mobile_thread_image_pins'
+            )
+            .get()?.bytes ?? 0
+        if (used + json.length > DISK_CEILING) return undefined
+        this.db
+          .query('INSERT INTO mobile_thread_image_pins VALUES (?, ?, ?)')
+          .run(key, pin.fingerprint, json)
+        return pin
+      })
+      .immediate()
+  }
+
+  releaseThreadImagePin(key: string, fingerprint: string): void {
+    this.db
+      .query('DELETE FROM mobile_thread_image_pins WHERE owner_key = ? AND fingerprint = ?')
+      .run(key, fingerprint)
   }
 
   reserveThoughtRequest(key: string, request: ThoughtUploadRequest): ThoughtUploadRequest {

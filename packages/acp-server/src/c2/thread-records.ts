@@ -13,6 +13,7 @@ export class ThreadRequestError extends Error {
 export type Thread = Awaited<ReturnType<WorkClient['wrkq']['task']['show']>>
 export const LANCE = 'agent:lance'
 export const TERMINAL = new Set(['completed', 'archived', 'cancelled', 'deleted'])
+export const THREAD_NOTE_IMAGE_LABEL = 'acp-thread-note-images'
 
 export function missingThreadRecord(error: unknown): boolean {
   return error instanceof WorkRpcError && /NOT_FOUND/.test(error.domainCode ?? '')
@@ -61,9 +62,24 @@ export function knownRefusal(error: unknown): boolean {
     (error instanceof WorkRpcError && error.domainCode !== undefined)
   )
 }
+export async function threadNoteManifest(client: WorkClient, thread: Thread) {
+  if (!thread.labels.includes(THREAD_NOTE_IMAGE_LABEL)) return undefined
+  const result = await unlessMissing(
+    client.wrkq.ext.show({
+      subject: { task: thread.id },
+      ns: 'acp',
+      kind: 'thread',
+      id: 'note-images',
+    })
+  )
+  return result?.ext.body?.['v'] === 1 ? result.ext.body : null
+}
+
 export async function readThread(client: WorkClient, id: string): Promise<Thread> {
   const thread = await client.wrkq.task.show({ task: id })
   if (thread.kind !== 'workstream') throw new ThreadRequestError('not_a_thread')
+  if ((await threadNoteManifest(client, thread)) === null)
+    throw new ThreadRequestError('thread_not_found', 404)
   return thread
 }
 /** Every workstream the owner lists for the query, across its pages. */

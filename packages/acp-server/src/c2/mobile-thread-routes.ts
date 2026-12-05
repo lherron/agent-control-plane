@@ -1,5 +1,8 @@
-import type { RouteHandler } from '../routing/route-context.js'
+import { mobileUnauthorizedResponse } from '../mobile-auth/gate.js'
+import { MOBILE_IMAGE_INPUT } from '../mobile-image-input-store.js'
+import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import { ThreadRequestError, knownRefusal, missingThreadRecord, reason } from './thread-records.js'
+import { parseThoughtImageUploads } from './thread-thought-images.js'
 import {
   handleCompletedThreads,
   handleWorkspaceDetail,
@@ -8,6 +11,44 @@ import {
   validThreadRequestId,
 } from './thread-workspace-routes.js'
 import { createThreads } from './threads.js'
+
+async function createThreadResponse(
+  { deps, mobileDeviceId }: RouteContext,
+  threads: ReturnType<typeof createThreads>,
+  requestId: string,
+  body: Record<string, unknown>
+): Promise<Response> {
+  const project = body['project']
+  const agent = body['agent']
+  const title = body['title']
+  const note = body['note']
+  const fixture = parseFixture(body['fixture'])
+  let selectors: { project: string; agent: string } | undefined
+  if (project !== undefined || agent !== undefined) {
+    if (typeof project !== 'string' || !project.trim())
+      throw new ThreadRequestError('project_required')
+    if (typeof agent !== 'string' || !agent.trim()) throw new ThreadRequestError('agent_required')
+    selectors = { project: project.trim(), agent: agent.trim() }
+  }
+  if (typeof title !== 'string' || !title.trim()) throw new ThreadRequestError('title_required')
+  if (note !== undefined && typeof note !== 'string')
+    throw new ThreadRequestError('note_must_be_string')
+  const images = body['imageUploadIds']
+  if (Array.isArray(images) && images.length > MOBILE_IMAGE_INPUT.maxImagesPerInput)
+    throw new ThreadRequestError('too_many_images')
+  const uploadIds = parseThoughtImageUploads(images)
+  if (uploadIds.length && !mobileDeviceId) return mobileUnauthorizedResponse()
+  const result = await threads.createMobile({
+    requestId,
+    title: title.trim(),
+    note: note?.trim() ?? '',
+    ...(selectors ? { selectors } : {}),
+    ...(fixture ? { fixture } : {}),
+    ...(uploadIds.length ? { uploadIds, imageStore: deps.mobileImageInputStore } : {}),
+  })
+  if (result.ok || 'created' in result) return Response.json(result)
+  return Response.json(result, { status: 400 })
+}
 
 function mobileThreadRoute(
   operation: 'list' | 'read' | 'options' | 'create' | 'open' | 'vesta-open'
@@ -51,31 +92,7 @@ function mobileThreadRoute(
         })
       }
 
-      const project = body['project']
-      const agent = body['agent']
-      const title = body['title']
-      const note = body['note']
-      const fixture = parseFixture(body['fixture'])
-      let selectors: { project: string; agent: string } | undefined
-      if (project !== undefined || agent !== undefined) {
-        if (typeof project !== 'string' || !project.trim())
-          throw new ThreadRequestError('project_required')
-        if (typeof agent !== 'string' || !agent.trim())
-          throw new ThreadRequestError('agent_required')
-        selectors = { project: project.trim(), agent: agent.trim() }
-      }
-      if (typeof title !== 'string' || !title.trim()) throw new ThreadRequestError('title_required')
-      if (note !== undefined && typeof note !== 'string')
-        throw new ThreadRequestError('note_must_be_string')
-      const result = await threads.createMobile({
-        requestId,
-        title: title.trim(),
-        note: note?.trim() ?? '',
-        ...(selectors ? { selectors } : {}),
-        ...(fixture ? { fixture } : {}),
-      })
-      if (result.ok || 'created' in result) return Response.json(result)
-      return Response.json(result, { status: 400 })
+      return await createThreadResponse(context, threads, requestId, body)
     } catch (error) {
       if (
         (operation === 'open' || operation === 'vesta-open' || operation === 'read') &&
@@ -94,7 +111,12 @@ function mobileThreadRoute(
         return Response.json(
           {
             ok: false,
-            outcome: error.status === 409 ? 'conflict' : 'refused',
+            outcome:
+              error.status === 503
+                ? 'unknown_outcome'
+                : error.status === 409
+                  ? 'conflict'
+                  : 'refused',
             reason: error.message,
           },
           { status: error.status }

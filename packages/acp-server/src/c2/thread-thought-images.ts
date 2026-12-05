@@ -17,7 +17,7 @@ const attachmentIdPattern = /^ATT-\d+$/
 const uploadIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const metaKey = 'acpThoughtImages'
 const imageOnlyBody = '[Attached images]'
-type StoredImage = ThoughtImagePlan & { id: string }
+export type StoredImage = ThoughtImagePlan & { id: string }
 type ThoughtImageMetadata = { v: 1; imageOnly: boolean; images: StoredImage[] }
 type ImageInput = { contentType: FittedThoughtImage['contentType']; bytes: Buffer }
 type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
@@ -57,7 +57,7 @@ function positiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
-function isStoredImage(value: unknown): value is StoredImage {
+export function isStoredImage(value: unknown): value is StoredImage {
   const candidate = record(value)
   if (!candidate) return false
   const { id, contentType, sizeBytes, width, height, checksum } = candidate
@@ -113,7 +113,10 @@ export async function threadAttachments(work: WorkClient, thread: Thread) {
 
 type ThoughtImageAttachment = Pick<WrkqAttachment, 'id' | 'mimeType' | 'sizeBytes' | 'checksum'>
 
-function matchesPlan(attachment: ThoughtImageAttachment, expected: ThoughtImagePlan): boolean {
+export function matchesPlan(
+  attachment: ThoughtImageAttachment,
+  expected: ThoughtImagePlan
+): boolean {
   return (
     attachmentIdPattern.test(attachment.id) &&
     attachment.mimeType === expected.contentType &&
@@ -198,12 +201,13 @@ function savedImage(
   return attachment
 }
 
-async function writeAttachment(
+export async function writeAttachment(
   work: WorkClient,
   thread: Thread,
   name: string,
   expected: ThoughtImagePlan,
-  bytes: Buffer
+  bytes: Buffer,
+  idempotencyKey = `acp/thread/thought-image/${name}`
 ): Promise<WrkqAttachment> {
   try {
     const result = await work.call<{ committed: boolean; attachment?: WrkqAttachment }>(
@@ -213,7 +217,7 @@ async function writeAttachment(
         actor: LANCE,
         filename: name,
         mimeType: expected.contentType,
-        idempotencyKey: `acp/thread/thought-image/${name}`,
+        idempotencyKey,
         seq: 0,
         final: true,
         contentBase64: bytes.toString('base64'),
@@ -383,11 +387,20 @@ export async function readThoughtImage(
     !attachedThoughtRefs(thread, commentId, metadata, await threadAttachments(work, thread))
   )
     throw notFound()
+  return imageResponse(await readAttachmentBytes(work, thread, image), image.contentType)
+}
+
+export async function readAttachmentBytes(
+  work: WorkClient,
+  thread: Thread,
+  image: StoredImage
+): Promise<Buffer> {
+  const { id } = image
   let content: WrkqAttachment & { contentBase64: string; offset: number; eof: boolean }
   try {
     content = await work.call('wrkq.attachment.getBytes', { id, limit: MAX_THOUGHT_IMAGE_BYTES })
   } catch (error) {
-    if (missingThreadRecord(error)) throw notFound()
+    if (missingThreadRecord(error)) throw new ThreadRequestError('thought_image_not_found', 404)
     throw error
   }
   const bytes = Buffer.from(content.contentBase64, 'base64')
@@ -401,9 +414,13 @@ export async function readThoughtImage(
     sha256(bytes) !== image.checksum
   )
     throw new ThreadRequestError('thought_image_unconfirmed', 503)
+  return bytes
+}
+
+export function imageResponse(bytes: Buffer, contentType: StoredImage['contentType']): Response {
   return new Response(new Uint8Array(bytes), {
     headers: {
-      'Content-Type': image.contentType,
+      'Content-Type': contentType,
       'Content-Length': String(bytes.length),
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',

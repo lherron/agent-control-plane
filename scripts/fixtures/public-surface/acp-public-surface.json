@@ -154,6 +154,7 @@
       "POST /v1/mobile/c2/threads/:id/thought-image-uploads",
       "POST /v1/mobile/c2/threads/:id/thoughts",
       "POST /v1/mobile/c2/threads/:id/vesta/open",
+      "POST /v1/mobile/c2/threads/create-image-uploads/:requestId",
       "POST /v1/mobile/c2/v2/actions",
       "POST /v1/mobile/c2/v2/refresh-trace",
       "POST /v1/mobile/jobhunt/leads/:id/ask",

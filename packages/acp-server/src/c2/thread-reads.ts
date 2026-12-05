@@ -15,6 +15,7 @@ import {
   vestaScope,
 } from './thread-exchanges.js'
 import { THREAD_FIXTURE_LABEL, isFixtureMark, workspaceExtension } from './thread-extensions.js'
+import { threadNoteAttachments } from './thread-note-images.js'
 import { observeTrackedSeats } from './thread-observed-seat.js'
 import {
   type ProjectedThreadSeat,
@@ -30,6 +31,7 @@ import {
   listWorkstreams,
   missingThreadRecord,
   readThread,
+  threadNoteManifest,
 } from './thread-records.js'
 import { threadStatus } from './thread-status.js'
 import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
@@ -169,15 +171,15 @@ async function visibleRows(
 }
 
 async function visibleThreads(work: WorkClient, threads: Thread[], includeFixtures: boolean) {
-  if (includeFixtures) return threads
-  const fixtures = await mapLimit(
-    threads,
-    8,
-    async (thread) =>
-      thread.labels.includes(THREAD_FIXTURE_LABEL) ||
-      isFixtureMark(await workspaceExtension(work, thread.id, 'fixture'))
-  )
-  return threads.filter((_, index) => !fixtures[index])
+  const visible = await mapLimit(threads, 8, async (thread) => {
+    if ((await threadNoteManifest(work, thread)) === null) return false
+    return (
+      includeFixtures ||
+      (!thread.labels.includes(THREAD_FIXTURE_LABEL) &&
+        !isFixtureMark(await workspaceExtension(work, thread.id, 'fixture')))
+    )
+  })
+  return threads.filter((_, index) => visible[index])
 }
 
 type ActiveBoundary = { id: string; createdAt: string }
@@ -299,7 +301,7 @@ export async function completedThreads(
 export async function threadDetail(ctx: ThreadContext, id: string) {
   const work = await ctx.client()
   const thread = await readThread(work, id)
-  const [rows, coveredTasks] = await Promise.all([
+  const [rows, coveredTasks, noteAttachments] = await Promise.all([
     visibleRows(ctx, work, [thread]),
     mapLimit(thread.covers?.tasks ?? [], 8, async (taskId) => {
       try {
@@ -310,8 +312,15 @@ export async function threadDetail(ctx: ThreadContext, id: string) {
         return { id: taskId, title: null, state: null }
       }
     }),
+    threadNoteAttachments(work, thread),
   ])
-  return { ...rows[0], note: thread.description, outcome: thread.outcome ?? null, coveredTasks }
+  return {
+    ...rows[0],
+    note: thread.description,
+    ...(noteAttachments && { noteAttachments }),
+    outcome: thread.outcome ?? null,
+    coveredTasks,
+  }
 }
 
 /** The seat's unsent ready-to-complete ask for this thread, while the seat is still on it. */

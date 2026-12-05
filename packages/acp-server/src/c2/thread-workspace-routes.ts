@@ -11,6 +11,7 @@ import {
 import { existingC2Service } from './controller-host.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
 import { pinWorkspaceSource } from './thread-extensions.js'
+import { readThreadNoteImage, threadCreateUploadScope } from './thread-note-images.js'
 import { deferVestaWake, pendingVestaWake } from './thread-open.js'
 import {
   ThreadRequestError,
@@ -367,6 +368,12 @@ function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'):
           ? await readThread(work, id)
           : (await readAppFeedbackTarget(work, project)).thread
       if (operation === 'thought-image') {
+        if (
+          project === undefined &&
+          url.searchParams.get('source') === 'note' &&
+          !url.searchParams.has('commentId')
+        )
+          return await readThreadNoteImage(work, thread, params['attachmentId'] ?? '')
         return await readThoughtImage(
           work,
           thread,
@@ -388,6 +395,21 @@ function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'):
 
 export const handleWorkspaceThoughtImageUpload = thoughtImageRoute('thought-image-upload')
 export const handleWorkspaceThoughtImage = thoughtImageRoute('thought-image')
+
+export const handleThreadCreateImageUpload: RouteHandler = async ({ deps, params, request }) => {
+  try {
+    const requestId = params['requestId']
+    if (!validThreadRequestId(requestId)) throw new ThreadRequestError('requestId_required')
+    if (!deps.mobileImageInputStore) throw new ThreadRequestError('upload_unavailable', 503)
+    return await storeMobileImageUpload(
+      request,
+      deps.mobileImageInputStore,
+      threadCreateUploadScope(requestId)
+    )
+  } catch (error) {
+    return workspaceRefusal(error, 'thought-image-upload')
+  }
+}
 
 export const handleAppFeedbackTarget: RouteHandler = async ({ deps, params }) => {
   let response: Response

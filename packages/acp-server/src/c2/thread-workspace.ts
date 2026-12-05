@@ -14,6 +14,7 @@ import {
   validOutputs,
   workspaceExtension,
 } from './thread-extensions.js'
+import { threadNoteAttachments } from './thread-note-images.js'
 import {
   LANCE,
   TERMINAL,
@@ -130,6 +131,7 @@ export async function workspaceDetail(
     timelineHead,
     currentIds,
     overflow,
+    noteAttachments,
   ] = await Promise.all([
     presentation,
     pagedTimeline
@@ -154,6 +156,7 @@ export async function workspaceDetail(
     pagedTimeline,
     outputIds,
     overflowSummary,
+    threadNoteAttachments(work, thread),
   ])
   const tasks = coveredTasks
     .slice(0, 10)
@@ -269,6 +272,7 @@ export async function workspaceDetail(
       id: thread.id,
       title: thread.title,
       note: thread.description,
+      ...(noteAttachments && { noteAttachments }),
       state: thread.state,
       outcome: thread.state === 'completed' ? (thread.outcome ?? null) : null,
       etag: thread.etag,

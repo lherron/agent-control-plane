@@ -1,11 +1,13 @@
 /** Creating a thread: the desktop composer's own-seat or bookmark create and the mobile Vesta create. */
 import { createHash } from 'node:crypto'
 import { type WorkClient, WorkRpcError } from '@wrkq/client'
+import type { MobileImageInputStore } from '../mobile-image-input-store.js'
 import { confirmFixture, fixtureMarkFor, readSeatRecord } from './thread-bindings.js'
 import { bindBookmark, preflightSeat } from './thread-bookmarks.js'
 import { localProjects, threadAgents } from './thread-composer.js'
 import type { ThreadContext } from './thread-context.js'
 import { THREAD_FIXTURE_LABEL, workspaceExtension } from './thread-extensions.js'
+import { createImageWorkstream } from './thread-note-images.js'
 import {
   LANCE,
   type Thread,
@@ -146,12 +148,16 @@ export async function createMobileThread(
     note,
     selectors,
     fixture,
+    uploadIds = [],
+    imageStore,
   }: {
     requestId: string
     title: string
     note: string
     selectors?: { project: string; agent: string }
     fixture?: { purpose: string }
+    uploadIds?: string[]
+    imageStore?: MobileImageInputStore | undefined
   }
 ) {
   const work = await ctx.client()
@@ -163,7 +169,15 @@ export async function createMobileThread(
   // purpose in the path so owner replay also covers fields outside task.create.
   const signature = createHash('sha256')
     .update(
-      JSON.stringify([key, title, note, selectors?.project, selectors?.agent, fixture?.purpose])
+      JSON.stringify([
+        key,
+        title,
+        note,
+        selectors?.project,
+        selectors?.agent,
+        fixture?.purpose,
+        ...(uploadIds.length ? [uploadIds] : []),
+      ])
     )
     .digest('hex')
     .slice(0, 32)
@@ -180,6 +194,23 @@ export async function createMobileThread(
   let project = 'c2'
   let agent = 'vesta'
   let coverageFromOwner = true
+  if (uploadIds.length) {
+    thread = await createImageWorkstream(
+      work,
+      imageStore,
+      { ...input, path: createPath(title, `mobile-${signature}`), description: note },
+      { requestId, signature, uploadIds },
+      async (row) => {
+        if (fixture) await confirmFixture(work, row, fixture.purpose)
+      }
+    )
+    return sequenceThread(ctx.hrc ?? work, thread.id, () =>
+      finishOwnedCreate(ctx, work, thread, `agent:vesta:project:c2:task:${thread.id}`, key, {
+        mobileInitial: true,
+        coverageFromOwner: true,
+      })
+    )
+  }
   try {
     thread = await work.wrkq.task.create({
       ...input,
