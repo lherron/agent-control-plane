@@ -594,6 +594,42 @@
             "outputs": false,
             "tasks": false,
             "timeline": false
+          },
+          "seatRoster": {
+            "seats": [
+              {
+                "scopeRef": "agent:cody:project:acp:task:W-00001",
+                "handle": "cody@acp:W-00001",
+                "agentRef": "agent:cody",
+                "projectRef": "acp",
+                "node": "max3",
+                "projected": true,
+                "source": "hrc@max3",
+                "status": "active",
+                "effectiveStatus": "active",
+                "lastActivityAt": "2026-12-01T12:00:00.000Z",
+                "lag": {
+                  "since": "2026-12-01T12:00:00.000Z",
+                  "reason": "seat read refused"
+                },
+                "ties": [
+                  {
+                    "via": "thread",
+                    "subject": "W-00001"
+                  }
+                ]
+              }
+            ],
+            "feed": [
+              {
+                "name": "hrc@max3",
+                "state": "stale",
+                "cursorAt": "2026-12-01T12:00:00.000Z",
+                "staleSince": "2026-12-01T12:00:00.000Z",
+                "lastError": "source silent"
+              }
+            ],
+            "reason": null
           }
         }
       },
@@ -606,6 +642,7 @@
         "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
         "hrc.listRuntimes([{\"scope\":\"agent:vesta:project:c2:task:primary\",\"omitState\":true}]) -> ok",
         "hrc.listSessionAnnotations([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\",\"subject\":\"seat\",\"ns\":\"hrc\",\"kind\":\"asks\"}]) -> ok",
+        "kernel.workstream.seats(W-00001)",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"actions\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"evidence\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
@@ -677,6 +714,11 @@
             "outputs": false,
             "tasks": false,
             "timeline": false
+          },
+          "seatRoster": {
+            "seats": [],
+            "feed": [],
+            "reason": "owner_unreachable"
           }
         }
       },
@@ -692,6 +734,7 @@
         "hrc.listRuntimes([{\"scope\":\"agent:vesta:project:c2:task:primary\",\"omitState\":true}]) -> ok",
         "hrc.listSessionAnnotations([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\",\"subject\":\"seat\",\"ns\":\"hrc\",\"kind\":\"asks\"}]) -> ok",
         "hrc.listSessions([{\"latestGeneration\":true,\"laneRef\":\"main\",\"updatedSince\":\"2026-11-30T12:00:00.000Z\"}]) -> ok",
+        "kernel.workstream.seats(W-00002)",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"actions\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"evidence\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",

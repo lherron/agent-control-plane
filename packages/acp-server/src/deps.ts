@@ -48,7 +48,11 @@ import type { FitkitSnapshotService } from './fitkit/snapshot.js'
 import type { AcpHrcSdkClient } from './hrc-client.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
-import type { SeatHandoffCall, SeatRestartCall } from './seat-restart-client.js'
+import type {
+  SeatHandoffCall,
+  SeatRestartCall,
+  callWorkstreamSeats,
+} from './seat-restart-client.js'
 import type { SessionRevivalOwner, SessionRevivalSdk } from './session-revival-owner.js'
 import type { WrkfLifecycle } from './wrkf/client-lifecycle.js'
 import type { AcpWrkfWorkflowPort } from './wrkf/port.js'
@@ -259,6 +263,7 @@ export interface AcpServerDeps {
   seatRestartCall?: SeatRestartCall | undefined
   sessionRevivalOwner?: SessionRevivalOwner | undefined
   seatHandoffCall?: SeatHandoffCall | undefined
+  workstreamSeats?: typeof callWorkstreamSeats | undefined
   commitBus?: StoreCommitBus | undefined
   coordStore: CoordinationStore
   defaultActor?: Actor | undefined

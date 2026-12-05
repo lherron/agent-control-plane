@@ -1,6 +1,7 @@
 /** Characterization: the thread service's read projections (T-15333 golden master). */
 import { afterAll, beforeAll, expect, setSystemTime, test } from 'bun:test'
 import { join } from 'node:path'
+import { createThreads } from '../../src/c2/threads.js'
 
 import { CLOCK, golden, seededWorld } from './thread-service-world.js'
 
@@ -9,7 +10,42 @@ afterAll(() => setSystemTime())
 
 test('read, list, completed, detail, workspace and composer options', async () => {
   const w = seededWorld()
-  const s = w.service()
+  const feed = [
+    {
+      name: 'hrc@max3',
+      state: 'stale',
+      cursorAt: CLOCK.toISOString(),
+      staleSince: CLOCK.toISOString(),
+      lastError: 'source silent',
+    },
+  ]
+  const s = createThreads({
+    ...w.deps,
+    workstreamSeats: async (id) => {
+      w.calls.push(`kernel.workstream.seats(${id})`)
+      if (id !== 'W-00001') return { seats: [], feed: [], reason: 'owner_unreachable' }
+      return {
+        seats: [
+          {
+            scopeRef: 'agent:cody:project:acp:task:W-00001',
+            handle: 'cody@acp:W-00001',
+            agentRef: 'agent:cody',
+            projectRef: 'acp',
+            node: 'max3',
+            projected: true,
+            source: 'hrc@max3',
+            status: 'active',
+            effectiveStatus: 'active',
+            lastActivityAt: CLOCK.toISOString(),
+            lag: { since: CLOCK.toISOString(), reason: 'seat read refused' },
+            ties: [{ via: 'thread', subject: id }],
+          },
+        ],
+        feed,
+        reason: null,
+      }
+    },
+  })
   const results = [
     await w.run('read own', () => s.read('W-00001')),
     await w.run('read missing', () => s.read('W-99999')),

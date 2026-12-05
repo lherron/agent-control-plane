@@ -35,13 +35,16 @@ export class SeatRestartRefusal extends Error {
   constructor(
     readonly code: string,
     message: string,
-    readonly detail: Record<string, unknown> = {}
+    readonly detail: Record<string, unknown> = {},
+    readonly feed: unknown[] = []
   ) {
     super(message)
   }
 }
 
 export class SeatRestartUnanswered extends Error {}
+
+class KernelProtocolError extends SeatRestartUnanswered {}
 
 /** `seat-restart.handoff` is a literal, unkeyed prompt: the module answers with
  * the seat-input receipt, and an unanswered call may already have queued it. */
@@ -71,13 +74,41 @@ export function effectUnknown(error: unknown): boolean {
 
 type KernelReply =
   | { ok: true; result: unknown }
-  | { ok: false; error: { code: string; message: string; details?: Record<string, unknown> } }
+  | {
+      ok: false
+      error: { code: string; message: string; details?: Record<string, unknown> }
+      feed?: unknown
+    }
 
 export const callSeatRestart: SeatRestartCall = (op, args) =>
   kernelCall(op, args) as Promise<SeatRestartResult>
 
 export function callScheduleStatus(): Promise<unknown> {
   return kernelCall('schedule.status', {}, 3_000)
+}
+
+export async function callWorkstreamSeats(
+  id: string
+): Promise<{ seats: unknown[]; feed: unknown[]; reason: string | null }> {
+  try {
+    const snapshot = (await kernelCall('workstream.seats', { id }, 3_000)) as {
+      result?: unknown
+      feed?: unknown
+    } | null
+    if (!Array.isArray(snapshot?.result) || !Array.isArray(snapshot.feed)) {
+      throw new KernelProtocolError('invalid workstream.seats snapshot')
+    }
+    return { seats: snapshot.result, feed: snapshot.feed, reason: null }
+  } catch (error) {
+    if (error instanceof SeatRestartRefusal) {
+      return { seats: [], feed: error.feed, reason: error.code }
+    }
+    return {
+      seats: [],
+      feed: [],
+      reason: error instanceof KernelProtocolError ? 'kernel_protocol' : 'kernel_unreachable',
+    }
+  }
 }
 
 function kernelCall(
@@ -119,12 +150,13 @@ function kernelCall(
           if (typeof code !== 'string' || typeof message !== 'string') {
             throw new TypeError('invalid kernel refusal')
           }
-          reject(new SeatRestartRefusal(code, message, details))
+          const feed = Array.isArray(reply.feed) ? reply.feed : undefined
+          reject(new SeatRestartRefusal(code, message, details, feed))
         } else {
           throw new TypeError('invalid kernel reply')
         }
       } catch {
-        reject(new SeatRestartUnanswered('invalid kernel reply'))
+        reject(new KernelProtocolError('invalid kernel reply'))
       } finally {
         socket.destroy()
       }

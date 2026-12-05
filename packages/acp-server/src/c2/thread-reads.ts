@@ -1,6 +1,7 @@
 /** What Lance reads about threads: the record, list rows, completed history, detail and the workspace. */
 import type { WorkClient } from '@wrkq/client'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
+import { callWorkstreamSeats } from '../seat-restart-client.js'
 import { recognizedReadyRow } from './card-origins.js'
 import type { C2Service } from './controller-host.js'
 import { mapLimit } from './hrc-adapter.js'
@@ -460,14 +461,18 @@ export async function threadWorkspace(
   const thread = await readThread(work, id)
   if (packetOnly) return (await workspaceBody(ctx, work, thread, true))[0]
   const vesta = vestaScope(ctx.deps.c2)
-  const [[detail, ready, observedSeat], { exchanges }, busy, cards] = await Promise.all([
-    workspaceBody(ctx, work, thread, false, paged),
-    readExchanges(work, thread, vesta),
-    observeVestaBusy(ctx.hrc, vesta),
-    readCards?.([thread], 'detail'),
-  ])
+  const [[detail, ready, observedSeat], { exchanges }, busy, cards, seatRoster] = await Promise.all(
+    [
+      workspaceBody(ctx, work, thread, false, paged),
+      readExchanges(work, thread, vesta),
+      observeVestaBusy(ctx.hrc, vesta),
+      readCards?.([thread], 'detail'),
+      (ctx.deps.workstreamSeats ?? callWorkstreamSeats)(thread.id),
+    ]
+  )
   return {
     ...detail,
+    seatRoster,
     readyToComplete: ready,
     ...(observedSeat && { observedSeat }),
     ...(cards && { cards: cards.get(thread.id) }),
