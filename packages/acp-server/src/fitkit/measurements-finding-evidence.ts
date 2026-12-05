@@ -1,3 +1,4 @@
+import { STRICT_CONFIG_CHECK, strictConfigEvidence } from './measurements-strict-config.js'
 import { calendarDay, count, instant } from './measurements-values.js'
 import { type OwnerRow, isRow, number, string } from './owner.js'
 import type { ResidentSnapshot } from './snapshot.js'
@@ -57,6 +58,8 @@ const missingFields = ['listener', 'route', 'op', 'client'] as const
 const contentKinds = ['build-tree', 'binary', 'raw-dump'] as const
 
 const projections = {
+  [STRICT_CONFIG_CHECK]: strictConfigEvidence,
+
   'docs-review': (detail: OwnerRow) => {
     const lastActivityAt = docsReviewInstant(detail['last_activity_at'])
     if (lastActivityAt === null) return null

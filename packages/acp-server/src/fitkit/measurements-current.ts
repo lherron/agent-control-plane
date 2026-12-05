@@ -1,5 +1,6 @@
 import { findingMeasureEvidence } from './measurements-finding-evidence.js'
 import type { Series } from './measurements-series.js'
+import { STRICT_CONFIG_CHECK, strictConfigCoverage } from './measurements-strict-config.js'
 import { findingSubjectEvidence } from './measurements-subject.js'
 import { type Selection, calendarDate, count, exactKey, instant } from './measurements-values.js'
 import { type Definition, type OwnerRow, isRow, number, string } from './owner.js'
@@ -157,7 +158,8 @@ type Finding = ReturnType<typeof findingView>[number]
 function projectView(
   resident: ResidentSnapshot,
   checks: readonly Check[],
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  includeMeasureEvidence: boolean
 ) {
   const { project, observation, readAt, stale, reading } = resident
   const adopted = keyed(reading?.adoptions ?? [], 'check')
@@ -180,6 +182,9 @@ function projectView(
         source: source === 'policy' || source === 'deviation' ? source : null,
         coverage: string(row?.['coverage']) ?? null,
         coverageReason: string(row?.['coverage_reason']) ?? null,
+        ...(includeMeasureEvidence && check === STRICT_CONFIG_CHECK && row
+          ? { strictConfigCoverage: strictConfigCoverage(row) }
+          : {}),
         openFindingCount:
           reading === undefined || stage === 'unavailable' ? null : (counts.get(check) ?? 0),
       }
@@ -338,7 +343,7 @@ export function currentMeasurements(
       group.items.push(item)
       byIssue.set(key, group)
     }
-    return projectView(resident, checks, open)
+    return projectView(resident, checks, open, includeMeasureEvidence)
   })
   return {
     checks,
