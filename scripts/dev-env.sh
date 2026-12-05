@@ -115,6 +115,19 @@ require_bin() {
   command -v "$1" >/dev/null 2>&1 || die "required binary '$1' not found on PATH ($2)"
 }
 
+resolve_wrkf_bin() {
+  local candidate="${WRKF_BIN:-}" resolved
+  if [[ -z "${candidate}" ]]; then
+    candidate="$(just --justfile "${REPO_ROOT}/justfile" --evaluate WRKF_BIN)"
+    [[ -x "${candidate}" ]] || candidate=wrkf
+  fi
+  if ! resolved="$(command -v "${candidate}")" || [[ ! -f "${resolved}" || ! -x "${resolved}" ]]; then
+    die "required wrkf executable '${candidate}' not found; install wrkf or set WRKF_BIN to its executable path"
+  fi
+  [[ "${resolved}" == /* ]] || resolved="${PWD}/${resolved}"
+  WRKF_BIN="${resolved}"
+}
+
 process_group_id() {
   ps -o pgid= -p "$1" 2>/dev/null | tr -d '[:space:]'
 }
@@ -517,6 +530,7 @@ start_acp() {
     ACP_RUNTIME_DIR="${ACP_RUN_DIR}" \
     ACP_CAP_CATALOG_STATE_DIR="${ROOT}/cap-catalog" \
     ACP_MEDIA_STATE_DIR="${ROOT}" \
+    WRKF_BIN="${WRKF_BIN}" \
     WRKF_HOOK_CATALOG="${WRKF_HOOK_CATALOG_FILE}" \
     HRC_RUNTIME_DIR="${HRC_RUN_DIR}" \
     HRC_STATE_DIR="${HRC_STATE}" \
@@ -584,6 +598,7 @@ export WRKQD_TOKEN_FILE=''
 export HRC_WRKQD_TOKEN_FILE=''
 export ACP_WRKQ_DB='${WRKQ_DB_FILE}'
 export ACP_MOBILE_AUTH_PATH='${MOBILE_AUTH_FILE}'
+export WRKF_BIN=$(printf '%q' "${WRKF_BIN}")
 export WRKF_HOOK_CATALOG='${WRKF_HOOK_CATALOG_FILE}'
 export ACP_BASE_URL='http://127.0.0.1:${port}'
 export ACP_PORT='${port}'
@@ -600,6 +615,7 @@ cmd_up() {
   require_bin "${HRC_BIN}" 'installed by install-praesidium.sh'
   require_bin curl 'image substrate'
   require_bin "${WRKQADM_BIN:-wrkqadm}" 'devbox:base >= 286ecea0 bakes it at /usr/local/bin'
+  resolve_wrkf_bin
 
   TEARDOWN_ON_EXIT=1
   sweep_stale_roots
