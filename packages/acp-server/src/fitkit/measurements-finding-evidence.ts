@@ -45,6 +45,58 @@ function array<T>(value: unknown, parse: (entry: unknown) => T | null): T[] | nu
   return Array.isArray(value) ? admitted(value, parse) : null
 }
 
+function distinctText<T extends string>(value: unknown, parse: (entry: unknown) => T | null) {
+  const items = array(value, parse)
+  return items === null ? null : [...new Set(items)]
+}
+
+function displayText(value: unknown): string | null {
+  return typeof value === 'string' &&
+    value.length <= 4096 &&
+    value.trim() &&
+    !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)
+    ? value
+    : null
+}
+
+function positiveLine(value: unknown): number | null {
+  const line = count(value)
+  return line === 0 ? null : line
+}
+
+function logPathText(value: unknown): string | null {
+  const path = displayText(value)
+  return path !== null && !/^(?:[a-z][a-z\d+.-]*:|\/\/)|:\/\//i.test(path.trimStart()) ? path : null
+}
+
+function logPaths(value: unknown) {
+  const paths = object(value)
+  return observed({
+    stdout: logPathText(paths['stdout']),
+    stderr: logPathText(paths['stderr']),
+  })
+}
+
+function ignoreRule(value: unknown) {
+  const rule = object(value)
+  const pattern = displayText(rule['pattern'])
+  const source = repoPath(displayText(rule['source']))
+  if (pattern === null || source === null) return null
+  const parts = source.split('/')
+  if (
+    parts.at(-1) !== '.gitignore' ||
+    parts.some(
+      (part) => part === '' || part === '.' || part === '..' || part.toLowerCase() === '.git'
+    )
+  )
+    return null
+  return { pattern, source, line: positiveLine(rule['line']) }
+}
+
+function reasonCodes(detail: OwnerRow, allowed: readonly string[]) {
+  return distinctText(detail['reason_codes'], (entry) => oneOf(entry, allowed))
+}
+
 function entries<T>(value: unknown, parse: (entry: [string, unknown]) => T | null): T[] | null {
   return isRow(value) ? admitted(Object.entries(value), parse) : null
 }
@@ -56,6 +108,34 @@ function truncated(values: readonly unknown[] | null, limit: number): boolean | 
 const signals = ['cases_lost', 'new_skips', 'assertions_lost'] as const
 const missingFields = ['listener', 'route', 'op', 'client'] as const
 const contentKinds = ['build-tree', 'binary', 'raw-dump'] as const
+
+const frontmatterReasons = [
+  'missing_frontmatter',
+  'unclosed_frontmatter',
+  'invalid_yaml',
+  'frontmatter_not_mapping',
+  'unresolved_skill',
+  'missing_name',
+  'non_string_name',
+  'blank_name',
+  'missing_description',
+  'non_string_description',
+  'blank_description',
+]
+const verifySkillReasons = {
+  'index:': ['missing_index', 'missing_link_target', 'unlinked_feature'],
+  'helper:': ['helper_not_executable', 'helper_undocumented'],
+  'gate:': [
+    'missing_justfile',
+    'uninspectable_justfile',
+    'missing_coverage_recipe',
+    'missing_verify_recipe',
+    'coverage_recipe_unreachable',
+  ],
+}
+const logFormatReasons = ['malformed_json', 'non_object_record', 'invalid_fields', 'missing_fields']
+const logFieldNames = ['component', 'event', 'level', 'ts'] as const
+const linkFailureReasons = ['missing_target', 'missing_anchor', 'invalid_link_encoding'] as const
 
 function escapeHatchEvidence(detail: OwnerRow) {
   const files = detail['by_file']
@@ -132,6 +212,9 @@ const projections = {
   }),
 
   'skill-validity': (detail: OwnerRow, subject: string) => {
+    if (subject.startsWith('frontmatter:')) {
+      return { reasonCodes: reasonCodes(detail, frontmatterReasons) }
+    }
     if (!subject.startsWith('task-citation:')) return null
     const citations = array(detail['citations'], (entry) => {
       const citation = object(entry)
@@ -143,6 +226,62 @@ const projections = {
       path: display(detail['path']),
       citations: citations?.slice(0, 20) ?? null,
       citationsTruncated: truncated(citations, 20),
+    }
+  },
+
+  'verify-skill': (detail: OwnerRow, subject: string) => {
+    const variant = Object.entries(verifySkillReasons).find(([prefix]) =>
+      subject.startsWith(prefix)
+    )
+    if (variant) return { reasonCodes: reasonCodes(detail, variant[1]) }
+  },
+
+  'log-format': (detail: OwnerRow, subject: string) => {
+    if (subject.startsWith('ansi:')) {
+      return {
+        reasonCodes: reasonCodes(detail, ['ansi_escape']),
+        offendingFields: null,
+        missingFields: null,
+      }
+    }
+    if (subject.startsWith('format:')) {
+      return {
+        reasonCodes: reasonCodes(detail, logFormatReasons),
+        offendingFields: distinctText(detail['offending_fields'], (entry) =>
+          oneOf(entry, logFieldNames)
+        ),
+        missingFields: distinctText(detail['missing_fields'], (entry) =>
+          oneOf(entry, logFieldNames)
+        ),
+      }
+    }
+  },
+
+  'launchd-jobs': (detail: OwnerRow, subject: string) => {
+    if (subject.startsWith('log-path:') || subject.startsWith('log-path-installed:')) {
+      return {
+        actualLogPaths: logPaths(detail['actual_log_paths']),
+        expectedLogPaths: logPaths(detail['expected_log_paths']),
+      }
+    }
+  },
+
+  'tracked-artifacts': (detail: OwnerRow, subject: string) => {
+    if (subject.startsWith('tracked:')) {
+      return { matchedPatterns: distinctText(detail['matched_patterns'], displayText) }
+    }
+  },
+
+  'lockfile-ignored': (detail: OwnerRow, subject: string) => {
+    if (subject.startsWith('ignored:')) return { ignoreRule: ignoreRule(detail['ignore_rule']) }
+  },
+
+  'agent-docs-resolve': (detail: OwnerRow, subject: string) => {
+    if (subject.startsWith('link:')) {
+      return {
+        linkFailureReason: oneOf(detail['link_failure_reason'], linkFailureReasons),
+        sourceLine: positiveLine(detail['source_line']),
+      }
     }
   },
 
@@ -309,6 +448,7 @@ export function findingMeasureEvidence(
   if (!supported(check)) return undefined
   const detail = object(finding['detail'])
   const projected = projections[check](detail, subject)
+  if (projected === undefined) return undefined
   const fields = projected === null ? null : observed(projected)
   const measuredAt =
     check === 'skill-lifecycle'
