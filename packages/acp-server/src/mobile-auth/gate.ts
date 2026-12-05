@@ -33,6 +33,7 @@ const FOUNDRY_READ_PATHS = new Set([
   '/v1/mobile/foundry/jobs',
   '/v1/mobile/fitkit/grid',
   '/v2/mobile/fitkit/measurements',
+  '/v2/mobile/fitkit/measurements/activity',
 ])
 const FOUNDRY_MEASUREMENT_DETAIL =
   /^\/v2\/mobile\/fitkit\/measurements\/(?:checks|projects)\/[^/]+$/

@@ -9,7 +9,15 @@ import {
   nowInstant,
   rollingCutoff,
 } from './measurements-values.js'
-import { type FitkitOwner, OwnerRefusal, type OwnerRow, type Resident, string } from './owner.js'
+import {
+  type FitkitOwner,
+  OwnerRefusal,
+  type OwnerRow,
+  type Resident,
+  isRow,
+  number,
+  string,
+} from './owner.js'
 
 export const REMEDIATION_EVENTS = [
   'remediation_started',
@@ -22,6 +30,12 @@ export const REMEDIATION_EVENTS = [
 ] as const
 
 type EventKind = (typeof REMEDIATION_EVENTS)[number]
+type Settlement = {
+  measured: number | null
+  threshold: number | null
+  settlingHead: string | null
+  gone: boolean | null
+}
 type Event = {
   seq: number
   project: string
@@ -31,10 +45,57 @@ type Event = {
   at: string
   task: string | null
   agent: string | null
+  skipReason: string | null
+  settlement?: Settlement
 }
 
 const eventKinds = new Set<string>(REMEDIATION_EVENTS)
 const PAGES_PER_REFRESH = 8
+const SKIP_REASON_LIMIT = 240
+
+function skipReason(detail: unknown): string | null {
+  const reason = isRow(detail) ? string(detail['reason']) : undefined
+  if (!reason) return null
+  const plain = reason.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()
+  return Array.from(plain).slice(0, SKIP_REASON_LIMIT).join('').trimEnd() || null
+}
+
+function settlementFrom(row: OwnerRow): Settlement {
+  const detail = row['detail']
+  const gone = isRow(detail) ? detail['gone'] : undefined
+  return {
+    measured: number(row['measured']) ?? null,
+    threshold: number(row['threshold']) ?? null,
+    settlingHead: string(row['head']) ?? null,
+    gone: typeof gone === 'boolean' ? gone : null,
+  }
+}
+
+function settlementUnit(
+  { check, subject }: Pick<Event, 'check' | 'subject'>,
+  unit: string | null | undefined
+) {
+  if (unit !== 'lines' && unit !== 'bytes' && unit !== 'count' && unit !== 'ms') return null
+  // These owner subjects measure a different quantity than the check display.
+  switch (check) {
+    case 'project-probe':
+    case 'docs-review':
+      return null
+    case 'skill-validity':
+      return subject.startsWith('lines:') ? null : unit
+    case 'agent-doc-root':
+      return subject === 'link:CLAUDE.md' ? null : unit
+    case 'priming-budget':
+      return subject.startsWith('missing:') ? null : unit
+    case 'hook-duration':
+    case 'recipe-duration':
+      return unit === 'ms' ? unit : null
+    case 'verify-flake':
+      return unit === 'count' ? unit : null
+    default:
+      return unit
+  }
+}
 
 function eventFrom(row: OwnerRow): Event {
   const seq = row['seq']
@@ -64,6 +125,10 @@ function eventFrom(row: OwnerRow): Event {
     at,
     task: string(row['task']) ?? null,
     agent: string(row['agent']) ?? null,
+    skipReason: event === 'skipped' ? skipReason(row['detail']) : null,
+    ...(event === 'attempt_resolved' || event === 'attempt_failed'
+      ? { settlement: settlementFrom(row) }
+      : {}),
   }
 }
 
@@ -191,11 +256,19 @@ function remediationView(events: readonly Event[], coverage: Coverage, asOf: str
   return {
     coverage,
     counts,
-    timeline: () =>
-      events
+    timeline: (checks: readonly { check: string; unit: string | null }[]) => {
+      const units = new Map(checks.map(({ check, unit }) => [check, unit]))
+      return events
         .filter((row) => row.at >= rollingCutoff(asOf, 21) && row.at <= asOf)
         .sort((left, right) => right.at.localeCompare(left.at) || right.seq - left.seq)
-        .map(({ seq: _seq, ...row }) => row),
+        .map(({ seq, settlement, ...row }) => ({
+          ...row,
+          ledgerSeq: seq,
+          ...(settlement
+            ? { settlement: { ...settlement, unit: settlementUnit(row, units.get(row.check)) } }
+            : {}),
+        }))
+    },
     week: () => attemptWeek(events, coverage, asOf),
   }
 }

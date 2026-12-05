@@ -339,13 +339,21 @@ export class FitkitOwner {
     return rev === undefined ? rows(reply['revisions']) : row(reply['revision'])
   }
 
-  async measurementHistory(resident: Resident, days: number, zone: string): Promise<OwnerRow> {
-    return this.direct(
-      resident,
-      'fitkit.history',
-      { days, zone },
-      AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS)
-    )
+  async measurementHistory(
+    resident: Resident,
+    days: number,
+    zone: string,
+    activityDays: number
+  ): Promise<OwnerRow> {
+    const read = (args: OwnerRow) =>
+      this.direct(resident, 'fitkit.history', args, AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS))
+    try {
+      return await read({ days, zone, activity_days: activityDays })
+    } catch (error) {
+      if (!(error instanceof OwnerRefusal) || error.code !== 'invalid_input') throw error
+      const legacy = await read({ days, zone })
+      return { ...legacy, activity: undefined }
+    }
   }
 
   async remediationPage(resident: Resident, kinds: readonly string[], before?: number) {

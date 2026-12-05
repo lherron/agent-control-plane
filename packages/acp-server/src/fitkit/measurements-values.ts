@@ -2,6 +2,7 @@ import { number, string } from './owner.js'
 
 export const MEASUREMENTS_ZONE = 'America/Chicago'
 export const HISTORY_DAYS = 70
+export const DAILY_FLOW_DAYS = 14
 const DAY_MS = 86_400_000
 
 export type Coverage = {
@@ -51,6 +52,17 @@ const centralDate = new Intl.DateTimeFormat('en-CA', {
 
 export function calendarDate(at: string): string {
   return centralDate.format(new Date(at))
+}
+
+const localDay = /^\d{4}-\d{2}-\d{2}$/
+
+export function calendarDay(value: unknown): string | null {
+  return typeof value === 'string' &&
+    localDay.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().startsWith(value)
+    ? value
+    : null
 }
 
 export function calendarDays(asOf: string, length: number): string[] {

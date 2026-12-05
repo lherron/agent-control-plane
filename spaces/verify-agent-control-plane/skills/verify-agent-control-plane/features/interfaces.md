@@ -74,6 +74,7 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `route:GET /v1/fitkit/projects/:name @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/fitkit/grid @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v2/mobile/fitkit/measurements @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v2/mobile/fitkit/measurements/activity @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v2/mobile/fitkit/measurements/checks/:check @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v2/mobile/fitkit/measurements/projects/:project @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/foundry/jobs @ packages/acp-server/src/routing/exact-routes.ts`

@@ -96,6 +96,7 @@
       "GET /v1/wrkq/tasks/:taskId",
       "GET /v2/mobile/dashboard",
       "GET /v2/mobile/fitkit/measurements",
+      "GET /v2/mobile/fitkit/measurements/activity",
       "GET /v2/mobile/fitkit/measurements/checks/:check",
       "GET /v2/mobile/fitkit/measurements/projects/:project",
       "GET /v2/mobile/sessions",

@@ -5,6 +5,7 @@ import {
   MEASUREMENTS_ZONE,
   type Selection,
   calendarDate,
+  calendarDay,
   nowInstant,
 } from './measurements-values.js'
 import { string } from './owner.js'
@@ -30,7 +31,7 @@ function refuse(status: number, code: string): Response {
 function measurementsRead(
   service: FitkitSnapshotService | undefined,
   selection: Selection,
-  detail: boolean
+  view: 'index' | 'detail' | { date: string }
 ): Response {
   const shared = service?.read()
   const snapshot = shared && {
@@ -61,6 +62,35 @@ function measurementsRead(
 
   const asOf = nowInstant()
   const projectsIncluded = residents.map(({ project }) => project)
+  const pairs = residents.flatMap(({ project, reading }) => {
+    if (!reading) return []
+    return observedChecks(reading).flatMap((row) => {
+      const check = string(row['check'])
+      return check && (selection.check === undefined || selection.check === check)
+        ? [{ project, check }]
+        : []
+    })
+  })
+  const readHistory = (today: number | null) =>
+    evidence.history.read(
+      selection,
+      { projects: projectsIncluded, registryStale: snapshot.registryStale, pairs, today },
+      asOf
+    )
+  const snapshotFields = {
+    version: 2,
+    snapshotAt: snapshot.publishedAt,
+    projectsIncluded,
+    timeZone: MEASUREMENTS_ZONE,
+  }
+  if (typeof view === 'object') {
+    const history = readHistory(null)
+    const activity = history.activity(view.date)
+    return activity
+      ? Response.json({ ...snapshotFields, historyCoverage: history.coverage, ...activity })
+      : refuse(404, 'fitkit_activity_date_out_of_range')
+  }
+
   const remediation = evidence.remediation.read(projectsIncluded, selection, asOf)
   const series = selectedSeries(measuredSeries(residents), selection)
   const current = currentMeasurements(
@@ -80,37 +110,16 @@ function measurementsRead(
       ({ observation, readAt, stale }) =>
         observation === 'online' && !stale && readAt !== null && calendarDate(readAt) === today
     )
-  const pairs = residents.flatMap(({ project, reading }) => {
-    if (!reading) return []
-    return observedChecks(reading).flatMap((row) => {
-      const check = string(row['check'])
-      return check && (selection.check === undefined || selection.check === check)
-        ? [{ project, check }]
-        : []
-    })
-  })
-  const history = evidence.history.read(
-    selection,
-    {
-      projects: projectsIncluded,
-      registryStale: snapshot.registryStale,
-      pairs,
-      today: todayCovered ? current.openFindingCount : null,
-    },
-    asOf
-  )
+  const history = readHistory(todayCovered ? current.openFindingCount : null)
   const base = {
-    version: 2,
-    snapshotAt: snapshot.publishedAt,
-    projectsIncluded,
-    timeZone: MEASUREMENTS_ZONE,
+    ...snapshotFields,
     historyCoverage: history.coverage,
     remediationCoverage: remediation.coverage,
     checks: current.checks,
     projects: current.projects,
     issues: current.issues,
   }
-  return detail
+  return view === 'detail'
     ? Response.json({
         ...base,
         check: selection.check === undefined ? null : (current.checks[0] ?? null),
@@ -121,7 +130,7 @@ function measurementsRead(
         history: {
           dailyOpen: history.dailyOpen,
           weeklyFlow: selection.check === undefined ? [] : history.weeklyFlow,
-          remediation: remediation.timeline(),
+          remediation: remediation.timeline(current.checks),
         },
       })
     : Response.json({
@@ -138,7 +147,13 @@ function measurementsRead(
 const invalid = () => refuse(400, 'fitkit_selector_invalid')
 
 export const handleMeasurementsIndex: RouteHandler = ({ deps, url }) =>
-  url.searchParams.size > 0 ? invalid() : measurementsRead(deps.fitkit, {}, false)
+  url.searchParams.size > 0 ? invalid() : measurementsRead(deps.fitkit, {}, 'index')
+
+export const handleMeasurementsActivity: RouteHandler = ({ deps, url }) => {
+  const date = calendarDay(url.searchParams.get('date'))
+  if (!date || url.searchParams.size !== 1) return refuse(400, 'fitkit_activity_date_invalid')
+  return measurementsRead(deps.fitkit, {}, { date })
+}
 
 export const handleMeasurementsCheck: RouteHandler = ({ deps, params, url }) => {
   const check = selector(params['check'], true)
@@ -155,12 +170,12 @@ export const handleMeasurementsCheck: RouteHandler = ({ deps, params, url }) => 
   return measurementsRead(
     deps.fitkit,
     { check, ...(project === undefined ? {} : { project }) },
-    true
+    'detail'
   )
 }
 
 export const handleMeasurementsProject: RouteHandler = ({ deps, params, url }) => {
   const project = selector(params['project'], true)
   if (!project || url.searchParams.size > 0) return invalid()
-  return measurementsRead(deps.fitkit, { project }, true)
+  return measurementsRead(deps.fitkit, { project }, 'detail')
 }
