@@ -34,6 +34,7 @@ import {
   handleSetMobileAuthEnforce,
 } from '../handlers/mobile-auth-admin.js'
 import { handleMobileDashboard } from '../handlers/mobile-dashboard.js'
+import { handleMobileFoundryJobs } from '../handlers/mobile-foundry-jobs.js'
 import { handleJobhuntTriage } from '../handlers/mobile-jobhunt.js'
 import {
   handleMobileDmTargets,
@@ -178,6 +179,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/history')]: handleMobileHistory,
     [exactRouteKey('GET', '/v1/mobile/session-generations')]: handleMobileSessionGenerations,
     [exactRouteKey('GET', '/v1/mobile/projects')]: handleMobileProjects,
+    [exactRouteKey('GET', '/v1/mobile/foundry/jobs')]: handleMobileFoundryJobs,
     [exactRouteKey('GET', '/v1/mobile/dm/targets')]: handleMobileDmTargets,
     [exactRouteKey('POST', '/v1/mobile/messages/query')]: handleMobileMessagesQuery,
     [exactRouteKey('POST', '/v1/mobile/messages/dm')]: handleMobileSemanticDm,

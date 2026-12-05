@@ -55,6 +55,7 @@
       "GET /v1/mobile/c2/v2/snapshot",
       "GET /v1/mobile/dashboard",
       "GET /v1/mobile/dm/targets",
+      "GET /v1/mobile/foundry/jobs",
       "GET /v1/mobile/health",
       "GET /v1/mobile/history",
       "GET /v1/mobile/jobhunt/leads/:id",

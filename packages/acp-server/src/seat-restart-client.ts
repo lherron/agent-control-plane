@@ -76,16 +76,24 @@ type KernelReply =
 export const callSeatRestart: SeatRestartCall = (op, args) =>
   kernelCall(op, args) as Promise<SeatRestartResult>
 
-function kernelCall(op: string, args: Record<string, unknown>): Promise<unknown> {
+export function callScheduleStatus(): Promise<unknown> {
+  return kernelCall('schedule.status', {}, 3_000)
+}
+
+function kernelCall(
+  op: string,
+  args: Record<string, unknown>,
+  timeoutMs = 40_000
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(
       process.env['PRAESIDIUM_KERNEL_SOCKET'] ??
         join(homedir(), 'praesidium/var/run/praesidium/kernel.sock')
     )
     const timeout = setTimeout(() => {
-      reject(new SeatRestartUnanswered('kernel seat restart timed out'))
+      reject(new SeatRestartUnanswered('kernel request timed out'))
       socket.destroy()
-    }, 40_000)
+    }, timeoutMs)
     let sent = false
     let buffer = ''
     socket.setEncoding('utf8')
@@ -104,14 +112,19 @@ function kernelCall(op: string, args: Record<string, unknown>): Promise<unknown>
       if (newline === -1) return
       try {
         const reply = JSON.parse(buffer.slice(0, newline)) as KernelReply
-        if (reply.ok) {
+        if (reply.ok === true) {
           resolve(reply.result)
-        } else {
+        } else if (reply.ok === false) {
           const { code, message, details } = reply.error
+          if (typeof code !== 'string' || typeof message !== 'string') {
+            throw new TypeError('invalid kernel refusal')
+          }
           reject(new SeatRestartRefusal(code, message, details))
+        } else {
+          throw new TypeError('invalid kernel reply')
         }
       } catch {
-        reject(new SeatRestartUnanswered('invalid kernel seat restart reply'))
+        reject(new SeatRestartUnanswered('invalid kernel reply'))
       } finally {
         socket.destroy()
       }
