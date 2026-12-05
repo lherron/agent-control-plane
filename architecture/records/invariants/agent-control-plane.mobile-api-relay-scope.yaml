@@ -58,7 +58,7 @@ predicate: >
   same destination. A retry after a committed save cannot publish in a
   different thread after a remap. A save uses the workspace thought writer and
   returns before the deferred Vesta wake.
-  The full ACP admits GET /v1/mobile/fitkit/jobs only with a valid paired-device
+  The full ACP admits GET /v1/mobile/foundry/jobs only with a valid paired-device
   bearer scoped exactly api:foundry-ui. This native read extends the scoped
   route allowlist and overrides general loopback admission for this path.
   The shared decision applies independently of mobile enforcement. Missing,
@@ -79,6 +79,8 @@ authority: >
   amends the allowlist for the native Foundry scheduled jobs read.
   Daedalus approval of T-15528 etag 4 Phase A in EN-75304, 2026-12-04,
   amends native scope admission and guarded pairing.
+  Daedalus approval of the T-15533 etag 6 rename submitted in EN-75344,
+  2026-12-04, updates the scheduled jobs path before its first deployment.
 source:
   - wrkq:T-14650
   - wrkq:T-14634
@@ -89,6 +91,8 @@ source:
   - wrkq:T-15533
   - wrkq:EN-75295
   - wrkq:EN-75274
+  - wrkq:EN-75339
+  - wrkq:EN-75344
   - packages/acp-server/src/mobile-auth/gate.ts
   - packages/acp-server/src/mobile-auth/store.ts
   - packages/acp-server/src/handlers/mobile-pairing.ts
