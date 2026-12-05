@@ -44,6 +44,7 @@ import {
 } from './domain/input-admission-stores.js'
 import { InMemoryInputAttemptStore, type InputAttemptStore } from './domain/input-attempt-store.js'
 import { InMemoryRunStore, type RunStore, type StoredRun } from './domain/run-store.js'
+import type { FitkitSnapshotService } from './fitkit/snapshot.js'
 import type { AcpHrcSdkClient } from './hrc-client.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
@@ -254,6 +255,7 @@ export type HrcAgentSources = {
 }
 
 export interface AcpServerDeps {
+  fitkit?: FitkitSnapshotService | undefined
   seatRestartCall?: SeatRestartCall | undefined
   sessionRevivalOwner?: SessionRevivalOwner | undefined
   seatHandoffCall?: SeatHandoffCall | undefined
@@ -437,6 +439,7 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
     jobhuntConfig: resolveJobhuntConfig(deps.jobhunt),
     pluginPages: resolvePluginPagesOptions(deps.pluginPages),
     mobileAuthStore: deps.mobileAuthStore ?? resolveMobileAuthStore(),
+    fitkit: deps.fitkit,
   }
 }
 

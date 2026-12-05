@@ -257,3 +257,26 @@ unknown contribution outcome and preserves historical admission evidence.
 Foreign-owned and targetless applications remain protected in the dry-run.
 Applications have no automatic two-second HRC ledger consumer; their commits
 and the minute backstop wake orphan inspection without a separate fast timer.
+
+## Fitkit reads
+
+The primary ACP server starts a read-only Fitkit snapshot after listener
+startup. Common reads refresh every 30 seconds and standup phases every
+60 seconds. ACP routes Foundry reads through `foundry resident list` and
+`foundry direct` with `PRAESIDIUM_CALLER=acp:fitkit`. The service log's
+`fitkit.refresh` event records separate Foundry collection and WRKQ standup
+timings, full refresh duration, peak process concurrency and the project and
+standup counts. WRKQ provides
+standup task phase data.
+
+Taskboard uses `http://127.0.0.1:18470/v1/fitkit` from the two loopback page
+origins and `http://max3.tail53cc3b.ts.net:18470/v1/fitkit` from the approved
+remote page origins. The numeric tailnet URL `http://100.73.60.81:18470` is
+also supported. Other listeners refuse these desktop routes. Harvest remains
+on Taskboard. Wait for a usable ACP snapshot and verify the local and remote
+browser flows before switching the Taskboard reads.
+
+A paired Foundry bearer reads `GET /v1/mobile/fitkit/grid`. Before a usable
+snapshot the grid returns `503 fitkit_snapshot_unavailable`. After a failed
+project observation it can report retained rows with `stale: true`, the
+latest observation status, and the time of the retained read.

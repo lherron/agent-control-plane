@@ -14,6 +14,8 @@ import { createAcpListenerHandlers } from './acp-listener.js'
 import { c2ConfigFromEnv } from './c2/controller-host.js'
 import { createAcpServer } from './create-acp-server.js'
 import { resolveAcpServerDeps } from './deps.js'
+import { isRow, string } from './fitkit/owner.js'
+import { FitkitSnapshotService } from './fitkit/snapshot.js'
 import {
   createAgentInspectionProjectRootResolver,
   loadWrkqProjectRegistry,
@@ -141,7 +143,31 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     inspectAgentSelection: (request: Parameters<typeof aspcService.inspectAgentSelection>[0]) =>
       aspcService.inspectAgentSelection(request),
   }
+  const ownedEnvRoot = process.env['ACP_DEV_ENV_ROOT']
+  const fitkit = new FitkitSnapshotService(
+    async (task) => {
+      const work = wrkfLifecycle.client
+      if (work === undefined) return undefined
+      const owner = await work.wrkq.task.show({ task })
+      const workflow = owner.meta?.['workflow']
+      const state = isRow(workflow) && isRow(workflow['state']) ? workflow['state'] : undefined
+      return {
+        phase: string(state?.['phase']) ?? null,
+        workflow_status: string(state?.['status']) ?? null,
+        task_state: owner.state ?? null,
+      }
+    },
+    (summary) =>
+      writeLogLine({
+        level: 'info',
+        component: 'fitkit',
+        event: 'fitkit.refresh',
+        data: summary,
+      }),
+    ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry')
+  )
   const serverDeps = {
+    fitkit,
     coordStore,
     commitBus,
     ...(adminStore !== undefined ? { adminStore } : {}),
@@ -205,12 +231,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   const resolvedDeps = resolveAcpServerDeps(serverDeps)
   const accessLogger = await createAccessLogger(process.env['ACP_ACCESS_LOG_PATH'])
   // Every bind host is the one `main` listener for the request log.
-  const listenerHandlers = createAcpListenerHandlers({
-    acpServer,
-    deps: resolvedDeps,
-    handleCapRpc: (request) => capabilityHost.handleHttpJsonRpc(request),
-    accessLogger,
-  })
   const bindHosts = resolveBindHosts(options.host)
   const bunServers = bindAcpHostListeners(
     bindHosts,
@@ -219,7 +239,13 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
         hostname: host,
         port: options.port,
         idleTimeout: 255,
-        ...listenerHandlers,
+        ...createAcpListenerHandlers({
+          acpServer,
+          deps: resolvedDeps,
+          handleCapRpc: (request) => capabilityHost.handleHttpJsonRpc(request),
+          accessLogger,
+          listenerHost: host,
+        }),
       }),
     options.port
   )
@@ -228,6 +254,8 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     stateStore,
     commitBus,
   })
+
+  fitkit.start()
 
   let closed = false
   return {
@@ -252,6 +280,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       for (const bunServer of bunServers) {
         bunServer.stop(true)
       }
+      await fitkit.stop()
       // The wrkq store adapter holds no resources of its own; the underlying
       // WorkClient is closed by wrkfLifecycle.close() below.
       coordStore.close()

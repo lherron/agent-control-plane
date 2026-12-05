@@ -14,6 +14,7 @@ export type AcpServerHandlerOptions = {
    * fail closed rather than assuming local.
    */
   peer?: RequestPeer | undefined
+  listenerHost?: string | undefined
   /**
    * Told the registered template of the route that matched (exact path or
    * param pattern), or `unmatched`, before the handler runs. The request log's
@@ -104,6 +105,7 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
               params: matched.params,
               deps,
               peer,
+              listenerHost: options?.listenerHost,
               mobileDeviceId: mobileAuth.deviceId,
               mobileDeviceTag: mobileAuth.deviceTag,
               onDiscardRequestBody: options?.onDiscardRequestBody,

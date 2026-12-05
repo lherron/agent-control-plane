@@ -1,0 +1,377 @@
+import { isAbsolute } from 'node:path'
+
+export type OwnerRow = Record<string, unknown>
+
+export type Resident = {
+  project: string
+  root: string
+}
+
+export type Definition = OwnerRow & {
+  definition: string
+  version: number
+  kind: 'check' | 'play'
+  hash: string
+  loaded_at: string
+  body: OwnerRow
+  notes: string | null
+}
+
+export type ResidentRead = {
+  profile: OwnerRow
+  adoptions: OwnerRow[]
+  checks: OwnerRow[]
+  waivers: OwnerRow[]
+  observing: OwnerRow[]
+  declined: OwnerRow[]
+  deferred: OwnerRow[]
+  reviewDue: OwnerRow[]
+  plays: OwnerRow[]
+  windows: OwnerRow[]
+  findings: OwnerRow[]
+  bootstrapping: boolean
+}
+
+export type Standup = {
+  phase: string | null
+  workflow_status: string | null
+  task_state: string | null
+}
+
+export function isRow(value: unknown): value is OwnerRow {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function string(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length !== 0 ? value : undefined
+}
+
+export function number(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function positiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+function row(value: unknown): OwnerRow {
+  if (!isRow(value)) throw new OwnerRefusal('invalid_owner_reply')
+  return value
+}
+
+function rows(value: unknown): OwnerRow[] {
+  if (!Array.isArray(value) || !value.every(isRow)) throw new OwnerRefusal('invalid_owner_reply')
+  return value
+}
+
+export class OwnerRefusal extends Error {
+  constructor(readonly code: string) {
+    super(code)
+    this.name = 'FitkitOwnerRefusal'
+  }
+}
+
+type DirectOperation =
+  | 'fitkit.status'
+  | 'fitkit.profile'
+  | 'fitkit.definitions'
+  | 'fitkit.standards'
+  | 'situation.read'
+  | 'fitkit.ledger'
+
+const OWNER_PROCESS_TIMEOUT_MS = 5_000
+const OWNER_READ_TIMEOUT_MS = 20_000
+const OWNER_PAGE_LIMIT = 500
+const OWNER_PROCESS_CONCURRENCY = 4
+
+class ProcessPool {
+  private active = 0
+  private waiters: Array<() => void> = []
+  peak = 0
+
+  async run<T>(launch: () => Promise<T>): Promise<T> {
+    if (this.active < OWNER_PROCESS_CONCURRENCY) this.active++
+    else await new Promise<void>((resolve) => this.waiters.push(resolve))
+    this.peak = Math.max(this.peak, this.active)
+    try {
+      return await launch()
+    } finally {
+      const next = this.waiters.shift()
+      if (next === undefined) this.active--
+      else next()
+    }
+  }
+}
+
+export class FitkitOwner {
+  private readonly pool = new ProcessPool()
+
+  constructor(
+    private readonly lifecycle: AbortSignal,
+    private readonly registryStateRoot?: string
+  ) {}
+
+  peakProcessConcurrency(): number {
+    return this.pool.peak
+  }
+
+  private async command(
+    argv: string[],
+    root?: string,
+    readSignal = this.lifecycle
+  ): Promise<OwnerRow> {
+    return this.pool.run(async () => {
+      const signal = AbortSignal.any([this.lifecycle, readSignal])
+      if (signal.aborted) throw new OwnerRefusal('owner_read_timeout')
+      let output: string
+      let status: number
+      try {
+        const child = Bun.spawn(['foundry', ...argv], {
+          ...(root === undefined ? {} : { cwd: root }),
+          env: { ...process.env, PRAESIDIUM_CALLER: 'acp:fitkit' },
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'ignore',
+          signal,
+          timeout: OWNER_PROCESS_TIMEOUT_MS,
+          killSignal: 'SIGKILL',
+        })
+        ;[output, status] = await Promise.all([new Response(child.stdout).text(), child.exited])
+      } catch {
+        throw new OwnerRefusal('owner_unavailable')
+      }
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(output)
+      } catch {
+        throw new OwnerRefusal('invalid_owner_reply')
+      }
+      const reply = row(parsed)
+      if (reply['kind'] === 'refuse') {
+        const refusal = row(reply['refusal'])
+        throw new OwnerRefusal(string(refusal['code']) ?? 'owner_refusal')
+      }
+      if (status !== 0) throw new OwnerRefusal('owner_unavailable')
+      return reply
+    })
+  }
+
+  private async direct(
+    resident: Resident,
+    operation: DirectOperation,
+    args: OwnerRow,
+    signal: AbortSignal
+  ): Promise<OwnerRow> {
+    const reply = await this.command(
+      ['direct', operation, JSON.stringify(args)],
+      resident.root,
+      signal
+    )
+    if (reply['kind'] !== 'success') throw new OwnerRefusal('invalid_owner_reply')
+    return row(reply['result'])
+  }
+
+  async residents(): Promise<Resident[]> {
+    const argv = ['resident', 'list']
+    if (this.registryStateRoot !== undefined) argv.push('--state-root', this.registryStateRoot)
+    const reply = await this.command(argv)
+    const seen = new Set<string>()
+    return rows(reply['residents'])
+      .map((resident) => {
+        const project = string(resident['project'])
+        const root = string(resident['root'])
+        if (project === undefined || root === undefined || !isAbsolute(root) || seen.has(project)) {
+          throw new OwnerRefusal('invalid_resident_registry')
+        }
+        seen.add(project)
+        return { project, root }
+      })
+      .sort((left, right) => left.project.localeCompare(right.project))
+  }
+
+  private async situation(
+    resident: Resident,
+    type: 'metric.window' | 'fitkit.finding',
+    signal: AbortSignal
+  ): Promise<{ values: OwnerRow[]; bootstrapping: boolean }> {
+    const values: OwnerRow[] = []
+    const seen = new Set<string>()
+    let after: string | undefined
+    let bootstrapping = false
+    do {
+      const page = await this.direct(
+        resident,
+        'situation.read',
+        {
+          type,
+          limit: OWNER_PAGE_LIMIT,
+          after,
+        },
+        signal
+      )
+      const truncated = page['truncated']
+      const boot = page['bootstrapping']
+      if (typeof truncated !== 'boolean' || typeof boot !== 'boolean') {
+        throw new OwnerRefusal('invalid_situation_page')
+      }
+      values.push(...rows(page['nodes']).map((node) => row(node['payload'])))
+      bootstrapping ||= boot
+      const next = page['next']
+      after = next === null || next === undefined ? undefined : string(next)
+      if ((truncated || next != null) && (after === undefined || seen.has(after))) {
+        throw new OwnerRefusal('incomplete_situation_page')
+      }
+      if (after !== undefined) seen.add(after)
+    } while (after !== undefined)
+    return { values, bootstrapping }
+  }
+
+  async readResident(resident: Resident): Promise<ResidentRead> {
+    const deadline = AbortSignal.timeout(OWNER_READ_TIMEOUT_MS)
+    const status = await this.direct(
+      resident,
+      'fitkit.status',
+      {
+        include_inactive: true,
+        include_waivers: true,
+      },
+      deadline
+    )
+    if (typeof status['bootstrapping'] !== 'boolean')
+      throw new OwnerRefusal('invalid_fitkit_status')
+    const profile = await this.direct(resident, 'fitkit.profile', {}, deadline)
+    const windows = await this.situation(resident, 'metric.window', deadline)
+    const findings = await this.situation(resident, 'fitkit.finding', deadline)
+    const adoptions = rows(status['adoptions'])
+    const checks = rows(status['checks'])
+    for (const adoption of adoptions) {
+      if (
+        !string(adoption['check']) ||
+        !positiveInteger(adoption['version']) ||
+        !string(adoption['stage']) ||
+        !string(adoption['policy_stage']) ||
+        (adoption['source'] !== 'policy' && adoption['source'] !== 'deviation')
+      )
+        throw new OwnerRefusal('invalid_fitkit_adoption')
+    }
+    for (const waiver of rows(status['waivers'])) {
+      if (!string(waiver['check']) || !string(waiver['subject']))
+        throw new OwnerRefusal('invalid_fitkit_waiver')
+    }
+    return {
+      profile,
+      adoptions,
+      checks,
+      waivers: rows(status['waivers']),
+      observing: rows(status['observing']),
+      declined: rows(status['declined']),
+      deferred: rows(status['deferred']),
+      reviewDue: rows(status['review_due']),
+      plays: rows(status['plays']),
+      windows: windows.values,
+      findings: findings.values,
+      bootstrapping: status['bootstrapping'] || windows.bootstrapping || findings.bootstrapping,
+    }
+  }
+
+  async catalog(resident: Resident): Promise<Definition[]> {
+    const reply = await this.direct(
+      resident,
+      'fitkit.definitions',
+      { catalog: true },
+      AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS)
+    )
+    return rows(reply['catalog'])
+      .map((item) => {
+        if (
+          !string(item['definition']) ||
+          !positiveInteger(item['version']) ||
+          (item['kind'] !== 'check' && item['kind'] !== 'play') ||
+          !string(item['hash']) ||
+          !string(item['loaded_at']) ||
+          !isRow(item['body']) ||
+          (item['notes'] !== null && typeof item['notes'] !== 'string')
+        )
+          throw new OwnerRefusal('invalid_fitkit_catalog')
+        return item as Definition
+      })
+      .sort(
+        (left, right) =>
+          left.definition.localeCompare(right.definition) || right.version - left.version
+      )
+  }
+
+  async standards(resident: Resident): Promise<OwnerRow[]> {
+    const reply = await this.direct(
+      resident,
+      'fitkit.standards',
+      {},
+      AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS)
+    )
+    return rows(reply['standards'])
+  }
+
+  async revisions(
+    resident: Resident,
+    scope: string,
+    slug: string,
+    rev: number | undefined
+  ): Promise<OwnerRow | OwnerRow[]> {
+    const reply = await this.direct(
+      resident,
+      'fitkit.standards',
+      { scope, slug, rev },
+      AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS)
+    )
+    return rev === undefined ? rows(reply['revisions']) : row(reply['revision'])
+  }
+
+  async playHistory(resident: Resident, play: string): Promise<OwnerRow[]> {
+    const deadline = AbortSignal.timeout(OWNER_READ_TIMEOUT_MS)
+    const history: OwnerRow[] = []
+    let before: number | undefined
+    let prior = Number.POSITIVE_INFINITY
+    do {
+      const page = await this.direct(
+        resident,
+        'fitkit.ledger',
+        {
+          all_projects: true,
+          check: play,
+          subject: `play:${play}`,
+          events: ['play.called', 'play.settled'],
+          limit: OWNER_PAGE_LIMIT,
+          before_seq: before,
+        },
+        deadline
+      )
+      const events = rows(page['events'])
+      for (const event of events) {
+        const seq = event['seq']
+        if (
+          !positiveInteger(seq) ||
+          seq >= prior ||
+          (before !== undefined && seq >= before) ||
+          !string(event['project']) ||
+          event['check'] !== play ||
+          event['subject'] !== `play:${play}` ||
+          (event['event'] !== 'play.called' && event['event'] !== 'play.settled')
+        )
+          throw new OwnerRefusal('invalid_fitkit_ledger')
+        prior = seq
+        history.push(event)
+      }
+      const next = page['next_before_seq']
+      if (next === null || next === undefined) {
+        if (events.length >= OWNER_PAGE_LIMIT) throw new OwnerRefusal('incomplete_fitkit_ledger')
+        before = undefined
+      } else {
+        if (!positiveInteger(next) || next > prior || (before !== undefined && next >= before)) {
+          throw new OwnerRefusal('invalid_fitkit_ledger_cursor')
+        }
+        before = next
+      }
+    } while (before !== undefined)
+    return history
+  }
+}

@@ -9,6 +9,7 @@ Discord ingress/replies/lifecycle cards, mobile auth/history/timeline, interface
 - **Restart modes.** `POST /v1/mobile/sessions/:hostSessionId/restart` takes an optional `mode`; without one it keeps the legacy response. `POST /v2/…/restart` requires `fresh`, `handoff` or `recap`. fresh and recap are keyed by `requestId`, and `reconcile: true` is a read-only lookup. handoff is unkeyed and never resent. Every mode except a reconcile lookup sends the caller's host and generation fence, and each calls the seat-restart module on the real seat.
 - **Delivery status.** `GET /v1/gateway/deliveries/:id` answers `queued`, `delivering`, `delivered` or `failed`, with `failure {code, message}` on a failure, and 404 `not_found` for an unknown id.
 - **Mobile session input.** The session summary advertises `queueInput` for a registered local Codex Desktop binding. Desktop text and screenshots use the existing input and upload routes with both host and generation fences. A queued receipt confirms admission. The exact input outcome supplies the canonical user frame identity after execution starts. A lost reply reconciles using the original HRC key. A same-ID retry is allowed only after an exact empty owner read at the recovery boundary. Terminal sessions continue through literal input.
+- **Fitkit reads.** ACP serves the Taskboard-compatible Fitkit desktop reads on explicit loopback and tailnet listeners, with CORS for the configured Taskboard origins. The exact `api:foundry-ui` bearer reads the versioned snapshot grid. Foundry owns Fitkit facts and WRKQ owns standup phase.
 - **Foundry scheduled jobs.** `GET /v1/mobile/foundry/jobs` reads the local kernel scheduler with the exact paired `api:foundry-ui` bearer. It returns safe display metadata and up to five recent runs per local schedule or event hook, including node-less refused and unclaimed entries. The read returns `503 schedule_status_unavailable` when the scheduler status is unavailable or malformed.
 - **New Session project picker.** `GET /v1/mobile/projects` returns `{projects: string[]}` from the paged wrkq project registry. It trims the slugs, drops blanks and returns them sorted and deduplicated. Projects are eligible without any recorded session. With the wrkq client disabled, the route returns 503 `wrkq_unavailable`.
 
@@ -62,6 +63,16 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `route:GET /v1/mobile/session-generations @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/messages/watch @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/pairing @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/fitkit/overview @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/fitkit/standups @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/fitkit/measurements @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/fitkit/definitions @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/fitkit/plays @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/fitkit/projects @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/fitkit/plays/:play/history @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/fitkit/standards/:scope/:slug/revisions @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/fitkit/projects/:name @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/fitkit/grid @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/foundry/jobs @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/projects @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/attach-info @ packages/acp-server/src/routing/param-routes.ts`

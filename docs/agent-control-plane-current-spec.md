@@ -63,6 +63,21 @@ the canonical event stream. ACP reads them through HRC's client surfaces.
 Collaboration-mail delivery is not part of ACP. It lives in praesidium-kernel
 `modules/mail-delivery`.
 
+## Fitkit read surfaces
+
+ACP owns the nine legacy desktop reads under `/v1/fitkit`. The listener
+admits loopback peers on loopback and tailnet peers on the explicit max3
+tailnet bind. Only those reads offer browser CORS for the approved Taskboard
+origins. Foundry provides catalogs, standards, resident measurements and
+retained play history. WRKQ provides standup task phases. Taskboard owns
+Harvest.
+
+The Foundry app reads `GET /v1/mobile/fitkit/grid` with a paired
+`api:foundry-ui` bearer. The grid reports the last usable project reading
+and its age, the latest observation status, check adoption and finding
+coverage, and current recipe and hook p90 values in milliseconds. Its
+requests read the service snapshot without contacting owner services.
+
 ## Runtime And Config
 
 Mobile New Session accepts an optional `initialPrompt` on

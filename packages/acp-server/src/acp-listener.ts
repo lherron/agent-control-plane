@@ -9,6 +9,7 @@ import type { ServerWebSocket } from 'bun'
 import type { AccessLogger } from './access-log.js'
 import type { AcpServer } from './create-acp-server.js'
 import type { ResolvedAcpServerDeps } from './deps.js'
+import { admitsFitkitDesktop, fitkitPreflight, withFitkitCors } from './fitkit/desktop-admission.js'
 import { buildMobileUpgradeData, parseMobileRouteKind } from './handlers/mobile-ws.js'
 import {
   closeMobileWebSocket,
@@ -54,6 +55,7 @@ export interface AcpListenerOptions {
   handleCapRpc(request: Request): Promise<Response>
   accessLogger?: AccessLogger | null | undefined
   listener?: string | undefined
+  listenerHost?: string | undefined
 }
 
 export function createAcpListenerHandlers(options: AcpListenerOptions) {
@@ -120,7 +122,25 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
         )
       }
 
-      const islandOrigin = islandCorsOrigin(request, peer)
+      let desktopRoute: string | undefined
+      if (
+        (request.method === 'GET' || request.method === 'OPTIONS') &&
+        url.pathname.startsWith('/v1/fitkit/')
+      ) {
+        try {
+          desktopRoute = acpServer.routeTemplate('GET', url.pathname)
+        } catch (error) {
+          // The normal HTTP router owns malformed path errors.
+          if (!(error instanceof URIError)) throw error
+        }
+      }
+      const fitkitDesktop = desktopRoute?.startsWith('/v1/fitkit/') === true
+      if (fitkitDesktop && request.method === 'OPTIONS') {
+        requestLog.route = desktopRoute ?? requestLog.route
+        return finishRequestLog(requestLog, fitkitPreflight(request, options.listenerHost, peer))
+      }
+
+      const islandOrigin = fitkitDesktop ? undefined : islandCorsOrigin(request, peer)
       if (islandOrigin !== undefined && request.method === 'OPTIONS') {
         // A preflight is logged against the route it clears the way for.
         const preflightedMethod = request.headers.get('access-control-request-method') ?? 'GET'
@@ -139,6 +159,7 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
       } else {
         handled = await acpServer.handler(request, {
           peer,
+          listenerHost: options.listenerHost,
           onDiscardRequestBody,
           abortResponseStream:
             server.timeout === undefined
@@ -152,7 +173,12 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
           },
         })
       }
-      const response = islandOrigin === undefined ? handled : withIslandCors(handled, islandOrigin)
+      const response =
+        fitkitDesktop && admitsFitkitDesktop(options.listenerHost, peer)
+          ? withFitkitCors(request, handled)
+          : islandOrigin === undefined
+            ? handled
+            : withIslandCors(handled, islandOrigin)
       if (options.accessLogger) {
         options.accessLogger.log({
           request,

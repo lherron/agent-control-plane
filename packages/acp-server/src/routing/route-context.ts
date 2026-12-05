@@ -17,6 +17,7 @@ export type RouteContext<Deps = ResolvedAcpServerDeps> = {
    * Undefined means "not observable" — gates that depend on it must fail closed.
    */
   peer?: RequestPeer | undefined
+  listenerHost?: string | undefined
   /** Attribution from the shared mobile gate, including tokenless loopback. */
   mobileDeviceId?: string | undefined
   /** Tag from the authenticated device record. */
