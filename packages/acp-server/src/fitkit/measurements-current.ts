@@ -1,4 +1,5 @@
 import type { Series } from './measurements-series.js'
+import { findingSubjectEvidence } from './measurements-subject.js'
 import { type Selection, calendarDate, count, exactKey, instant } from './measurements-values.js'
 import { type Definition, type OwnerRow, isRow, number, string } from './owner.js'
 import type { ResidentSnapshot } from './snapshot.js'
@@ -75,6 +76,7 @@ function findingView(
   const check = string(row['check'])
   const subject = string(row['subject'])
   if (!check || !subject) return []
+  const subjectEvidence = findingSubjectEvidence(check, subject)
   const id = artifactTask(check, subject)
   const label = id === undefined ? undefined : labels.get(id)
   const source = isRow(row['detail']) ? row['detail'] : {}
@@ -97,6 +99,7 @@ function findingView(
       check,
       subject,
       subjectLabel: findingLabel(check, subject, source, id, label),
+      ...(subjectEvidence === undefined ? {} : { subjectEvidence }),
       subjectKind: catalog.get(check)?.subjectNoun ?? null,
       measured: number(row['measured']) ?? null,
       threshold: number(row['threshold']) ?? null,
