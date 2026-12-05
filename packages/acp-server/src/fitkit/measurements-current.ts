@@ -12,6 +12,21 @@ function checkView(item: Definition) {
   const action = isRow(body['action']) ? body['action'] : {}
   const probe = isRow(body['probe']) ? body['probe'] : {}
   const thresholds = isRow(body['thresholds']) ? body['thresholds'] : {}
+  const rules = isRow(display['rules'])
+    ? Object.entries(display['rules']).flatMap(([rule, value]) => {
+        if (!rule.trim() || !isRow(value)) return []
+        const subjectNoun = string(value['subject_noun'])
+        const unit = value['unit'] === null ? null : string(value['unit'])
+        if (!subjectNoun?.trim() || (unit !== null && !unit?.trim())) return []
+        return [[rule, { subjectNoun, unit }] as const]
+      })
+    : []
+  const classLabels = isRow(display['class_labels'])
+    ? Object.entries(display['class_labels']).flatMap(([subject, value]) => {
+        const label = string(value)
+        return subject.trim() && label?.trim() ? [[subject, label] as const] : []
+      })
+    : []
   const kind = action['kind']
   const shape = probe['shape']
   return {
@@ -23,6 +38,8 @@ function checkView(item: Definition) {
     summary: string(body['summary']) ?? null,
     shape: shape === 'point' || shape === 'window' ? shape : null,
     unit: string(display['unit']) ?? null,
+    ...(rules.length > 0 ? { rules: Object.fromEntries(rules) } : {}),
+    ...(classLabels.length > 0 ? { classLabels: Object.fromEntries(classLabels) } : {}),
     thresholds: Object.fromEntries(
       Object.entries(thresholds).filter(([, value]) => number(value) !== undefined)
     ),
