@@ -29,8 +29,6 @@ import {
   writeAttachment,
 } from './thread-thought-images.js'
 
-const fingerprintField = 'acpThreadNoteCreate'
-
 export function threadCreateUploadScope(requestId: string): string {
   return `thread-create:${requestId}`
 }
@@ -105,13 +103,32 @@ export function createImageWorkstream(
   const conflict = () => new ThreadRequestError('request_id_conflict', 409)
   const pending = () => new ThreadRequestError('thread_image_create_unconfirmed', 503)
   const read = () => work.wrkq.task.show({ task: uuid })
+  const create = async () => {
+    try {
+      return await work.wrkq.task.create({
+        ...input,
+        state: 'draft',
+        forceUuid: uuid,
+        labels: [...(input.labels ?? []), THREAD_NOTE_IMAGE_LABEL],
+      })
+    } catch (error) {
+      if (ownerConflict(error)) throw conflict()
+      throw error
+    }
+  }
   return sequenceThread(store ?? work, uuid, async () => {
     let thread = await unlessMissing(read())
-    if (thread && (thread.kind !== 'workstream' || thread.meta[fingerprintField] !== signature))
-      throw conflict()
-    if (thread && (await threadNoteManifest(work, thread))) {
-      store?.releaseThreadImagePin(key, signature)
-      return thread
+    if (thread) {
+      if (thread.kind !== 'workstream' || !thread.labels.includes(THREAD_NOTE_IMAGE_LABEL))
+        throw conflict()
+      // The original path encodes the form fingerprint. The owner checks the
+      // receipt before resolving that path, even after the workstream moves.
+      const receipt = await create()
+      if (receipt.uuid !== uuid || receipt.id !== thread.id) throw pending()
+      if (await threadNoteManifest(work, thread)) {
+        store?.releaseThreadImagePin(key, signature)
+        return thread
+      }
     }
     if (!store) throw new ThreadRequestError('upload_unavailable', 503)
     let pin = store.readThreadImagePin(key)
@@ -126,20 +143,12 @@ export function createImageWorkstream(
     try {
       if (!thread) {
         try {
-          await work.wrkq.task.create({
-            ...input,
-            state: 'draft',
-            forceUuid: uuid,
-            labels: [...(input.labels ?? []), THREAD_NOTE_IMAGE_LABEL],
-            meta: { [fingerprintField]: signature },
-          })
+          const receipt = await create()
+          if (receipt.uuid !== uuid) throw pending()
         } catch (error) {
-          if (!ownerConflict(error)) throw error
-          const found = await unlessMissing(read())
-          if (!found || found.meta[fingerprintField] !== signature) {
+          if (error instanceof ThreadRequestError && error.message === 'request_id_conflict')
             store.releaseThreadImagePin(key, signature)
-            throw conflict()
-          }
+          throw error
         }
         thread = await read()
       }
