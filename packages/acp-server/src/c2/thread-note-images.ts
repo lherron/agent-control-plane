@@ -37,7 +37,8 @@ export function threadCreateUploadScope(requestId: string): string {
 
 function ownerUuid(key: string): string {
   const hex = createHash('sha256').update(`acp/thread/note-create/${key}`).digest('hex')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+  // WRKQ's forceUuid validator requires the UUIDv4 wire shape.
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
 async function fitUploads(store: MobileImageInputStore, requestId: string, uploadIds: string[]) {
