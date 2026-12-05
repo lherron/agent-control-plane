@@ -2,7 +2,7 @@ id: agent-control-plane.mobile-api-relay-scope
 kind: invariant
 status: active
 owner_project: agent-control-plane
-scope: ACP mobile API relay, app feedback and Foundry scheduled jobs admission, paired-device scope and destination authority
+scope: ACP mobile API relay, native mobile scopes, app feedback, guarded pairing and Foundry scheduled jobs admission
 predicate: >
   The shared ACP mobile authorization decision treats /v1/mobile/apis/ as
   strict. A non-loopback peer must present a valid paired-device bearer
@@ -16,8 +16,26 @@ predicate: >
   dispatch and mobile WebSocket upgrades apply this same decision using the
   same device store. Health and pairing retain their own admission rules.
   Socket-loopback access and the existing unscoped credential policy apply
-  to protected paths outside app feedback and the Foundry scheduled jobs read.
+  under the existing route rules, subject to native scope and app feedback
+  admission.
   The mobile bearer confers no authority outside the mobile surface.
+  ACP registers native scopes independently of relay destinations. The
+  api:foundry-ui registration is native. A valid native bearer grants access
+  only to the exact native routes registered for
+  its scope and the exact scope slug's app feedback operations. This limit
+  applies on loopback and regardless of enforcement setting. Native scope
+  registration confers no relay authority. A protected native read requires
+  a valid bearer of the exact registered scope on every listener. Missing
+  or invalid credentials receive 401. Valid credentials of a different
+  scope and full bearers receive 403.
+  For a pairing request with expectedScope, the value names an exact
+  registered scope. Redemption compares it to the stored pairing code scope
+  before consuming the code or issuing a device. A scope mismatch leaves
+  the code and device roster intact. A guarded request with a missing,
+  blank, invalid, expired, replayed, or scope-mismatched code receives the
+  existing 401 unauthorized envelope. A malformed expectedScope receives
+  400. Guarded success returns scope from the issued device. Unguarded
+  pairing retains its previous wire and issuance.
   ACP selects the loopback origin and upstream path prefix from its source
   registry. Each relay hop stays under that prefix on that origin and forwards
   neither the caller's bearer nor cookies. ACP owns the upstream principal and
@@ -59,16 +77,21 @@ authority: >
   and amendment approving T-15503 revision 2 in response to EN-74904, 2026-12-04.
   Daedalus approval of T-15533 etag 3 submitted in EN-75295, 2026-12-04,
   amends the allowlist for the native Foundry scheduled jobs read.
+  Daedalus approval of T-15528 etag 4 Phase A in EN-75304, 2026-12-04,
+  amends native scope admission and guarded pairing.
 source:
   - wrkq:T-14650
   - wrkq:T-14634
   - wrkq:T-15503
   - wrkq:EN-74904
+  - wrkq:T-15528
+  - wrkq:EN-75304
   - wrkq:T-15533
   - wrkq:EN-75295
   - wrkq:EN-75274
   - packages/acp-server/src/mobile-auth/gate.ts
   - packages/acp-server/src/mobile-auth/store.ts
+  - packages/acp-server/src/handlers/mobile-pairing.ts
   - packages/acp-server/src/create-acp-server.ts
   - packages/acp-server/src/acp-listener.ts
   - packages/acp-server/src/loopback-upstream.ts
@@ -78,6 +101,8 @@ required_tests:
   - T-14650 revision 2 acceptance cases a, b, e, f and h
   - T-15503 installed max3 feedback scope, target resolution, thought and screenshot acceptance
   - T-15503 real WRKQ text-only retry across a remap yields conflict without a duplicate
+  - T-15528 Phase A guarded redemption preserves code and roster on mismatch, confirms issued scope on success, and preserves unguarded pairing
+  - T-15528 Phase A native admission on loopback and tailnet with enforcement on and off, installed guarded pairing and disposable feedback acceptance
   - T-15533 paired max3 schedule read, exact bearer refusals and owner projection acceptance
 last_verified: >
   2026-11-25 revision 2 reviewed against the existing shared HTTP and mobile
@@ -90,8 +115,12 @@ last_verified: >
   fixed ACP kernel attribution and the scheduler's served read. Installed
   scheduler status on max3 returned 34 jobs and 127 recent runs. The proposed
   ACP route and additive owner fields await installed acceptance.
+  2026-12-04 T-15528 Phase A design reviewed against the pairing handler,
+  device issuance, shared HTTP and WebSocket gate, and the approved Foundry
+  client pairing contract. Installed Phase A evidence is pending.
 reopen_when:
   - Relay admission, scope issuance, scope enforcement or shared decision ownership changes
+  - Native scope registration, guarded pairing or exact native route admission changes
   - Upstream destination, confinement or caller attribution authority changes
   - Feedback route scope, WRKQ target authority, commit identity, or upload confinement changes
   - Scheduled jobs admission, scheduler owner seam or phone display boundary changes
