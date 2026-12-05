@@ -1,4 +1,4 @@
-import { count, instant } from './measurements-values.js'
+import { calendarDay, count, instant } from './measurements-values.js'
 import { type OwnerRow, isRow, number, string } from './owner.js'
 import type { ResidentSnapshot } from './snapshot.js'
 
@@ -15,6 +15,13 @@ function unixSeconds(value: unknown): string | null {
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) return null
   const date = new Date(value * 1000)
   return Number.isFinite(date.getTime()) ? instant(date.toISOString()) : null
+}
+
+function docsReviewInstant(value: unknown): string | null {
+  const raw = string(value)
+  // Date.parse can roll an impossible date or 24:00 into the next day.
+  if (!raw || !calendarDay(raw.slice(0, 10)) || raw.slice(11, 13) === '24') return null
+  return instant(raw)
 }
 
 function oneOf<const T extends string>(value: unknown, allowed: readonly T[]): T | null {
@@ -50,6 +57,16 @@ const missingFields = ['listener', 'route', 'op', 'client'] as const
 const contentKinds = ['build-tree', 'binary', 'raw-dump'] as const
 
 const projections = {
+  'docs-review': (detail: OwnerRow) => {
+    const lastActivityAt = docsReviewInstant(detail['last_activity_at'])
+    if (lastActivityAt === null) return null
+    return {
+      lastActivityAt,
+      lastActivityKind: oneOf(detail['last_activity_kind'], ['commit', 'review']),
+      elapsedDays: count(detail['elapsed_days']),
+    }
+  },
+
   'skill-lifecycle': (detail: OwnerRow) => ({
     windowDays: count(detail['days']),
     useCount: count(detail['count']),
@@ -244,7 +261,8 @@ export function findingMeasureEvidence(
       : check === 'compiled-prompt-size'
         ? detail['ts']
         : null
-  const recordedAt = instant(measuredAt) ?? instant(finding['evidence_observed_at'])
+  const ownerInstant = check === 'docs-review' ? docsReviewInstant : instant
+  const recordedAt = instant(measuredAt) ?? ownerInstant(finding['evidence_observed_at'])
   return {
     state: fields === null ? ('unavailable' as const) : ('available' as const),
     readAt,
