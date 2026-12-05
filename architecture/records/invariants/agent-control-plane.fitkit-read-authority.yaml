@@ -59,9 +59,15 @@ predicate: >
   established independently of event timestamps. Historical waiver marks
   stay distinct from current waiver state and attempt statistics. The
   21-day detail retains each admitted event and exposes its exact owner
-  sequence, bounded plain text from the dedicated skip reason, and controlled
-  terminal outcome summaries. Raw ledger detail and measurement heads stay
-  outside the phone remediation DTO.
+  sequence and bounded plain text from the dedicated skip reason. Only
+  attempt_resolved and attempt_failed carry settlement evidence. Measured,
+  threshold, settling head and explicit boolean gone come from that event's
+  owner ledger row and preserve independent nulls. Unit comes from the
+  owner check display catalog in the same ACP snapshot when its meaning
+  applies to the settled subject. Otherwise it is null, including for
+  project-probe severity ranks. A settling head identifies the measurement
+  observation. Fix-commit attribution requires separate owner evidence.
+  Raw ledger detail and nonterminal cutoff data stay outside the phone DTO.
 authority: >
   Daedalus approval of T-15528 etag 7 Phase B in EN-75366, 2026-12-04.
   Daedalus approval of the stale desktop cohort delta in T-15528 etag 16,
@@ -70,6 +76,8 @@ authority: >
   extends the authority and snapshot rules to the Foundry Measurements reads.
   Daedalus approval of T-15647 etag 3 in response to EN-76389, 2026-12-05,
   covers selected-day activity and the additive remediation DTO.
+  Daedalus approval of T-15647 etag 6 in response to EN-76424, 2026-12-05,
+  records measured terminal settlement evidence under the correction in EN-76417.
 source:
   - wrkq:T-15528
   - wrkq:T-15529
@@ -86,6 +94,8 @@ source:
   - wrkq:T-15645
   - wrkq:T-15647
   - wrkq:EN-76389
+  - wrkq:EN-76417
+  - wrkq:EN-76424
   - packages/acp-server/src/serve-runtime.ts
   - packages/acp-server/src/acp-listener.ts
   - packages/acp-server/src/routing/peer.ts
@@ -101,6 +111,7 @@ required_tests:
   - T-15528 and T-15529 isolated registry failure and recovery across ACP HTTP and the Taskboard browser, covering retained bodies and read times, approved CORS exposure, exact-project absence and unchanged native grid signals
   - T-15612 installed Measurements selection parity, independent owner coverage and failure handling, with zero request-triggered owner scans
   - T-15647 same-observation day bucket and transition parity, stale retention, cold strict-owner fallback and recovery, and 21-day owner ledger sequence parity
+  - T-15647 owner terminal settlement parity for snapshot and series, explicit null and gone handling, and applicable catalog units
 last_verified: >
   2026-12-04 design reviewed against ACP listener source, installed bind
   observations, Foundry owner contracts and live Taskboard readback. The
