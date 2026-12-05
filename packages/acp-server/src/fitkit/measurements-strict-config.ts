@@ -1,5 +1,4 @@
-import { posix } from 'node:path'
-import { count } from './measurements-values.js'
+import { count, repoPath } from './measurements-values.js'
 import { type OwnerRow, isRow } from './owner.js'
 
 export const STRICT_CONFIG_CHECK = 'typecheck-strict'
@@ -32,19 +31,6 @@ function oneOf<const T extends string>(value: unknown, allowed: readonly T[]): T
 
 function boolean(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null
-}
-
-function repoPath(value: unknown): string | null {
-  if (
-    typeof value !== 'string' ||
-    !value.trim() ||
-    value.startsWith('/') ||
-    /^[a-z][a-z\d+.-]*:/i.test(value) ||
-    /[\\\p{Cc}]/u.test(value)
-  )
-    return null
-  const normalized = posix.normalize(value).replace(/\/$/, '')
-  return normalized === '.' || normalized === '..' || normalized.startsWith('../') ? null : value
 }
 
 function baseReference(value: unknown): string | null {

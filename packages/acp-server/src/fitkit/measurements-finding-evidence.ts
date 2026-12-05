@@ -1,5 +1,5 @@
 import { STRICT_CONFIG_CHECK, strictConfigEvidence } from './measurements-strict-config.js'
-import { calendarDay, count, instant } from './measurements-values.js'
+import { calendarDay, count, instant, repoPath } from './measurements-values.js'
 import { type OwnerRow, isRow, number, string } from './owner.js'
 import type { ResidentSnapshot } from './snapshot.js'
 
@@ -57,8 +57,60 @@ const signals = ['cases_lost', 'new_skips', 'assertions_lost'] as const
 const missingFields = ['listener', 'route', 'op', 'client'] as const
 const contentKinds = ['build-tree', 'binary', 'raw-dump'] as const
 
+function escapeHatchEvidence(detail: OwnerRow) {
+  const files = detail['by_file']
+  const totalOccurrences = count(detail['total_occurrences'])
+  const omittedFiles = count(detail['omitted_files'])
+  const omittedOccurrences = count(detail['omitted_occurrences'])
+  const observedHead = display(detail['observed_head'])
+  if (
+    !Array.isArray(files) ||
+    files.length > 100 ||
+    totalOccurrences === null ||
+    omittedFiles === null ||
+    omittedOccurrences === null ||
+    !observedHead?.trim() ||
+    omittedOccurrences < omittedFiles ||
+    (omittedFiles === 0 && omittedOccurrences !== 0) ||
+    (files.length === 0 && totalOccurrences !== 0)
+  )
+    return null
+
+  const byFile: { path: string; count: number }[] = []
+  const paths = new Set<string>()
+  let listedOccurrences = 0
+  for (const file of files) {
+    if (!isRow(file)) return null
+    const path = repoPath(file['path'])
+    const occurrences = count(file['count'])
+    // Owner file names are Git paths. Reject aliases of the same file.
+    if (
+      path === null ||
+      path.split('/').some((part) => part === '' || part === '.' || part === '..') ||
+      paths.has(path) ||
+      occurrences === null
+    )
+      return null
+    paths.add(path)
+    byFile.push({ path, count: occurrences })
+    listedOccurrences += occurrences
+  }
+  if (listedOccurrences !== totalOccurrences - omittedOccurrences) return null
+
+  const growthHead = display(detail['growth_head'])
+  return {
+    byFile,
+    totalOccurrences,
+    omittedFiles,
+    omittedOccurrences,
+    observedHead,
+    growthHead: growthHead?.trim() ? growthHead : null,
+  }
+}
+
 const projections = {
   [STRICT_CONFIG_CHECK]: strictConfigEvidence,
+  'escape-hatches': escapeHatchEvidence,
 
   'docs-review': (detail: OwnerRow) => {
     const lastActivityAt = docsReviewInstant(detail['last_activity_at'])

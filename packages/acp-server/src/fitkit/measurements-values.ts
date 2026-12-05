@@ -1,3 +1,4 @@
+import { posix } from 'node:path'
 import { number, string } from './owner.js'
 
 export const MEASUREMENTS_ZONE = 'America/Chicago'
@@ -27,6 +28,19 @@ export function exactKey(...selectors: string[]) {
 export function count(value: unknown): number | null {
   const integer = number(value)
   return integer !== undefined && Number.isSafeInteger(integer) && integer >= 0 ? integer : null
+}
+
+export function repoPath(value: unknown): string | null {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.startsWith('/') ||
+    /^[a-z][a-z\d+.-]*:/i.test(value) ||
+    /[\\\p{Cc}]/u.test(value)
+  )
+    return null
+  const normalized = posix.normalize(value).replace(/\/$/, '')
+  return normalized === '.' || normalized === '..' || normalized.startsWith('../') ? null : value
 }
 
 export function instant(value: unknown): string | null {
