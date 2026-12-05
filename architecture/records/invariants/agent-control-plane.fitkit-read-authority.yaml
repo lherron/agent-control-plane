@@ -19,13 +19,23 @@ predicate: >
   data and its original read time, with observation status and staleness
   reported separately. Unknown coverage stays distinct from an observed
   empty result. An authoritative registry removal removes a root from the
-  current snapshot. A registry read failure preserves the prior cohort.
+  current snapshot. A registry read failure preserves the prior cohort as
+  stale. Successful desktop overview, measurements, standups, project list
+  and selected-project reads from that retained cohort carry
+  X-Fitkit-Stale: registry with the existing body and original read times.
+  Browser CORS exposes that header only to approved Taskboard origins.
+  Successful registry observation clears the header. A missing exact
+  project in a stale cohort yields the retryable 503. A fresh authoritative
+  absence yields the existing 404. The desktop header applies to the five
+  cohort projections. The native grid carries its own staleness fields.
   Desktop play history uses the retained owner ledger across projects,
   including previously enrolled roots. Results use the exact owner play
   definition and subject, newest sequence first, through cursor exhaustion.
   An incomplete history is a retryable refusal.
 authority: >
   Daedalus approval of T-15528 etag 7 Phase B in EN-75366, 2026-12-04.
+  Daedalus approval of the stale desktop cohort delta in T-15528 etag 16,
+  EN-75548, 2026-12-04, defines the desktop wire for retained observations.
 source:
   - wrkq:T-15528
   - wrkq:T-15529
@@ -34,18 +44,29 @@ source:
   - wrkq:EN-75317
   - wrkq:EN-75357
   - wrkq:EN-75366
+  - wrkq:EN-75518
+  - wrkq:EN-75548
   - packages/acp-server/src/serve-runtime.ts
   - packages/acp-server/src/acp-listener.ts
   - packages/acp-server/src/routing/peer.ts
+  - packages/acp-server/src/fitkit/snapshot.ts
+  - packages/acp-server/src/fitkit/wire.ts
+  - packages/acp-server/src/fitkit/desktop-admission.ts
 required_tests:
   - T-15528 Phase B installed nine-route parity and nonempty exact-sequence play history acceptance, with owner paging and a previously enrolled root exercised
   - T-15528 Phase B installed local and remote browsers with exact origins, untrusted listener refusal and unchanged Harvest
   - T-15528 Phase B installed grid scope, owner coverage and stale snapshot acceptance, with zero request-triggered owner scans
+  - T-15528 and T-15529 isolated registry failure and recovery across ACP HTTP and the Taskboard browser, covering retained bodies and read times, approved CORS exposure, exact-project absence and unchanged native grid signals
 last_verified: >
   2026-12-04 design reviewed against ACP listener source, installed bind
   observations, Foundry owner contracts and live Taskboard readback. The
   Taskboard api-review history carried eight rows across four projects,
   all with subject play:api-review. Installed ACP Fitkit acceptance is pending.
+  2026-12-04 stale cohort design reviewed against snapshot publication and
+  desktop route and CORS source at a4c005a. An isolated registry fault
+  reproduced five unchanged successful desktop bodies without a stale
+  header, while the native grid marked the retained project stale. The
+  corrected wire and browser recovery await joint acceptance.
 reopen_when:
   - Fitkit or standup owner authority, resident selection, or retained history scope changes
   - Desktop listener admission, browser origin policy, or grid credential admission changes
