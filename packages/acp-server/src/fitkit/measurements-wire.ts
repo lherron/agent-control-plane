@@ -1,6 +1,11 @@
 import type { RouteHandler } from '../routing/route-context.js'
 import { currentMeasurements } from './measurements-current.js'
-import { measuredSeries, requestTiming, selectedSeries } from './measurements-series.js'
+import {
+  measuredSeries,
+  requestTiming,
+  selectedSeries,
+  verifyUpkeep,
+} from './measurements-series.js'
 import {
   MEASUREMENTS_ZONE,
   type Selection,
@@ -101,7 +106,8 @@ function measurementsRead(
     remediation.counts,
     remediation.coverage.state === 'complete',
     series,
-    asOf
+    asOf,
+    view === 'detail'
   )
   const today = calendarDate(asOf)
   const todayCovered =
@@ -127,6 +133,9 @@ function measurementsRead(
         findings: current.findings,
         series,
         requestTiming: requestTiming(residents, selection),
+        ...(selection.check === undefined || selection.check === 'verify-upkeep'
+          ? { verifyUpkeep: verifyUpkeep(residents) }
+          : {}),
         history: {
           dailyOpen: history.dailyOpen,
           weeklyFlow: selection.check === undefined ? [] : history.weeklyFlow,

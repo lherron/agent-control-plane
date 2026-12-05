@@ -32,7 +32,15 @@ function headsFrom(window: OwnerRow) {
   return heads.flatMap((entry) => {
     const head = identity(entry)
     return head && isRow(entry)
-      ? [{ head, at: instant(entry['first_at']), flaky: shas.has(head) }]
+      ? [
+          {
+            head,
+            at: instant(entry['first_at']),
+            flaky: shas.has(head),
+            failedAt: instant(entry['failed_at']),
+            passedAt: instant(entry['passed_at']),
+          },
+        ]
       : []
   })
 }
@@ -125,5 +133,49 @@ export function requestTiming(residents: readonly ResidentSnapshot[], selection:
           ]
         : []
     )
+  })
+}
+
+function factCount(value: unknown): number | null {
+  return count(typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value)
+}
+
+function upkeepPasses(facts: unknown) {
+  if (!Array.isArray(facts)) return []
+  return facts
+    .flatMap((fact) => {
+      if (!Array.isArray(fact)) return []
+      const at = instant(fact[0])
+      if (at === null) return []
+      const attrs = isRow(fact[1]) ? fact[1] : {}
+      const outcome = attrs['outcome']
+      return [
+        {
+          at,
+          outcome:
+            outcome === 'clean' || outcome === 'changed' || outcome === 'blocked' ? outcome : null,
+          features: factCount(attrs['features']),
+          driven: factCount(attrs['driven']),
+          head: string(attrs['head']) ?? null,
+          task: string(attrs['task']) ?? null,
+        },
+      ]
+    })
+    .slice(0, 20)
+}
+
+export function verifyUpkeep(residents: readonly ResidentSnapshot[]) {
+  return residents.map(({ project, readAt, stale, reading }) => {
+    const window = reading?.windows.find(
+      (row) => row['series'] === 'verify-upkeep' && row['group'] === 'verify-upkeep'
+    )
+    const passes = upkeepPasses(window?.['facts'])
+    return {
+      project,
+      readAt,
+      stale,
+      state: passes.length > 0 ? 'available' : 'unavailable',
+      passes,
+    }
   })
 }

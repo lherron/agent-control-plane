@@ -1,3 +1,4 @@
+import { findingMeasureEvidence } from './measurements-finding-evidence.js'
 import type { Series } from './measurements-series.js'
 import { findingSubjectEvidence } from './measurements-subject.js'
 import { type Selection, calendarDate, count, exactKey, instant } from './measurements-values.js'
@@ -65,18 +66,23 @@ function findingLabel(
 export type AttemptCounts = ReadonlyMap<string, { skips: number; failures: number }>
 
 function findingView(
-  project: string,
+  resident: ResidentSnapshot,
   row: OwnerRow,
   catalog: Map<string, Check>,
   waivers: Map<string, OwnerRow>,
   labels: ReadonlyMap<string, TaskLabel>,
   attempts: AttemptCounts,
-  knownAttempts: boolean
+  knownAttempts: boolean,
+  includeMeasureEvidence: boolean
 ) {
+  const { project } = resident
   const check = string(row['check'])
   const subject = string(row['subject'])
   if (!check || !subject) return []
   const subjectEvidence = findingSubjectEvidence(check, subject)
+  const measureEvidence = includeMeasureEvidence
+    ? findingMeasureEvidence(row, check, subject, resident)
+    : undefined
   const id = artifactTask(check, subject)
   const label = id === undefined ? undefined : labels.get(id)
   const source = isRow(row['detail']) ? row['detail'] : {}
@@ -100,6 +106,7 @@ function findingView(
       subject,
       subjectLabel: findingLabel(check, subject, source, id, label),
       ...(subjectEvidence === undefined ? {} : { subjectEvidence }),
+      ...(measureEvidence === undefined ? {} : { measureEvidence }),
       subjectKind: catalog.get(check)?.subjectNoun ?? null,
       measured: number(row['measured']) ?? null,
       threshold: number(row['threshold']) ?? null,
@@ -264,7 +271,8 @@ export function currentMeasurements(
   attempts: AttemptCounts,
   knownAttempts: boolean,
   series: readonly Series[],
-  asOf: string
+  asOf: string,
+  includeMeasureEvidence: boolean
 ) {
   const checks = definitions
     .filter((item) => selection.check === undefined || item.definition === selection.check)
@@ -282,7 +290,7 @@ export function currentMeasurements(
   >()
   const findings: Finding[] = []
   const projects = residents.map((resident) => {
-    const { project, reading } = resident
+    const { reading } = resident
     const waivers = new Map<string, OwnerRow>()
     for (const row of reading?.waivers ?? []) {
       const check = string(row['check'])
@@ -292,7 +300,16 @@ export function currentMeasurements(
     const rows = (reading?.findings ?? []).flatMap((row) =>
       selection.check !== undefined && row['check'] !== selection.check
         ? []
-        : findingView(project, row, catalog, waivers, labels, attempts, knownAttempts)
+        : findingView(
+            resident,
+            row,
+            catalog,
+            waivers,
+            labels,
+            attempts,
+            knownAttempts,
+            includeMeasureEvidence
+          )
     )
     findings.push(...rows)
     const open = rows.filter((row) => !row.waived)
