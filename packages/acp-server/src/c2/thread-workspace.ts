@@ -24,6 +24,7 @@ import {
 } from './thread-records.js'
 import { recentComments, taskRecord, taskReport } from './thread-task-reports.js'
 import { thoughtImageMetadata, threadAttachments } from './thread-thought-images.js'
+import { timelineOrder } from './thread-timeline.js'
 import {
   type Activity,
   type Envelope,
@@ -98,11 +99,18 @@ export async function workspaceDetail(
     seat: Seat | null
   }>,
   artifactExists: (ref: string, task: Thread | undefined) => Promise<boolean>,
-  paged = false
+  paged = false,
+  includeStatusInputs = false
 ) {
   const ids = coveredTaskIds(thread)
   const summary = paged ? linkedTaskSummary(work, thread) : null
-  const pagedTimeline = paged ? readWorkspaceTimeline(work, thread, null) : null
+  const overflowSummary =
+    !paged && includeStatusInputs && ids.length > TIMELINE_TASK_LIMIT
+      ? linkedTaskSummary(work, thread)
+      : null
+  const pagedTimeline = paged
+    ? readWorkspaceTimeline(work, thread, null, includeStatusInputs)
+    : null
   const outputIds = summary ? summary.then(({ active }) => active.map(({ id }) => id)) : ids
   const covered = Promise.resolve(outputIds).then((activeIds) =>
     mapLimit(activeIds.slice(0, summary ? 10 : TIMELINE_TASK_LIMIT), 5, (id) =>
@@ -121,6 +129,7 @@ export async function workspaceDetail(
     linked,
     timelineHead,
     currentIds,
+    overflow,
   ] = await Promise.all([
     presentation,
     pagedTimeline
@@ -144,6 +153,7 @@ export async function workspaceDetail(
     summary,
     pagedTimeline,
     outputIds,
+    overflowSummary,
   ])
   const tasks = coveredTasks
     .slice(0, 10)
@@ -233,6 +243,26 @@ export async function workspaceDetail(
     task && !TERMINAL.has(task.state) ? [{ id: task.id, title: task.title, state: task.state }] : []
   )
   const tags = list(thread.meta['tags']).filter((tag): tag is string => typeof tag === 'string')
+  const workspaceTimeline =
+    timelineHead?.page.items ??
+    threadTimeline(
+      commentRows,
+      coveredTasks.filter(
+        (task): task is Thread =>
+          task !== null && task.kind !== 'workstream' && task.state !== 'deleted'
+      ),
+      projects,
+      entries,
+      actions
+    )
+  const statusInputs = includeStatusInputs
+    ? {
+        tasks: (linked?.active ?? overflow?.active ?? coveredTasks).flatMap((task) =>
+          task && !TERMINAL.has(task.state) ? [task] : []
+        ),
+        latest: timelineHead ? timelineHead.latestKey : lastUnpagedTimelineKey(workspaceTimeline),
+      }
+    : undefined
   return {
     v: 2,
     thread: {
@@ -258,18 +288,8 @@ export async function workspaceDetail(
       .sort((a, b) => activityOrder(commentActivity(a), commentActivity(b)))
       .slice(0, 20)
       .map((comment) => commentDto(comment)),
-    timeline:
-      timelineHead?.page.items ??
-      threadTimeline(
-        commentRows,
-        coveredTasks.filter(
-          (task): task is Thread =>
-            task !== null && task.kind !== 'workstream' && task.state !== 'deleted'
-        ),
-        projects,
-        entries,
-        actions
-      ),
+    timeline: workspaceTimeline,
+    ...(statusInputs && { statusInputs }),
     ...(timelineHead &&
       linked && {
         doneCount: linked.doneCount,
@@ -298,4 +318,17 @@ export async function workspaceDetail(
         : comments.hasMore || ids.length > TIMELINE_TASK_LIMIT,
     },
   }
+}
+
+function lastUnpagedTimelineKey(timeline: ReturnType<typeof threadTimeline>) {
+  const last = [
+    timeline.at(-1),
+    ...timeline.map((row) => (row.kind === 'thought' ? row.children.at(-1) : undefined)),
+  ]
+    .filter((row) => row !== undefined)
+    .sort(timelineOrder)
+    .at(-1)
+  if (!last) return undefined
+  const ownerId = 'task' in last ? last.task.id : last.id
+  return { at: last.at, kind: last.kind, ownerId }
 }

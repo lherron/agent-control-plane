@@ -598,6 +598,19 @@
           "seatRoster": {
             "seats": [
               {
+                "scopeRef": "agent:cody:project:acp:task:T-00010",
+                "node": "max3",
+                "projected": true,
+                "effectiveStatus": "active",
+                "lastActivityAt": "2026-12-01T12:00:00.000Z",
+                "ties": [
+                  {
+                    "via": "scope",
+                    "subject": "T-00010"
+                  }
+                ]
+              },
+              {
                 "scopeRef": "agent:cody:project:acp:task:W-00001",
                 "handle": "cody@acp:W-00001",
                 "agentRef": "agent:cody",
@@ -630,6 +643,20 @@
               }
             ],
             "reason": null
+          },
+          "status": {
+            "kind": "working",
+            "heading": "Working · 1 task",
+            "rows": [
+              {
+                "taskId": "T-00010",
+                "title": "Covered task",
+                "state": "in_progress",
+                "seatScopeRef": "agent:cody:project:acp:task:T-00010",
+                "seatStatus": "busy",
+                "changedAt": "2026-12-01T12:00:00.000Z"
+              }
+            ]
           }
         }
       },
@@ -719,6 +746,11 @@
             "seats": [],
             "feed": [],
             "reason": "owner_unreachable"
+          },
+          "status": {
+            "kind": "quiet",
+            "heading": "Nothing in flight",
+            "rows": []
           }
         }
       },
@@ -1240,6 +1272,13 @@
         "generation": 1,
         "status": "active",
         "scopeRef": "agent:cody:project:acp:task:primary"
+      },
+      {
+        "laneRef": "main",
+        "hostSessionId": "hs-009",
+        "generation": 1,
+        "status": "active",
+        "scopeRef": "agent:cody:project:acp:task:T-00010"
       }
     ],
     "runtimes": [
@@ -1270,6 +1309,16 @@
         "hostSessionId": "hs-007",
         "generation": 1,
         "status": "ready",
+        "createdAt": "2026-12-01T12:00:00.000Z",
+        "lastActivityAt": "2026-12-01T12:00:00.000Z"
+      },
+      {
+        "runtimeId": "rt-010",
+        "scopeRef": "agent:cody:project:acp:task:T-00010",
+        "laneRef": "main",
+        "hostSessionId": "hs-009",
+        "generation": 1,
+        "status": "busy",
         "createdAt": "2026-12-01T12:00:00.000Z",
         "lastActivityAt": "2026-12-01T12:00:00.000Z"
       }

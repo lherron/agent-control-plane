@@ -171,7 +171,8 @@ export async function workspaceDone(work: WorkClient, thread: Thread, cursor: st
 export async function readWorkspaceTimeline(
   work: WorkClient,
   thread: Thread,
-  cursor: string | null
+  cursor: string | null,
+  includeLatest = false
 ) {
   const position = workspaceCursor('timeline', thread.id, cursor, timelinePosition)
   const keys = await work.wrkq.workstream.timelineKeys({ workstreamId: thread.id })
@@ -260,6 +261,12 @@ export async function readWorkspaceTimeline(
   })
   return {
     comments: projected,
+    ...(includeLatest && {
+      latestKey: [plan.roots.at(-1), ...[...plan.children.values()].map((rows) => rows.at(-1))]
+        .filter((row) => row !== undefined)
+        .sort(timelineOrder)
+        .at(-1),
+    }),
     page: {
       items,
       nextCursor: nextCursor(page.next),

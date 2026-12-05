@@ -3,13 +3,15 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from 'bun:test'
 import { join } from 'node:path'
 import { createThreads } from '../../src/c2/threads.js'
 
-import { CLOCK, golden, seededWorld } from './thread-service-world.js'
+import { CLOCK, OWN, golden, seededWorld } from './thread-service-world.js'
 
 beforeAll(() => setSystemTime(CLOCK))
 afterAll(() => setSystemTime())
 
 test('read, list, completed, detail, workspace and composer options', async () => {
   const w = seededWorld()
+  const taskSeat = OWN('T-00010')
+  w.runtime(w.session({ scopeRef: taskSeat }), 'busy')
   const feed = [
     {
       name: 'hrc@max3',
@@ -26,6 +28,14 @@ test('read, list, completed, detail, workspace and composer options', async () =
       if (id !== 'W-00001') return { seats: [], feed: [], reason: 'owner_unreachable' }
       return {
         seats: [
+          {
+            scopeRef: taskSeat,
+            node: 'max3',
+            projected: true,
+            effectiveStatus: 'active',
+            lastActivityAt: CLOCK.toISOString(),
+            ties: [{ via: 'scope', subject: 'T-00010' }],
+          },
           {
             scopeRef: 'agent:cody:project:acp:task:W-00001',
             handle: 'cody@acp:W-00001',

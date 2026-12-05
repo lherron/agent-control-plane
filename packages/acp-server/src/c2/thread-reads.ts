@@ -31,6 +31,7 @@ import {
   missingThreadRecord,
   readThread,
 } from './thread-records.js'
+import { threadStatus } from './thread-status.js'
 import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
 import { workspaceDetail } from './thread-workspace.js'
 
@@ -414,6 +415,7 @@ async function workspacePresentation(
       project?.slug ?? (binding?.coverageFromOwner ? null : (scopeRef?.split(':')[3] ?? null)),
     projects: registry,
     seat: projected,
+    runtimeInventory,
     dedicated: Boolean(bare),
     observedSeat:
       !projected && thread.state === 'open' && hrc && runtimeInventory
@@ -438,7 +440,8 @@ function workspaceBody(
       thread,
       presentation,
       (ref, task) => threadArtifactExists(work, thread, ref, task),
-      paged
+      paged,
+      !packetOnly
     ),
     packetOnly
       ? null
@@ -446,6 +449,7 @@ function workspaceBody(
           readyToComplete(ctx, work, thread, seat?.scopeRef ?? null, dedicated)
         ),
     presentation.then(({ observedSeat }) => observedSeat),
+    presentation.then(({ runtimeInventory }) => runtimeInventory),
   ])
 }
 
@@ -461,21 +465,30 @@ export async function threadWorkspace(
   const thread = await readThread(work, id)
   if (packetOnly) return (await workspaceBody(ctx, work, thread, true))[0]
   const vesta = vestaScope(ctx.deps.c2)
-  const [[detail, ready, observedSeat], { exchanges }, busy, cards, seatRoster] = await Promise.all(
-    [
-      workspaceBody(ctx, work, thread, false, paged),
-      readExchanges(work, thread, vesta),
-      observeVestaBusy(ctx.hrc, vesta),
-      readCards?.([thread], 'detail'),
-      (ctx.deps.workstreamSeats ?? callWorkstreamSeats)(thread.id),
-    ]
-  )
+  const [
+    [{ statusInputs, ...detail }, ready, observedSeat, inventory],
+    { exchanges },
+    busy,
+    cards,
+    seatRoster,
+  ] = await Promise.all([
+    workspaceBody(ctx, work, thread, false, paged),
+    readExchanges(work, thread, vesta),
+    observeVestaBusy(ctx.hrc, vesta),
+    readCards?.([thread], 'detail'),
+    (ctx.deps.workstreamSeats ?? callWorkstreamSeats)(thread.id),
+  ])
+  const threadCards = cards?.get(thread.id)
+  const status =
+    statusInputs &&
+    threadStatus(statusInputs.tasks, seatRoster.seats, inventory, threadCards, statusInputs.latest)
   return {
     ...detail,
     seatRoster,
+    ...(status && { status }),
     readyToComplete: ready,
     ...(observedSeat && { observedSeat }),
-    ...(cards && { cards: cards.get(thread.id) }),
+    ...(cards && { cards: threadCards }),
     vesta: { exchanges: exchanges.length, latestState: exchanges[0]?.state ?? null, busy },
     attention: { ...detail.attention, openProposals: openExchangeProposals(exchanges).length },
   }
