@@ -280,3 +280,10 @@ A paired Foundry bearer reads `GET /v1/mobile/fitkit/grid`. Before a usable
 snapshot the grid returns `503 fitkit_snapshot_unavailable`. After a failed
 project observation it can report retained rows with `stale: true`, the
 latest observation status, and the time of the retained read.
+
+If registry discovery fails after a successful read, ACP serves retained
+desktop cohort responses with `X-Fitkit-Stale: registry` and preserves
+their JSON and original measurement time. Only approved browser origins can
+read that header through CORS. Recovery clears it on successful discovery.
+A lookup for a project outside a retained cohort returns a retryable 503
+until discovery can establish whether the project exists.

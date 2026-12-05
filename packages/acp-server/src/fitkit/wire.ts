@@ -1,6 +1,8 @@
 import { OwnerRefusal, type OwnerRow } from './owner.js'
-import { type FitkitSnapshotService, hasUsableRead } from './snapshot.js'
+import { type FitkitSnapshot, type FitkitSnapshotService, hasUsableRead } from './snapshot.js'
 import { gridView, measurementsView, overviewView, projectView } from './views.js'
+
+export const FITKIT_STALE_HEADER = 'X-Fitkit-Stale'
 
 export type DesktopRead =
   | 'overview'
@@ -12,6 +14,12 @@ export type DesktopRead =
   | 'revisions'
   | 'projects'
   | 'project'
+
+function cohortJson(snapshot: FitkitSnapshot, body: unknown): Response {
+  return Response.json(body, {
+    headers: snapshot.registryStale ? { [FITKIT_STALE_HEADER]: 'registry' } : {},
+  })
+}
 
 function unavailable(): Response {
   return Response.json(
@@ -84,6 +92,8 @@ export async function desktopRead(
 
   const snapshot = service?.read()
   if (!snapshot || !service) return unavailable()
+  // An empty retained roster may itself be the last authoritative observation.
+  const hasCohort = snapshot.residents.length === 0 || hasUsableRead(snapshot)
   switch (view) {
     case 'definitions':
     case 'plays':
@@ -94,11 +104,11 @@ export async function desktopRead(
         )
       )
     case 'measurements':
-      return hasUsableRead(snapshot) ? Response.json(measurementsView(snapshot)) : unavailable()
+      return hasCohort ? cohortJson(snapshot, measurementsView(snapshot)) : unavailable()
     case 'overview': {
-      if (!hasUsableRead(snapshot) || !snapshot.definitions || !snapshot.standards)
-        return unavailable()
-      return Response.json(
+      if (!hasCohort || !snapshot.definitions || !snapshot.standards) return unavailable()
+      return cohortJson(
+        snapshot,
         overviewView(
           snapshot,
           snapshot.definitions.filter(({ kind }) => kind === 'check'),
@@ -107,11 +117,15 @@ export async function desktopRead(
       )
     }
     case 'projects':
-      return Response.json(snapshot.residents.map(({ project }) => project))
+      return cohortJson(
+        snapshot,
+        snapshot.residents.map(({ project }) => project)
+      )
     case 'project': {
       const name = params['name']
       const found = snapshot.residents.find(({ project }) => project === name)
-      if (found) return Response.json(projectView(found))
+      if (found) return cohortJson(snapshot, projectView(found))
+      if (snapshot.registryStale) return unavailable()
       return Response.json(
         {
           message: `no fitkit config for project ${name ?? ''}`,
@@ -121,7 +135,7 @@ export async function desktopRead(
       )
     }
     case 'standups':
-      return snapshot.standups ? Response.json(snapshot.standups) : unavailable()
+      return snapshot.standups ? cohortJson(snapshot, snapshot.standups) : unavailable()
     case 'history': {
       if (!snapshot.definitions) return unavailable()
       const play = params['play'] ?? ''

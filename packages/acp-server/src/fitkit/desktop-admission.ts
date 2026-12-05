@@ -2,6 +2,8 @@ import { isIPv4 } from 'node:net'
 
 import { type RequestPeer, isLoopbackPeer } from '../routing/peer.js'
 
+import { FITKIT_STALE_HEADER } from './wire.js'
+
 const max3TailnetBind = '100.73.60.81'
 
 const taskboardOrigins = new Set([
@@ -43,8 +45,11 @@ export function withFitkitCors(request: Request, response: Response): Response {
   const headers = new Headers(response.headers)
   headers.append('Vary', 'Origin')
   const origin = request.headers.get('origin')
-  if (origin !== null && taskboardOrigins.has(origin))
+  if (origin !== null && taskboardOrigins.has(origin)) {
     headers.set('Access-Control-Allow-Origin', origin)
+    if (headers.has(FITKIT_STALE_HEADER))
+      headers.append('Access-Control-Expose-Headers', FITKIT_STALE_HEADER)
+  }
   return new Response(response.body, { status: response.status, headers })
 }
 
