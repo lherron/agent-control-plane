@@ -2,21 +2,22 @@ id: agent-control-plane.mobile-api-relay-scope
 kind: invariant
 status: active
 owner_project: agent-control-plane
-scope: ACP mobile API relay and app feedback admission, paired-device scope and destination authority
+scope: ACP mobile API relay, app feedback and Foundry scheduled jobs admission, paired-device scope and destination authority
 predicate: >
   The shared ACP mobile authorization decision treats /v1/mobile/apis/ as
   strict. A non-loopback peer must present a valid paired-device bearer
   regardless of the global mobile enforcement setting. The operator's
   single-use pairing code binds the scope of the redeemed device. A recognized
   API-scoped bearer presented by a non-loopback peer authorizes only the
-  exact registered API named by its scope and the app feedback operations
-  defined below for that same slug. The gate refuses that bearer on all other
-  protected mobile paths regardless of the enforcement setting. HTTP
+  exact registered API named by its scope, the app feedback operations
+  defined below for that same slug, and the native Foundry scheduled jobs read
+  under the exact scope defined below. The gate refuses that bearer on all
+  other protected mobile paths regardless of the enforcement setting. HTTP
   dispatch and mobile WebSocket upgrades apply this same decision using the
   same device store. Health and pairing retain their own admission rules.
   Socket-loopback access and the existing unscoped credential policy apply
-  to protected paths outside app feedback. The mobile bearer confers no
-  authority outside the mobile surface.
+  to protected paths outside app feedback and the Foundry scheduled jobs read.
+  The mobile bearer confers no authority outside the mobile surface.
   ACP selects the loopback origin and upstream path prefix from its source
   registry. Each relay hop stays under that prefix on that origin and forwards
   neither the caller's bearer nor cookies. ACP owns the upstream principal and
@@ -39,14 +40,33 @@ predicate: >
   same destination. A retry after a committed save cannot publish in a
   different thread after a remap. A save uses the workspace thought writer and
   returns before the deferred Vesta wake.
+  The full ACP admits GET /v1/mobile/fitkit/jobs only with a valid paired-device
+  bearer scoped exactly api:foundry-ui. This native read extends the scoped
+  route allowlist and overrides general loopback admission for this path.
+  The shared decision applies independently of mobile enforcement. Missing,
+  invalid or revoked credentials return 401. Valid differently scoped or full
+  gateway credentials return 403. The route grants no relay or scheduler
+  write authority.
+  ACP calls the local scheduler's read-only schedule.status with its fixed ACP
+  operator attribution and no job selector. The scheduler owns job and run
+  state. ACP projects local entries and node-less refusals or unclaimed entries
+  with an explicit display allowlist, preserving up to five owner-ordered runs
+  per entry and keeping raw diagnostics and event payloads out of the response.
+  An unavailable or invalid owner reply returns 503. An authoritative empty
+  snapshot may return a successful empty list.
 authority: >
   Daedalus approval of T-14650 revision 2 in EN-61858, 2026-11-25,
   and amendment approving T-15503 revision 2 in response to EN-74904, 2026-12-04.
+  Daedalus approval of T-15533 etag 3 submitted in EN-75295, 2026-12-04,
+  amends the allowlist for the native Foundry scheduled jobs read.
 source:
   - wrkq:T-14650
   - wrkq:T-14634
   - wrkq:T-15503
   - wrkq:EN-74904
+  - wrkq:T-15533
+  - wrkq:EN-75295
+  - wrkq:EN-75274
   - packages/acp-server/src/mobile-auth/gate.ts
   - packages/acp-server/src/mobile-auth/store.ts
   - packages/acp-server/src/create-acp-server.ts
@@ -58,6 +78,7 @@ required_tests:
   - T-14650 revision 2 acceptance cases a, b, e, f and h
   - T-15503 installed max3 feedback scope, target resolution, thought and screenshot acceptance
   - T-15503 real WRKQ text-only retry across a remap yields conflict without a duplicate
+  - T-15533 paired max3 schedule read, exact bearer refusals and owner projection acceptance
 last_verified: >
   2026-11-25 revision 2 reviewed against the existing shared HTTP and mobile
   WebSocket admission paths, paired-device store and loopback streaming helper.
@@ -65,9 +86,14 @@ last_verified: >
   canonical project and open workstream records, WRKQ comment replay, and
   ACP's existing image reservations and deferred wake. No installed feedback
   evidence was supplied with the submission.
+  2026-12-04 scheduled jobs design reviewed against the shared mobile gate,
+  fixed ACP kernel attribution and the scheduler's served read. Installed
+  scheduler status on max3 returned 34 jobs and 127 recent runs. The proposed
+  ACP route and additive owner fields await installed acceptance.
 reopen_when:
   - Relay admission, scope issuance, scope enforcement or shared decision ownership changes
   - Upstream destination, confinement or caller attribution authority changes
   - Feedback route scope, WRKQ target authority, commit identity, or upload confinement changes
+  - Scheduled jobs admission, scheduler owner seam or phone display boundary changes
 supersedes: []
 superseded_by: null
