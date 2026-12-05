@@ -39,6 +39,7 @@ import {
   handleWorkspaceThoughtImageUpload,
   handleWorkspaceTimeline,
 } from '../c2/thread-workspace-routes.js'
+import { handleMeasurementsCheck, handleMeasurementsProject } from '../fitkit/measurements-wire.js'
 import { handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js'
 import { handleGetAdminAgentSystemPrompt } from '../handlers/admin-agent-system-prompt.js'
 import { handleGetAdminAgentDetail } from '../handlers/admin-agents-detail.js'
@@ -122,7 +123,8 @@ function escapeRegExp(value: string): string {
 export function createParamRoute(
   method: string,
   template: string,
-  handler: RouteHandler
+  handler: RouteHandler,
+  { decode = true } = {}
 ): ParamRoute {
   const segments = template.split('/').filter((segment) => segment.length > 0)
   const paramNames: string[] = []
@@ -159,7 +161,7 @@ export function createParamRoute(
 
       return paramNames.reduce<RouteParams>((params, name, index) => {
         const raw = match[index + 1] as string
-        params[name] = name === rest ? raw : decodeURIComponent(raw)
+        params[name] = name === rest || !decode ? raw : decodeURIComponent(raw)
         return params
       }, {})
     },
@@ -173,6 +175,20 @@ export function buildParamRoutes(): ParamRoute[] {
   }
 
   return [
+    createParamRoute(
+      'GET',
+      '/v2/mobile/fitkit/measurements/checks/:check',
+      handleMeasurementsCheck,
+      { decode: false }
+    ),
+    createParamRoute(
+      'GET',
+      '/v2/mobile/fitkit/measurements/projects/:project',
+      handleMeasurementsProject,
+      {
+        decode: false,
+      }
+    ),
     createParamRoute('GET', '/v1/fitkit/plays/:play/history', handleFitkitHistory),
     createParamRoute('GET', '/v1/fitkit/standards/:scope/:slug/revisions', handleFitkitRevisions),
     createParamRoute('GET', '/v1/fitkit/projects/:name', handleFitkitProject),

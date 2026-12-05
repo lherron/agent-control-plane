@@ -1,4 +1,4 @@
-import { OwnerRefusal, type OwnerRow } from './owner.js'
+import { type Definition, OwnerRefusal, type OwnerRow } from './owner.js'
 import { type FitkitSnapshot, type FitkitSnapshotService, hasUsableRead } from './snapshot.js'
 import { gridView, measurementsView, overviewView, projectView } from './views.js'
 
@@ -14,6 +14,12 @@ export type DesktopRead =
   | 'revisions'
   | 'projects'
   | 'project'
+
+function desktopDefinitions(definitions: readonly Definition[], kind: Definition['kind']) {
+  return definitions
+    .filter((definition) => definition.kind === kind)
+    .map(({ display: _display, ...definition }) => definition)
+}
 
 function cohortJson(snapshot: FitkitSnapshot, body: unknown): Response {
   return Response.json(body, {
@@ -99,9 +105,7 @@ export async function desktopRead(
     case 'plays':
       if (!snapshot.definitions) return unavailable()
       return Response.json(
-        snapshot.definitions.filter(
-          (definition) => definition.kind === (view === 'plays' ? 'play' : 'check')
-        )
+        desktopDefinitions(snapshot.definitions, view === 'plays' ? 'play' : 'check')
       )
     case 'measurements':
       return hasCohort ? cohortJson(snapshot, measurementsView(snapshot)) : unavailable()
@@ -111,7 +115,7 @@ export async function desktopRead(
         snapshot,
         overviewView(
           snapshot,
-          snapshot.definitions.filter(({ kind }) => kind === 'check'),
+          desktopDefinitions(snapshot.definitions, 'check'),
           snapshot.standards
         )
       )

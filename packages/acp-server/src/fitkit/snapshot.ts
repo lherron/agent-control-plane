@@ -1,4 +1,9 @@
 import {
+  type EvidenceRefresh,
+  MeasurementsEvidence,
+  type TaskLabelReader,
+} from './measurements-evidence.js'
+import {
   type Definition,
   FitkitOwner,
   OwnerRefusal,
@@ -9,6 +14,8 @@ import {
   isRow,
   string,
 } from './owner.js'
+
+import { observedChecks } from './views.js'
 
 export type ResidentSnapshot = Resident & {
   observation: 'online' | 'bootstrapping' | 'offline'
@@ -22,7 +29,9 @@ export type ResidentSnapshot = Resident & {
 export type FitkitSnapshot = {
   publishedAt: string
   residents: readonly ResidentSnapshot[]
+  measurementsResidents?: readonly ResidentSnapshot[]
   registryStale: boolean
+  catalogStale?: boolean
   definitions?: readonly Definition[]
   standards?: readonly OwnerRow[]
   standups?: Readonly<Record<string, Standup>>
@@ -76,6 +85,34 @@ function standupIds(snapshot: ResidentSnapshot): string[] {
   return [...ids]
 }
 
+function retainMeasurements(
+  residents: readonly ResidentSnapshot[],
+  previous: readonly ResidentSnapshot[]
+): ResidentSnapshot[] {
+  const prior = new Map(previous.map((item) => [item.project, item]))
+  return residents.map((resident) => {
+    const { reading } = resident
+    const pending =
+      reading !== undefined &&
+      observedChecks(reading).some((check) => check['coverage'] === 'pending')
+    if (resident.observation === 'online' && !pending) return resident
+
+    // The owner can temporarily report bootstrapping=false, pending coverage
+    // and zero findings during its initial measurement. Retain the last usable
+    // v2 observation through that gap without gating the legacy publication.
+    const old = prior.get(resident.project)
+    const retained = old?.root === resident.root ? old : undefined
+    const { reading: _unusable, ...rest } = resident
+    return {
+      ...rest,
+      observation: resident.observation === 'online' ? 'bootstrapping' : resident.observation,
+      stale: retained?.reading !== undefined,
+      readAt: retained?.readAt ?? null,
+      ...(retained?.reading ? { reading: retained.reading } : {}),
+    }
+  })
+}
+
 export function hasUsableRead(snapshot: FitkitSnapshot): boolean {
   return (
     snapshot.residents.some((resident) => resident.reading !== undefined) ||
@@ -86,6 +123,7 @@ export function hasUsableRead(snapshot: FitkitSnapshot): boolean {
 export class FitkitSnapshotService {
   private readonly lifecycle = new AbortController()
   private readonly owner: FitkitOwner
+  readonly measurements: MeasurementsEvidence
   private readonly pending = new Map<string, Promise<OwnerRow | OwnerRow[]>>()
   private snapshot?: FitkitSnapshot
   private timer: ReturnType<typeof setInterval> | undefined
@@ -97,9 +135,16 @@ export class FitkitSnapshotService {
   constructor(
     private readonly readStandup: StandupReader,
     private readonly onRefresh?: (summary: RefreshSummary) => void,
-    registryStateRoot?: string
+    registryStateRoot?: string,
+    readTaskLabel?: TaskLabelReader,
+    onEvidenceRefresh?: EvidenceRefresh
   ) {
     this.owner = new FitkitOwner(this.lifecycle.signal, registryStateRoot)
+    this.measurements = new MeasurementsEvidence(
+      this.lifecycle.signal,
+      readTaskLabel,
+      onEvidenceRefresh
+    )
   }
 
   start(): void {
@@ -114,7 +159,7 @@ export class FitkitSnapshotService {
   async stop(): Promise<void> {
     clearInterval(this.timer)
     this.lifecycle.abort()
-    await Promise.allSettled([this.refreshing, ...this.pending.values()])
+    await Promise.allSettled([this.refreshing, this.measurements.stop(), ...this.pending.values()])
   }
 
   read(): FitkitSnapshot | undefined {
@@ -181,7 +226,10 @@ export class FitkitSnapshotService {
           registryStale: true,
           publishedAt: new Date().toISOString(),
           residents: prior.residents.map((resident) => ({ ...resident, stale: true })),
+          measurementsResidents:
+            prior.measurementsResidents?.map((resident) => ({ ...resident, stale: true })) ?? [],
         }
+        this.measurements.refresh(this.snapshot)
       }
       return
     }
@@ -235,11 +283,14 @@ export class FitkitSnapshotService {
     this.snapshot = {
       publishedAt: new Date().toISOString(),
       registryStale: false,
+      catalogStale: refreshCatalog && this.catalogReadAt !== now,
       residents,
+      measurementsResidents: retainMeasurements(residents, prior?.measurementsResidents ?? []),
       ...(definitions !== undefined ? { definitions } : {}),
       ...(standards !== undefined ? { standards } : {}),
       ...(retainedStandups !== undefined ? { standups: retainedStandups } : {}),
     }
+    this.measurements.refresh(this.snapshot)
     let standupMs: number | null = null
     if (refreshStandups) {
       const standupStarted = performance.now()

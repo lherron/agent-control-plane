@@ -78,6 +78,7 @@ type DirectOperation =
   | 'fitkit.standards'
   | 'situation.read'
   | 'fitkit.ledger'
+  | 'fitkit.history'
 
 const OWNER_PROCESS_TIMEOUT_MS = 5_000
 const OWNER_READ_TIMEOUT_MS = 20_000
@@ -89,8 +90,10 @@ class ProcessPool {
   private waiters: Array<() => void> = []
   peak = 0
 
+  constructor(private readonly limit: number) {}
+
   async run<T>(launch: () => Promise<T>): Promise<T> {
-    if (this.active < OWNER_PROCESS_CONCURRENCY) this.active++
+    if (this.active < this.limit) this.active++
     else await new Promise<void>((resolve) => this.waiters.push(resolve))
     this.peak = Math.max(this.peak, this.active)
     try {
@@ -104,12 +107,15 @@ class ProcessPool {
 }
 
 export class FitkitOwner {
-  private readonly pool = new ProcessPool()
+  private readonly pool: ProcessPool
 
   constructor(
     private readonly lifecycle: AbortSignal,
-    private readonly registryStateRoot?: string
-  ) {}
+    private readonly registryStateRoot?: string,
+    concurrency = OWNER_PROCESS_CONCURRENCY
+  ) {
+    this.pool = new ProcessPool(concurrency)
+  }
 
   peakProcessConcurrency(): number {
     return this.pool.peak
@@ -118,31 +124,37 @@ export class FitkitOwner {
   private async command(
     argv: string[],
     root?: string,
-    readSignal = this.lifecycle
+    readSignal = this.lifecycle,
+    readStderrRefusal = false
   ): Promise<OwnerRow> {
     return this.pool.run(async () => {
       const signal = AbortSignal.any([this.lifecycle, readSignal])
       if (signal.aborted) throw new OwnerRefusal('owner_read_timeout')
       let output: string
       let status: number
+      let errors: string
       try {
         const child = Bun.spawn(['foundry', ...argv], {
           ...(root === undefined ? {} : { cwd: root }),
           env: { ...process.env, PRAESIDIUM_CALLER: 'acp:fitkit' },
           stdin: 'ignore',
           stdout: 'pipe',
-          stderr: 'ignore',
+          stderr: readStderrRefusal ? 'pipe' : 'ignore',
           signal,
           timeout: OWNER_PROCESS_TIMEOUT_MS,
           killSignal: 'SIGKILL',
         })
-        ;[output, status] = await Promise.all([new Response(child.stdout).text(), child.exited])
+        ;[output, status, errors] = await Promise.all([
+          new Response(child.stdout).text(),
+          child.exited,
+          child.stderr ? new Response(child.stderr).text() : '',
+        ])
       } catch {
         throw new OwnerRefusal('owner_unavailable')
       }
       let parsed: unknown
       try {
-        parsed = JSON.parse(output)
+        parsed = JSON.parse(output || errors)
       } catch {
         throw new OwnerRefusal('invalid_owner_reply')
       }
@@ -165,7 +177,8 @@ export class FitkitOwner {
     const reply = await this.command(
       ['direct', operation, JSON.stringify(args)],
       resident.root,
-      signal
+      signal,
+      operation === 'fitkit.history'
     )
     if (reply['kind'] !== 'success') throw new OwnerRefusal('invalid_owner_reply')
     return row(reply['result'])
@@ -324,6 +337,37 @@ export class FitkitOwner {
       AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS)
     )
     return rev === undefined ? rows(reply['revisions']) : row(reply['revision'])
+  }
+
+  async measurementHistory(resident: Resident, days: number, zone: string): Promise<OwnerRow> {
+    return this.direct(
+      resident,
+      'fitkit.history',
+      { days, zone },
+      AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS)
+    )
+  }
+
+  async remediationPage(resident: Resident, kinds: readonly string[], before?: number) {
+    const page = await this.direct(
+      resident,
+      'fitkit.ledger',
+      { all_projects: true, events: kinds, limit: OWNER_PAGE_LIMIT, before_seq: before },
+      AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS)
+    )
+    const events = rows(page['events'])
+    let previous = before ?? Number.POSITIVE_INFINITY
+    for (const event of events) {
+      const seq = event['seq']
+      if (!positiveInteger(seq) || seq >= previous) throw new OwnerRefusal('invalid_fitkit_ledger')
+      previous = seq
+    }
+    const next = page['next_before_seq']
+    if (next == null && events.length < OWNER_PAGE_LIMIT) return { events }
+    if (!positiveInteger(next) || next !== previous || events.length !== OWNER_PAGE_LIMIT) {
+      throw new OwnerRefusal('invalid_fitkit_ledger_cursor')
+    }
+    return { events, before: next }
   }
 
   async playHistory(resident: Resident, play: string): Promise<OwnerRow[]> {

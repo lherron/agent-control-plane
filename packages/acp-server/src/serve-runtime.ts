@@ -164,7 +164,18 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
         event: 'fitkit.refresh',
         data: summary,
       }),
-    ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry')
+    ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry'),
+    async (task) => {
+      const owner = await wrkfLifecycle.client?.wrkq.task.show({ task })
+      return owner && { title: owner.title ?? null, state: owner.state ?? null }
+    },
+    (source, elapsedMs) =>
+      writeLogLine({
+        level: 'info',
+        component: 'fitkit',
+        event: 'fitkit.measurements_evidence_refresh',
+        data: { source, elapsedMs },
+      })
   )
   const serverDeps = {
     fitkit,

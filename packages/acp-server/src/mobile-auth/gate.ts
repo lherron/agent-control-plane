@@ -29,7 +29,17 @@ export type MobileRouteClass = 'exempt' | 'pair' | 'bearer' | 'strict'
 
 const EXEMPT_PATHS = new Set(['/v1/mobile/health', '/v1/mobile/pairing'])
 const PAIR_PATH = '/v1/mobile/pair'
-const FOUNDRY_READ_PATHS = new Set(['/v1/mobile/foundry/jobs', '/v1/mobile/fitkit/grid'])
+const FOUNDRY_READ_PATHS = new Set([
+  '/v1/mobile/foundry/jobs',
+  '/v1/mobile/fitkit/grid',
+  '/v2/mobile/fitkit/measurements',
+])
+const FOUNDRY_MEASUREMENT_DETAIL =
+  /^\/v2\/mobile\/fitkit\/measurements\/(?:checks|projects)\/[^/]+$/
+
+function isFoundryRead(pathname: string): boolean {
+  return FOUNDRY_READ_PATHS.has(pathname) || FOUNDRY_MEASUREMENT_DETAIL.test(pathname)
+}
 
 /**
  * Every mobile-prefixed API version (`/v1/mobile/...`, `/v2/mobile/...`, ...),
@@ -49,7 +59,7 @@ export function classifyMobileRoute(pathname: string): MobileRouteClass | undefi
     return undefined
   }
   if (
-    FOUNDRY_READ_PATHS.has(pathname) ||
+    isFoundryRead(pathname) ||
     pathname === '/v1/mobile/c2/v2/refresh-trace' ||
     /^\/v1\/mobile\/c2\/threads\/[^/]+\/thought-(?:image-uploads|images\/[^/]+)$/.test(pathname) ||
     pathname.startsWith('/v1/mobile/jobhunt/') ||
@@ -101,7 +111,7 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
   const scope = device?.scope
   const nativeProject = scope === undefined ? undefined : nativeMobileFeedbackProject(scope)
   const feedback = input.pathname.startsWith(APP_FEEDBACK_ROOT)
-  const foundryRead = FOUNDRY_READ_PATHS.has(input.pathname)
+  const foundryRead = isFoundryRead(input.pathname)
   if (
     !foundryRead &&
     loopback &&

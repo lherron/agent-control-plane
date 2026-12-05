@@ -8,7 +8,7 @@ import {
 } from './owner.js'
 import type { FitkitSnapshot, ResidentSnapshot } from './snapshot.js'
 
-function keyed(rows: readonly OwnerRow[], field: string): Map<string, OwnerRow> {
+export function keyed(rows: readonly OwnerRow[], field: string): Map<string, OwnerRow> {
   const entries = new Map<string, OwnerRow>()
   for (const row of rows) {
     const key = string(row[field])
@@ -17,7 +17,7 @@ function keyed(rows: readonly OwnerRow[], field: string): Map<string, OwnerRow> 
   return entries
 }
 
-function observedChecks(reading: ResidentRead): OwnerRow[] {
+export function observedChecks(reading: ResidentRead): OwnerRow[] {
   // include_inactive also returns stored inactive rows. The legacy measurements
   // and detect readouts describe the default status read, which lists probes.
   return reading.checks.filter(
@@ -85,6 +85,23 @@ function coverage(reading: ResidentRead) {
   )
 }
 
+// These fields were introduced for the mobile v2 projection. The desktop
+// measurements endpoint retains its original owner payload shape.
+const legacyFindingDetail = new Set(['project-probe', 'priming-budget', 'skill-validity'])
+const timedSeries = new Set(['recipe-duration', 'hook-duration', 'verify-flake'])
+
+function desktopWindow(window: OwnerRow): OwnerRow {
+  if (!timedSeries.has(string(window['series']) ?? '')) return window
+  const { threshold: _threshold, threshold_key: _thresholdKey, ...legacy } = window
+  return legacy
+}
+
+function desktopFinding(finding: OwnerRow): OwnerRow {
+  if (legacyFindingDetail.has(string(finding['check']) ?? '')) return finding
+  const { detail: _detail, ...legacy } = finding
+  return legacy
+}
+
 export function measurementsView(snapshot: FitkitSnapshot) {
   return Object.fromEntries(
     snapshot.residents.map((resident) => {
@@ -94,8 +111,8 @@ export function measurementsView(snapshot: FitkitSnapshot) {
         status: observation,
         read_at: readAt ?? observedAt,
         ...(error !== undefined ? { error } : {}),
-        windows: reading?.windows ?? [],
-        findings: reading?.findings ?? [],
+        windows: reading?.windows.map(desktopWindow) ?? [],
+        findings: reading?.findings.map(desktopFinding) ?? [],
       }
       return [
         project,
@@ -114,7 +131,7 @@ export function measurementsView(snapshot: FitkitSnapshot) {
 }
 
 type Surface = { kind: string; name: string }
-function surfaceOf(value: unknown): Surface | null {
+export function surfaceOf(value: unknown): Surface | null {
   if (!isRow(value)) return null
   const kind = string(value['kind'])
   const name = string(value['name'])
@@ -356,16 +373,18 @@ function gridProject(resident: ResidentSnapshot, catalog: readonly Definition[])
   }
 }
 
-export function gridView(snapshot: FitkitSnapshot, definitions: readonly Definition[]) {
+export function latestChecks(definitions: readonly Definition[]): Definition[] {
   const latest = new Map<string, Definition>()
   for (const item of definitions) {
     if (item.kind !== 'check') continue
     const existing = latest.get(item.definition)
     if (!existing || item.version > existing.version) latest.set(item.definition, item)
   }
-  const catalog = [...latest.values()].sort((left, right) =>
-    left.definition.localeCompare(right.definition)
-  )
+  return [...latest.values()].sort((left, right) => left.definition.localeCompare(right.definition))
+}
+
+export function gridView(snapshot: FitkitSnapshot, definitions: readonly Definition[]) {
+  const catalog = latestChecks(definitions)
   return {
     version: 1,
     snapshotAt: snapshot.publishedAt,
