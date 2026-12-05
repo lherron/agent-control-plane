@@ -33,25 +33,43 @@ predicate: >
   definition and subject, newest sequence first, through cursor exhaustion.
   An incomplete history is a retryable refusal.
   The Foundry mobile Measurements index, selected check with optional exact
-  project, and selected project read one background snapshot per response
-  without request-triggered owner I/O. Detail carries the owner display
-  catalog for its cells and cards in that observation. A project-local
-  note card uses local evidence and retains its fleet issue navigation
-  identity. Hook-duration detail carries observed verify-flake windows
+  project, selected project and selected-day activity read one background
+  snapshot per response without request-triggered owner I/O. Detail carries
+  the owner display catalog for its cells and cards in that observation.
+  A project-local note card uses local evidence and retains its fleet issue
+  navigation identity. Hook-duration detail carries observed verify-flake windows
   matched by exact project and owner hook.
   Current project observations, owner counts history and owner ledger
   remediation retain independent evidence ages. Foundry's history read
   supplies the America/Chicago calendar, cohort, as-of and per-pair exact
   coverage. ACP treats sparse history as zero only within owner-confirmed
-  coverage. Remediation uses the paged owner ledger with sequence coverage
+  coverage. Selected-day activity uses the index's 14 dailyFlow dates,
+  cohort, pair coverage and owner replay. Exact counts and their transition
+  rows share the same history as-of. Covered empty days are zero, stale exact
+  days are partial, and unavailable activity has null counts. A valid
+  aggregate result advances aggregate history even when the activity
+  projection is absent or invalid.
+  A typed invalid_input refusal of the activity opt-in triggers one legacy
+  history request on the same root during background refresh. A valid legacy
+  result supplies fresh aggregates and unavailable activity. Rows stay bound
+  to their own observation. Owner failure without valid new aggregates
+  retains the last coherent observation with its original as-of and a
+  freshness reason.
+  Remediation uses the paged owner ledger with sequence coverage
   established independently of event timestamps. Historical waiver marks
-  stay distinct from current waiver state and attempt statistics.
+  stay distinct from current waiver state and attempt statistics. The
+  21-day detail retains each admitted event and exposes its exact owner
+  sequence, bounded plain text from the dedicated skip reason, and controlled
+  terminal outcome summaries. Raw ledger detail and measurement heads stay
+  outside the phone remediation DTO.
 authority: >
   Daedalus approval of T-15528 etag 7 Phase B in EN-75366, 2026-12-04.
   Daedalus approval of the stale desktop cohort delta in T-15528 etag 16,
   EN-75548, 2026-12-04, defines the desktop wire for retained observations.
   Daedalus approval of T-15612 etag 6 in EN-75937, 2026-12-05,
   extends the authority and snapshot rules to the Foundry Measurements reads.
+  Daedalus approval of T-15647 etag 3 in response to EN-76389, 2026-12-05,
+  covers selected-day activity and the additive remediation DTO.
 source:
   - wrkq:T-15528
   - wrkq:T-15529
@@ -65,18 +83,24 @@ source:
   - wrkq:T-15612
   - wrkq:EN-75919
   - wrkq:EN-75937
+  - wrkq:T-15645
+  - wrkq:T-15647
+  - wrkq:EN-76389
   - packages/acp-server/src/serve-runtime.ts
   - packages/acp-server/src/acp-listener.ts
   - packages/acp-server/src/routing/peer.ts
   - packages/acp-server/src/fitkit/snapshot.ts
   - packages/acp-server/src/fitkit/wire.ts
   - packages/acp-server/src/fitkit/desktop-admission.ts
+  - packages/acp-server/src/fitkit/measurements-history.ts
+  - packages/acp-server/src/fitkit/measurements-remediation.ts
 required_tests:
   - T-15528 Phase B installed nine-route parity and nonempty exact-sequence play history acceptance, with owner paging and a previously enrolled root exercised
   - T-15528 Phase B installed local and remote browsers with exact origins, untrusted listener refusal and unchanged Harvest
   - T-15528 Phase B installed grid scope, owner coverage and stale snapshot acceptance, with zero request-triggered owner scans
   - T-15528 and T-15529 isolated registry failure and recovery across ACP HTTP and the Taskboard browser, covering retained bodies and read times, approved CORS exposure, exact-project absence and unchanged native grid signals
   - T-15612 installed Measurements selection parity, independent owner coverage and failure handling, with zero request-triggered owner scans
+  - T-15647 same-observation day bucket and transition parity, stale retention, cold strict-owner fallback and recovery, and 21-day owner ledger sequence parity
 last_verified: >
   2026-12-04 design reviewed against ACP listener source, installed bind
   observations, Foundry owner contracts and live Taskboard readback. The

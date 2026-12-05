@@ -65,11 +65,13 @@ predicate: >
   agent-control-plane.fitkit-read-authority.
   The shared native admission rule also applies to exactly the Foundry
   Measurements GET routes /v2/mobile/fitkit/measurements,
+  /v2/mobile/fitkit/measurements/activity,
   /v2/mobile/fitkit/measurements/checks/:check and
   /v2/mobile/fitkit/measurements/projects/:project. The check route accepts
-  an exact project query selector within the same admission. Each route
-  requires the exact api:foundry-ui paired-device bearer on loopback and
-  tailnet and grants read authority for the Fitkit projection.
+  an exact project query selector. The activity route accepts one
+  YYYY-MM-DD date query selector. Each route requires the exact
+  api:foundry-ui paired-device bearer on loopback and tailnet and grants read
+  authority for the Fitkit projection.
   The full ACP admits GET /v1/mobile/foundry/jobs only with a valid paired-device
   bearer scoped exactly api:foundry-ui. This native read extends the scoped
   route allowlist and overrides general loopback admission for this path.
@@ -97,6 +99,8 @@ authority: >
   adds the Foundry Fitkit grid to the exact native allowlist.
   Daedalus approval of T-15612 etag 6 in EN-75937, 2026-12-05,
   adds the three Foundry Measurements reads to the exact native allowlist.
+  Daedalus approval of T-15647 etag 3 in response to EN-76389, 2026-12-05,
+  adds the Measurements activity GET to the exact native allowlist.
 source:
   - wrkq:T-14650
   - wrkq:T-14634
@@ -112,6 +116,8 @@ source:
   - wrkq:EN-75344
   - wrkq:T-15612
   - wrkq:EN-75937
+  - wrkq:T-15647
+  - wrkq:EN-76389
   - packages/acp-server/src/mobile-auth/gate.ts
   - packages/acp-server/src/mobile-auth/store.ts
   - packages/acp-server/src/handlers/mobile-pairing.ts
@@ -129,6 +135,7 @@ required_tests:
   - T-15528 Phase B installed paired grid and exact bearer refusals on loopback and tailnet
   - T-15533 paired max3 schedule read, exact bearer refusals and owner projection acceptance
   - T-15612 paired max3 Measurements reads and exact bearer refusals on loopback and tailnet
+  - T-15647 paired Measurements activity GET and exact bearer refusals on loopback and tailnet with enforcement on and off
 last_verified: >
   2026-11-25 revision 2 reviewed against the existing shared HTTP and mobile
   WebSocket admission paths, paired-device store and loopback streaming helper.
