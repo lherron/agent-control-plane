@@ -33,11 +33,14 @@ function parseRecord(text: string, file: string): ArchitectureRecord {
     const key = match[1]
     const raw = match[2] ?? ''
     if (raw === '|' || raw === '>') {
-      const parts: string[] = []
-      while ((lines[index + 1] ?? '').startsWith('  ')) {
-        index += 1
-        parts.push((lines[index] ?? '').slice(2))
+      const start = index + 1
+      // Keep blank lines between indented content without absorbing a separator before the next key.
+      for (let next = start; next < lines.length; next += 1) {
+        const part = lines[next] ?? ''
+        if (part.startsWith('  ')) index = next
+        else if (part.trim() !== '') break
       }
+      const parts = lines.slice(start, index + 1).map((part) => part.slice(2))
       record[key] = raw === '>' ? parts.join(' ').replace(/\s+/g, ' ').trim() : parts.join('\n')
       continue
     }
