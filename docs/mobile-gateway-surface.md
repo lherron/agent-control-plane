@@ -410,8 +410,8 @@ After successful admission, the response includes the returned
 returns HTTP 409 `successor_provision_conflict` with the owner’s detail,
 including the committed identity.
 
-`force` acts on the exact `primary` scope. The route uses the same bearer tier
-as other non-exempt mobile routes.
+`force` acts on the exact requested scope and never walks the suffix roster.
+The route uses the same bearer tier as other non-exempt mobile routes.
 
 | `force.mode` | Provision and request behavior |
 |---|---|

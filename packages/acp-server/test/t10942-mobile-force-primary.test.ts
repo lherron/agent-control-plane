@@ -201,16 +201,19 @@ describe('POST /v1/mobile/sessions with force', () => {
     })
   })
 
-  test('refuses force on any scope except primary before calling the kernel', async () => {
+  test.each(['uifix', 'minisvc'])('forces the exact %s scope', async (taskId) => {
+    const namedScope = `agent:mable:project:scratch-t10942:task:${taskId}`
+    const namedRef = `${namedScope}/lane:main`
     const result = await postForce(
-      async () => {
-        throw new Error('kernel should not be called')
+      async (_op, args) => {
+        expect(args).toEqual({ ...target, ...force, seat: namedRef })
+        return { ...restarted, scopeRef: namedScope, sessionRef: namedRef }
       },
-      { taskId: 'minisvc' }
+      { taskId }
     )
     expect(result).toMatchObject({
-      status: 400,
-      body: { error: { details: { field: 'force' } } },
+      status: 200,
+      body: { claimedScope: `mable@scratch-t10942:${taskId}`, sessionRef: namedRef },
     })
   })
 })

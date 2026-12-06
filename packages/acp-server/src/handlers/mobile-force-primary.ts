@@ -14,21 +14,16 @@ export type MobileForceRequest =
   | { mode: 'reconcile' }
   | { mode: 'launch_successor'; expectedHostSessionId: string; expectedGeneration: number }
 
-const FORCE_TASK_ID = 'primary'
 function malformed(message: string, field: string): never {
   throw new HrcDomainError(HrcErrorCode.MALFORMED_REQUEST, message, { field })
 }
 
-export function parseMobileForce(
-  body: Record<string, unknown>,
-  taskId: string
-): MobileForceRequest | undefined {
+export function parseMobileForce(body: Record<string, unknown>): MobileForceRequest | undefined {
   const raw = body['force']
   if (raw === undefined) return undefined
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     malformed('force must be an object', 'force')
   }
-  if (taskId !== FORCE_TASK_ID) malformed('force is only supported for the primary scope', 'force')
   const force = raw as Record<string, unknown>
   const mode = force['mode']
   if (mode !== 'new_context' && mode !== 'reconcile' && mode !== 'launch_successor') {
@@ -112,7 +107,7 @@ export async function handleForcePrimary(input: {
           requestId,
           code: 'force_outcome_unknown',
           message:
-            'HRC did not confirm the force outcome; check the live primary before forcing again',
+            'HRC did not confirm the force outcome; check the live session before forcing again',
           detail: { active: result.outcome === 'unknown' ? (result.active ?? null) : null },
         },
         502

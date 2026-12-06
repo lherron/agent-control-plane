@@ -334,7 +334,7 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
   const initialPrompt = parseMobileInitialPrompt(body)
   const taskId = resolveMobileTaskId(body)
   const scopeConfirmation = parseScopeConfirmation(body, taskId)
-  const force = parseMobileForce(body, taskId)
+  const force = parseMobileForce(body)
   const provision = parseMobileProvision(body)
   // T-07603: no service default. HRC derives placement from scope shape, so a
   // mobile session lands in the operator's interactive window without ACP naming
