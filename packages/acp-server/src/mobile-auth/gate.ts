@@ -37,9 +37,15 @@ const FOUNDRY_READ_PATHS = new Set([
 ])
 const FOUNDRY_MEASUREMENT_DETAIL =
   /^\/v2\/mobile\/fitkit\/measurements\/(?:checks|projects)\/[^/]+$/
+const FOUNDRY_WRITE_PATHS = new Set([
+  '/v2/mobile/fitkit/measurements/dispatch',
+  '/v2/mobile/fitkit/measurements/waive',
+])
 
-function isFoundryRead(pathname: string): boolean {
-  return FOUNDRY_READ_PATHS.has(pathname) || FOUNDRY_MEASUREMENT_DETAIL.test(pathname)
+function foundryMethod(pathname: string): 'GET' | 'POST' | undefined {
+  if (FOUNDRY_WRITE_PATHS.has(pathname)) return 'POST'
+  if (FOUNDRY_READ_PATHS.has(pathname) || FOUNDRY_MEASUREMENT_DETAIL.test(pathname)) return 'GET'
+  return undefined
 }
 
 /**
@@ -60,7 +66,7 @@ export function classifyMobileRoute(pathname: string): MobileRouteClass | undefi
     return undefined
   }
   if (
-    isFoundryRead(pathname) ||
+    foundryMethod(pathname) !== undefined ||
     pathname === '/v1/mobile/c2/v2/refresh-trace' ||
     /^\/v1\/mobile\/c2\/threads\/create-image-uploads\/[^/]+$/.test(pathname) ||
     /^\/v1\/mobile\/c2\/threads\/[^/]+\/thought-(?:image-uploads|images\/[^/]+)$/.test(pathname) ||
@@ -113,9 +119,9 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
   const scope = device?.scope
   const nativeProject = scope === undefined ? undefined : nativeMobileFeedbackProject(scope)
   const feedback = input.pathname.startsWith(APP_FEEDBACK_ROOT)
-  const foundryRead = isFoundryRead(input.pathname)
+  const nativeMethod = foundryMethod(input.pathname)
   if (
-    !foundryRead &&
+    nativeMethod === undefined &&
     loopback &&
     nativeProject === undefined &&
     (!feedback || scope === undefined)
@@ -124,12 +130,13 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
   }
   if (device !== undefined) {
     const feedbackProject = appFeedbackProject(input.method, input.pathname)
-    const scopeDenied = foundryRead
-      ? scope !== FOUNDRY_UI_SCOPE || input.method !== 'GET'
-      : scope !== undefined &&
-        !(nativeProject === undefined && matchesMobileApiScope(input.pathname, scope)) &&
-        (feedbackProject === undefined ||
-          feedbackProject !== (nativeProject ?? mobileApiIdForScope(scope)))
+    const scopeDenied =
+      nativeMethod !== undefined
+        ? scope !== FOUNDRY_UI_SCOPE || input.method !== nativeMethod
+        : scope !== undefined &&
+          !(nativeProject === undefined && matchesMobileApiScope(input.pathname, scope)) &&
+          (feedbackProject === undefined ||
+            feedbackProject !== (nativeProject ?? mobileApiIdForScope(scope)))
     if (scopeDenied) {
       writeLogLine({
         level: 'warn',

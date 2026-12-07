@@ -183,6 +183,8 @@
       "POST /v1/workflow-participant-runs/:runId/complete",
       "POST /v1/workflow-participant-runs/:runId/fail",
       "POST /v1/wrkf/actions/launch",
+      "POST /v2/mobile/fitkit/measurements/dispatch",
+      "POST /v2/mobile/fitkit/measurements/waive",
       "POST /v2/mobile/sessions/:hostSessionId/restart",
       "POST /v2/mobile/sessions/:hostSessionId/revival",
       "PUT /v1/mobile/apis/:apiId/*path"

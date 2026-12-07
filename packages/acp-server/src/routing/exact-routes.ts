@@ -13,6 +13,10 @@ import {
 import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
 import { handleDesktopThreads } from '../c2/thread-workspace-routes.js'
 import { handleMeasurementsActivity, handleMeasurementsIndex } from '../fitkit/measurements-wire.js'
+import {
+  handleMeasurementsDispatch,
+  handleMeasurementsWaive,
+} from '../fitkit/measurements-writes.js'
 import { handleCreateAdminAgent, handleListAdminAgents } from '../handlers/admin-agents.js'
 import { handleReconcileAdminContributions } from '../handlers/admin-contributions-reconcile.js'
 import { handleCreateMembership, handleListMemberships } from '../handlers/admin-memberships.js'
@@ -105,6 +109,8 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/plugins')]: handleMobilePluginCatalog,
     [exactRouteKey('GET', '/v2/mobile/fitkit/measurements')]: handleMeasurementsIndex,
     [exactRouteKey('GET', '/v2/mobile/fitkit/measurements/activity')]: handleMeasurementsActivity,
+    [exactRouteKey('POST', '/v2/mobile/fitkit/measurements/dispatch')]: handleMeasurementsDispatch,
+    [exactRouteKey('POST', '/v2/mobile/fitkit/measurements/waive')]: handleMeasurementsWaive,
     [exactRouteKey('GET', '/v1/mobile/fitkit/grid')]: handleFoundryGrid,
     [exactRouteKey('GET', '/v1/fitkit/overview')]: handleFitkitOverview,
     [exactRouteKey('GET', '/v1/fitkit/standups')]: handleFitkitStandups,

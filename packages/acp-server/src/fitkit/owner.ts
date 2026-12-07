@@ -7,6 +7,18 @@ export type Resident = {
   root: string
 }
 
+export type MeasurementWrite =
+  | { kind: 'dispatch'; note: string | undefined }
+  | { kind: 'waive'; reason: string; reviewAfterDays: number }
+
+const measurementStatuses = {
+  dispatch: ['requested', 'already_requested', 'in_flight', 'waived', 'gone'],
+  waive: ['waived', 'already_waived', 'gone'],
+} as const
+
+export type MeasurementStatus =
+  (typeof measurementStatuses)[keyof typeof measurementStatuses][number]
+
 export type Definition = OwnerRow & {
   definition: string
   version: number
@@ -71,6 +83,10 @@ export class OwnerRefusal extends Error {
   }
 }
 
+export function ownerErrorCode(error: unknown): string {
+  return error instanceof OwnerRefusal ? error.code : 'owner_unavailable'
+}
+
 type DirectOperation =
   | 'fitkit.status'
   | 'fitkit.profile'
@@ -79,6 +95,8 @@ type DirectOperation =
   | 'situation.read'
   | 'fitkit.ledger'
   | 'fitkit.history'
+  | 'fitkit.request'
+  | 'fitkit.waive'
 
 const OWNER_PROCESS_TIMEOUT_MS = 5_000
 const OWNER_READ_TIMEOUT_MS = 20_000
@@ -92,11 +110,31 @@ class ProcessPool {
 
   constructor(private readonly limit: number) {}
 
-  async run<T>(launch: () => Promise<T>): Promise<T> {
+  async run<T>(
+    signal: AbortSignal,
+    timeoutCode: () => string,
+    launch: () => Promise<T>
+  ): Promise<T> {
+    if (signal.aborted) throw new OwnerRefusal(timeoutCode())
     if (this.active < this.limit) this.active++
-    else await new Promise<void>((resolve) => this.waiters.push(resolve))
+    else {
+      await new Promise<void>((resolve, reject) => {
+        const dequeue = () => {
+          signal.removeEventListener('abort', abort)
+          resolve()
+        }
+        const abort = () => {
+          const index = this.waiters.indexOf(dequeue)
+          if (index >= 0) this.waiters.splice(index, 1)
+          reject(new OwnerRefusal(timeoutCode()))
+        }
+        this.waiters.push(dequeue)
+        signal.addEventListener('abort', abort, { once: true })
+      })
+    }
     this.peak = Math.max(this.peak, this.active)
     try {
+      if (signal.aborted) throw new OwnerRefusal(timeoutCode())
       return await launch()
     } finally {
       const next = this.waiters.shift()
@@ -125,11 +163,13 @@ export class FitkitOwner {
     argv: string[],
     root?: string,
     readSignal = this.lifecycle,
-    readStderrRefusal = false
+    readStderrRefusal = false,
+    write = false
   ): Promise<OwnerRow> {
-    return this.pool.run(async () => {
-      const signal = AbortSignal.any([this.lifecycle, readSignal])
-      if (signal.aborted) throw new OwnerRefusal('owner_read_timeout')
+    const signal = AbortSignal.any([this.lifecycle, readSignal])
+    const timeoutCode = () =>
+      write ? (readSignal.aborted ? 'owner_timeout' : 'owner_unavailable') : 'owner_read_timeout'
+    return this.pool.run(signal, timeoutCode, async () => {
       let output: string
       let status: number
       let errors: string
@@ -141,7 +181,7 @@ export class FitkitOwner {
           stdout: 'pipe',
           stderr: readStderrRefusal ? 'pipe' : 'ignore',
           signal,
-          timeout: OWNER_PROCESS_TIMEOUT_MS,
+          ...(write ? {} : { timeout: OWNER_PROCESS_TIMEOUT_MS }),
           killSignal: 'SIGKILL',
         })
         ;[output, status, errors] = await Promise.all([
@@ -150,8 +190,9 @@ export class FitkitOwner {
           child.stderr ? new Response(child.stderr).text() : '',
         ])
       } catch {
-        throw new OwnerRefusal('owner_unavailable')
+        throw new OwnerRefusal(signal.aborted ? timeoutCode() : 'owner_unavailable')
       }
+      if (write && signal.aborted) throw new OwnerRefusal(timeoutCode())
       let parsed: unknown
       try {
         parsed = JSON.parse(output || errors)
@@ -174,11 +215,13 @@ export class FitkitOwner {
     args: OwnerRow,
     signal: AbortSignal
   ): Promise<OwnerRow> {
+    const write = operation === 'fitkit.request' || operation === 'fitkit.waive'
     const reply = await this.command(
       ['direct', operation, JSON.stringify(args)],
       resident.root,
       signal,
-      operation === 'fitkit.history'
+      write || operation === 'fitkit.history',
+      write
     )
     if (reply['kind'] !== 'success') throw new OwnerRefusal('invalid_owner_reply')
     return row(reply['result'])
@@ -200,6 +243,43 @@ export class FitkitOwner {
         return { project, root }
       })
       .sort((left, right) => left.project.localeCompare(right.project))
+  }
+
+  async writeMeasurements(
+    resident: Resident,
+    check: string,
+    subjects: string[],
+    write: MeasurementWrite,
+    by: string
+  ): Promise<ReadonlyMap<string, MeasurementStatus>> {
+    const request = write.kind === 'dispatch'
+    const reply = await this.direct(
+      resident,
+      request ? 'fitkit.request' : 'fitkit.waive',
+      {
+        check,
+        subjects,
+        by,
+        ...(request
+          ? { note: write.note }
+          : {
+              reason: write.reason,
+              review_after_days: write.reviewAfterDays,
+            }),
+      },
+      AbortSignal.timeout(OWNER_PROCESS_TIMEOUT_MS)
+    )
+    const allowed = new Set(subjects)
+    const outcomes = new Map<string, MeasurementStatus>()
+    for (const result of rows(reply['results'])) {
+      const subject = string(result['subject'])
+      if (subject === undefined || !allowed.delete(subject)) {
+        throw new OwnerRefusal('invalid_owner_reply')
+      }
+      const status = measurementStatuses[write.kind].find((status) => status === result['status'])
+      if (status !== undefined) outcomes.set(subject, status)
+    }
+    return outcomes
   }
 
   private async situation(

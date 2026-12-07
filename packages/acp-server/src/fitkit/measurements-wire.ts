@@ -7,6 +7,7 @@ import {
   verifyUpkeep,
 } from './measurements-series.js'
 import {
+  FITKIT_PROJECT_SELECTOR,
   MEASUREMENTS_ZONE,
   type Selection,
   calendarDate,
@@ -17,13 +18,11 @@ import { string } from './owner.js'
 import { type FitkitSnapshotService, hasUsableRead } from './snapshot.js'
 import { latestChecks, observedChecks } from './views.js'
 
-const slug = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_.-]*)*$/
-
 function selector(raw: string | undefined, decode: boolean): string | undefined {
   if (!raw) return undefined
   try {
     const value = decode ? decodeURIComponent(raw) : raw
-    return slug.test(value) ? value : undefined
+    return FITKIT_PROJECT_SELECTOR.test(value) ? value : undefined
   } catch {
     return undefined
   }
@@ -84,7 +83,7 @@ function measurementsRead(
     )
   const snapshotFields = {
     version: 2,
-    snapshotAt: snapshot.publishedAt,
+    snapshotAt: snapshot.measurementsPublishedAt ?? snapshot.publishedAt,
     projectsIncluded,
     timeZone: MEASUREMENTS_ZONE,
   }

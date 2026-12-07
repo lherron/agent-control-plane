@@ -4,6 +4,8 @@ import { number, string } from './owner.js'
 export const MEASUREMENTS_ZONE = 'America/Chicago'
 export const HISTORY_DAYS = 70
 export const DAILY_FLOW_DAYS = 14
+export const FITKIT_PROJECT_SELECTOR =
+  /^[a-zA-Z0-9][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_.-]*)*$/
 const DAY_MS = 86_400_000
 
 export type Coverage = {

@@ -83,6 +83,15 @@ function findingLabel(
 
 export type AttemptCounts = ReadonlyMap<string, { skips: number; failures: number }>
 
+function pendingRequest(value: unknown) {
+  if (!isRow(value)) return undefined
+  const at = instant(value['at'])
+  const by = string(value['by'])
+  if (at === null || by === undefined) return undefined
+  const note = string(value['note'])
+  return { at, by, ...(note === undefined ? {} : { note }) }
+}
+
 function findingView(
   resident: ResidentSnapshot,
   row: OwnerRow,
@@ -117,6 +126,7 @@ function findingView(
   const agent = string(row['agent']) ?? null
   const waiver = waivers.get(exactKey(check, subject))
   const recent = attempts.get(exactKey(project, check, subject))
+  const openRequest = pendingRequest(row['open_request'])
   return [
     {
       project,
@@ -125,6 +135,7 @@ function findingView(
       subjectLabel: findingLabel(check, subject, source, id, label),
       ...(subjectEvidence === undefined ? {} : { subjectEvidence }),
       ...(measureEvidence === undefined ? {} : { measureEvidence }),
+      ...(openRequest === undefined ? {} : { openRequest }),
       subjectKind: catalog.get(check)?.subjectNoun ?? null,
       measured: number(row['measured']) ?? null,
       threshold: number(row['threshold']) ?? null,
@@ -247,6 +258,7 @@ function issueView(
           .find((item) => item && item.runs.length > 0)
       : undefined
   const today = calendarDate(asOf)
+  const requestedCount = items.filter((item) => item.openRequest !== undefined).length
   return {
     check,
     project: actionKind === 'note' ? null : cardProject,
@@ -256,6 +268,7 @@ function issueView(
     handling,
     mode,
     openCount: items.length,
+    ...(requestedCount === 0 ? {} : { requestedCount }),
     firstOpenedAt: since[0] ?? null,
     lastOpenedAt: since.at(-1) ?? null,
     cooldownUntil,

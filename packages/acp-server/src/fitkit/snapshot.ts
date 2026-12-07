@@ -6,12 +6,14 @@ import {
 import {
   type Definition,
   FitkitOwner,
+  type MeasurementWrite,
   OwnerRefusal,
   type OwnerRow,
   type Resident,
   type ResidentRead,
   type Standup,
   isRow,
+  ownerErrorCode,
   string,
 } from './owner.js'
 
@@ -30,6 +32,7 @@ export type FitkitSnapshot = {
   publishedAt: string
   residents: readonly ResidentSnapshot[]
   measurementsResidents?: readonly ResidentSnapshot[]
+  measurementsPublishedAt?: string
   registryStale: boolean
   catalogStale?: boolean
   definitions?: readonly Definition[]
@@ -54,10 +57,6 @@ const CATALOG_MS = 300_000
 const TARGETED_LIMIT = 8
 const PROJECT_CONCURRENCY = 4
 const TARGETED_ROOT_ATTEMPTS = 2
-
-function errorCode(error: unknown): string {
-  return error instanceof OwnerRefusal ? error.code : 'owner_unavailable'
-}
 
 async function parallelWithin<T, U>(
   values: readonly T[],
@@ -128,6 +127,7 @@ export class FitkitSnapshotService {
   private snapshot?: FitkitSnapshot
   private timer: ReturnType<typeof setInterval> | undefined
   private refreshing: Promise<void> | undefined
+  private queuedRefresh: { roots: Map<string, Resident>; done: Promise<void> } | undefined
   private standardReadAt = 0
   private catalogReadAt = 0
   private standupReadAt = 0
@@ -166,12 +166,70 @@ export class FitkitSnapshotService {
     return this.snapshot
   }
 
+  enrolledResidents(): Promise<Resident[]> {
+    return this.owner.residents()
+  }
+
+  writeMeasurements(
+    resident: Resident,
+    check: string,
+    subjects: string[],
+    write: MeasurementWrite,
+    by: string
+  ) {
+    return this.owner.writeMeasurements(resident, check, subjects, write, by)
+  }
+
   refresh(): Promise<void> {
     if (this.lifecycle.signal.aborted) return Promise.resolve()
-    this.refreshing ??= this.collect().finally(() => {
-      this.refreshing = undefined
+    return this.refreshing ?? this.trackRefresh(this.collect())
+  }
+
+  refreshAfterWrite(roots: readonly Resident[]): Promise<void> {
+    if (roots.length === 0 || this.lifecycle.signal.aborted) return Promise.resolve()
+
+    // A read already in flight may have sampled state before the write. Merge only
+    // into the next read, and publish in the same order as ordinary refreshes.
+    if (this.queuedRefresh === undefined) {
+      const pending = new Map<string, Resident>()
+      const done = this.trackRefresh(
+        (this.refreshing ?? Promise.resolve())
+          .catch(() => undefined)
+          .then(() => {
+            this.queuedRefresh = undefined
+            return this.collectMeasurements(pending)
+          })
+      )
+      this.queuedRefresh = { roots: pending, done }
+    }
+    for (const root of roots) this.queuedRefresh.roots.set(root.project, root)
+    return this.queuedRefresh.done
+  }
+
+  private trackRefresh(work: Promise<void>): Promise<void> {
+    const tracked = work.finally(() => {
+      if (this.refreshing === tracked) this.refreshing = undefined
     })
-    return this.refreshing
+    this.refreshing = tracked
+    return tracked
+  }
+
+  private async collectMeasurements(roots: ReadonlyMap<string, Resident>): Promise<void> {
+    if (this.lifecycle.signal.aborted) return
+    const prior = this.snapshot
+    if (prior === undefined) return this.collect()
+    const current = prior.measurementsResidents ?? prior.residents
+    const touched = current.filter(({ project, root }) => roots.get(project)?.root === root)
+    // A newly enrolled or moved root needs the ordinary registry refresh before publication.
+    if (touched.length !== roots.size) return this.collect()
+    const reads = await parallelWithin(touched, (resident) => this.readResident(resident, resident))
+    if (this.lifecycle.signal.aborted) return
+    const fresh = new Map(retainMeasurements(reads, touched).map((item) => [item.project, item]))
+    this.snapshot = {
+      ...prior,
+      measurementsPublishedAt: new Date().toISOString(),
+      measurementsResidents: current.map((resident) => fresh.get(resident.project) ?? resident),
+    }
   }
 
   private async readResident(
@@ -208,7 +266,7 @@ export class FitkitSnapshotService {
         readAt: retained?.readAt ?? null,
         ...(retained?.reading ? { reading: retained.reading } : {}),
         stale: retained?.reading !== undefined,
-        error: errorCode(error),
+        error: ownerErrorCode(error),
       }
     }
   }
@@ -225,6 +283,7 @@ export class FitkitSnapshotService {
           ...prior,
           registryStale: true,
           publishedAt: new Date().toISOString(),
+          measurementsPublishedAt: new Date().toISOString(),
           residents: prior.residents.map((resident) => ({ ...resident, stale: true })),
           measurementsResidents:
             prior.measurementsResidents?.map((resident) => ({ ...resident, stale: true })) ?? [],
