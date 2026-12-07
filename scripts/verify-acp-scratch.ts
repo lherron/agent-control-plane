@@ -50,8 +50,7 @@ async function main(): Promise<void> {
     base,
     proven: [],
     undriven: [
-      'jobs/effects',
-      'mail/ACK/reconciler',
+      'effects',
       'Discord',
       'mobile bearer/history/WS',
       'viewers',

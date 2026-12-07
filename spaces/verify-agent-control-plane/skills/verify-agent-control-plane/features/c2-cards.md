@@ -2,10 +2,10 @@
 
 ## Sub-features
 
-ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.9.0, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md`, wire law §12 "Mobile wire", version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
+ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.10.4, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md`, wire law §12 "Mobile wire", version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
 - runs the turn-end backstop (one `[c2]` line to a seat that ended a lit turn with no open row, on a `c2.ping`);
 - wakes Vesta to review rows. In rev 5.13, review wakes and acted lines include an `open=N` trailer listing remaining questions from the Waiting on me feed when entries remain;
-- sends the rotated line, which a fresh HRC seat handoff for that same seat suppresses (T-12715). HRC is the only handoff store; ACP stopped reading wrkq handoffs in 542d138;
+- sends the rotated line, which a fresh HRC seat handoff for that same seat suppresses (T-12715), as does the seat ending because its own thread closed (rev 5.16, T-15898). HRC is the only handoff store; ACP stopped reading wrkq handoffs in 542d138;
 - writes the seat-scoped `c2.item` feed copies, as their only writer (rev 5, T-12642);
 - delivers answers under per-row claims with receipts. An `answer` or `compose` to a seat that has a row but no live runtime is the steer alone, with c2's previous-session note in front; HRC starts the seat on that steer and ACP makes no start call (rev 5.5 §6b). A W- thread seat is the exception: ACP opens it through its thread first, and a refused open is `not_submitted` with the thread's reason;
 - recovers and prunes.
@@ -73,6 +73,7 @@ Scratch-only driving is narrow. acp-server hosts the controller only when `ACP_R
 - `GET /v1/mobile/c2/v2/snapshot`: 503 `home_unavailable` within 0 ms;
 - `POST /v1/mobile/c2/v2/actions` (an `answer` and a `delete` both, T-14892), `GET /v1/mobile/c2/v2/actions/:requestId` and `GET /v1/mobile/c2/v2/artifacts/:id`: 503 `home_unavailable`, with nothing executed;
 - `GET /v1/mobile/c2/cards` and `POST /v1/mobile/c2/actions`: 410 `wire_version_unsupported` with `wire: 2`;
+- `GET /v1/c2/cards/members?v=2`: 200 with `status: "unavailable"` and no entries (T-15954);
 - `acp c2 scope show --vesta-seat <fixture>` against the scratch HRC: `unknown_host_session` (exit 1), because a fixture seat with no home has no host session.
 
 A positive scratch snapshot or action needs the real launcher and a homed fixture Vesta. The fixture agents have `harness = "codex"`, so a birth would start a real provider session. That is outside upkeep authority.
@@ -108,4 +109,4 @@ Installed proof is owner-driven and recorded on c2 T-12239. It covers card contr
 
 It also needs the backstop's single ping and its re-arm, and a rotation that changes no asks record. The phone's half is the §12.7 gates (hrc-ios T-12259). A snapshot alone proves nothing about actions.
 
-The rev 5 additions (feed items, start-on-answer, handoff-suppressed rotation, the answer header of rev 5.6, the offline-Vesta wake of rev 5.8 and Delete of rev 5.12) are source-tested in `packages/acp-server/test/c2`; their installed acceptance belongs to the C2 owner (T-12642, T-12645, T-12715, T-14451, T-14629, T-14844). This map claims no installed proof for them.
+The rev 5 additions (feed items, start-on-answer, handoff-suppressed rotation, the answer header of rev 5.6, the offline-Vesta wake of rev 5.8, Delete of rev 5.12, thread-member Cards of rev 5.15 and the thread-close wake suppression of rev 5.16) are source-tested in `packages/acp-server/test/c2`; their installed acceptance belongs to the C2 owner (T-12642, T-12645, T-12715, T-14451, T-14629, T-14844, T-15351, T-15898). This map claims no installed proof for them.

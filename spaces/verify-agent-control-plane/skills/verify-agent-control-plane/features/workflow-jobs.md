@@ -30,7 +30,13 @@ Discover `bun scripts/discover-acp.ts routes workflow` and `acp task --help`. Ke
 Run `bun test tests/conformance/acp-workflow` for source conformance. Run
 `just verify` for the owned ephemeral gate. For a manual transition drive,
 use a scratch workflow ledger with explicit actor, project and task, and
-keep effects inert.
+keep effects inert. Set `WRKF_PRINCIPAL_REF` for the `wrkf` CLI. T-15954
+installed a template with no effects in the dev-env ledger and started a run.
+It completed that run through ACP's `POST /v1/workflow-participant-runs/:runId/complete`,
+saw a stale `--expect-revision` refused, and committed the transition. Its
+`drive.sh` and `wf.json` are in that task's artifact directory. A dev-env
+server has no launcher, so creating a participant run answers 503
+`HRC_LAUNCHER_UNAVAILABLE`.
 
 ## Gotchas
 

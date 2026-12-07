@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-Admin, conversation, interface, jobs, state and coordination SQLite stores; operator reducer/projection, dashboard and HRC terminal viewer.
+Admin, conversation, interface, state and coordination SQLite stores; operator reducer/projection, dashboard and HRC terminal viewer.
 
 Source anchors (repo-relative): packages/acp-state-store/src; packages/acp-ops-projection/src; packages/acp-ops-reducer/src; packages/acp-viewer; packages/hrc-viewer. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
