@@ -259,6 +259,7 @@ function issueView(
       : undefined
   const today = calendarDate(asOf)
   const requestedCount = items.filter((item) => item.openRequest !== undefined).length
+  const fixingCount = items.filter((item) => item.attempt !== null).length
   return {
     check,
     project: actionKind === 'note' ? null : cardProject,
@@ -269,6 +270,7 @@ function issueView(
     mode,
     openCount: items.length,
     ...(requestedCount === 0 ? {} : { requestedCount }),
+    ...(fixingCount === 0 ? {} : { fixingCount }),
     firstOpenedAt: since[0] ?? null,
     lastOpenedAt: since.at(-1) ?? null,
     cooldownUntil,
