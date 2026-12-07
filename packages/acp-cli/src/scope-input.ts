@@ -19,8 +19,9 @@ import { normalizeLaneRef, resolveQualifiedScopeInput } from 'agent-scope'
  * Project marker discovery vendored from spaces-config `runtime-placement`
  * (`findProjectMarker` / `findGitRoot` / `inferProjectIdFromCwd`) under
  * T-08598. Marker discovery is HRC placement policy — a filename convention
- * (`asp-targets.toml`) walked up from cwd, bounded by the containing git repo
- * root with an implicit git-repo fallback and an agent-home guard — not ASP
+ * (`project-agents.toml` or legacy `asp-targets.toml`) walked up from cwd,
+ * bounded by the containing git repo root with an implicit git-repo fallback
+ * and an agent-home guard — not ASP
  * declaration interpretation, so acp-cli carries this ~30-line walk instead
  * of the spaces-config dependency. Two deliberate deltas from the origin:
  * the agents-root guard reads `ASP_AGENTS_ROOT` (with `~/` expansion) or the
@@ -29,7 +30,7 @@ import { normalizeLaneRef, resolveQualifiedScopeInput } from 'agent-scope'
  * cwd/env options (defaulting to the process values the old import used) so
  * tests can pin fixtures.
  */
-const PROJECT_MARKER_FILENAME = 'asp-targets.toml'
+const PROJECT_MARKER_FILENAMES = ['project-agents.toml', 'asp-targets.toml']
 
 function isSameOrInside(child: string, parent: string): boolean {
   const rel = relative(parent, child)
@@ -70,7 +71,9 @@ export function inferProjectIdFromCwd(
   let dir = start
   while (true) {
     if (insideAgentsRoot(dir)) return undefined
-    if (existsSync(join(dir, PROJECT_MARKER_FILENAME))) return basename(dir)
+    if (PROJECT_MARKER_FILENAMES.some((filename) => existsSync(join(dir, filename)))) {
+      return basename(dir)
+    }
     if (gitRoot !== undefined && dir === gitRoot) break
     const parent = dirname(dir)
     if (parent === dir) return undefined

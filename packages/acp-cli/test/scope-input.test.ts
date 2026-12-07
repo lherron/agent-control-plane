@@ -111,17 +111,20 @@ describe('normalizeScopeInput', () => {
 })
 
 describe('inferProjectIdFromCwd (vendored marker walk)', () => {
-  test('returns the nearest asp-targets.toml directory id', () => {
-    const root = mkdtempSync(join(tmpdir(), 'acp-marker-'))
-    try {
-      const inner = join(root, 'myproj', 'sub')
-      mkdirSync(inner, { recursive: true })
-      writeFileSync(join(root, 'myproj', 'asp-targets.toml'), 'targets = []\n')
-      expect(inferProjectIdFromCwd({ cwd: inner, env: {} })).toBe('myproj')
-    } finally {
-      rmSync(root, { recursive: true, force: true })
+  test.each(['project-agents.toml', 'asp-targets.toml'])(
+    'returns the nearest %s directory id',
+    (marker) => {
+      const root = mkdtempSync(join(tmpdir(), 'acp-marker-'))
+      try {
+        const inner = join(root, 'myproj', 'sub')
+        mkdirSync(inner, { recursive: true })
+        writeFileSync(join(root, 'myproj', marker), 'targets = []\n')
+        expect(inferProjectIdFromCwd({ cwd: inner, env: {} })).toBe('myproj')
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
     }
-  })
+  )
 
   test('an inner marker wins over an outer marker', () => {
     const root = mkdtempSync(join(tmpdir(), 'acp-marker-nested-'))
