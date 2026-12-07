@@ -2,7 +2,7 @@ id: agent-control-plane.mobile-api-relay-scope
 kind: invariant
 status: active
 owner_project: agent-control-plane
-scope: ACP mobile API relay, native mobile scopes, app feedback, guarded pairing and Foundry read admission
+scope: ACP mobile API relay, native mobile scopes, app feedback, guarded pairing and Foundry admission
 predicate: >
   The shared ACP mobile authorization decision treats /v1/mobile/apis/ as
   strict. A non-loopback peer must present a valid paired-device bearer
@@ -10,7 +10,7 @@ predicate: >
   single-use pairing code binds the scope of the redeemed device. A recognized
   API-scoped bearer presented by a non-loopback peer authorizes only the
   exact registered API named by its scope, the app feedback operations
-  defined below for that same slug, and the native reads registered to its
+  defined below for that same slug, and the native routes registered to its
   exact scope. The gate refuses that bearer on all
   other protected mobile paths regardless of the enforcement setting. HTTP
   dispatch and mobile WebSocket upgrades apply this same decision using the
@@ -24,7 +24,7 @@ predicate: >
   only to the exact native routes registered for
   its scope and the exact scope slug's app feedback operations. This limit
   applies on loopback and regardless of enforcement setting. Native scope
-  registration confers no relay authority. A protected native read requires
+  registration confers no relay authority. A protected native route requires
   a valid bearer of the exact registered scope on every listener. Missing
   or invalid credentials receive 401. Valid credentials of a different
   scope and full bearers receive 403.
@@ -72,6 +72,12 @@ predicate: >
   YYYY-MM-DD date query selector. Each route requires the exact
   api:foundry-ui paired-device bearer on loopback and tailnet and grants read
   authority for the Fitkit projection.
+  The shared native admission rule also applies to exactly
+  POST /v2/mobile/fitkit/measurements/dispatch and
+  POST /v2/mobile/fitkit/measurements/waive. Existing api:foundry-ui pairings
+  authorize these routes. ACP derives the actor from the verified device
+  and sends only the exact requested finding tuples to their Foundry owners.
+  Foundry owns the writes and the recorded finding state.
   The full ACP admits GET /v1/mobile/foundry/jobs only with a valid paired-device
   bearer scoped exactly api:foundry-ui. This native read extends the scoped
   route allowlist and overrides general loopback admission for this path.
@@ -101,6 +107,8 @@ authority: >
   adds the three Foundry Measurements reads to the exact native allowlist.
   Daedalus approval of T-15647 etag 3 in response to EN-76389, 2026-12-05,
   adds the Measurements activity GET to the exact native allowlist.
+  Daedalus approval of T-15800 etag 13 in response to EN-78922, 2026-12-06,
+  adds the exact Measurements Dispatch and Waive POST routes.
 source:
   - wrkq:T-14650
   - wrkq:T-14634
@@ -118,6 +126,8 @@ source:
   - wrkq:EN-75937
   - wrkq:T-15647
   - wrkq:EN-76389
+  - wrkq:T-15800
+  - wrkq:EN-78922
   - packages/acp-server/src/mobile-auth/gate.ts
   - packages/acp-server/src/mobile-auth/store.ts
   - packages/acp-server/src/handlers/mobile-pairing.ts
@@ -136,6 +146,7 @@ required_tests:
   - T-15533 paired max3 schedule read, exact bearer refusals and owner projection acceptance
   - T-15612 paired max3 Measurements reads and exact bearer refusals on loopback and tailnet
   - T-15647 paired Measurements activity GET and exact bearer refusals on loopback and tailnet with enforcement on and off
+  - T-15800 paired Measurements Dispatch and Waive acceptance on an isolated fleet
 last_verified: >
   2026-11-25 revision 2 reviewed against the existing shared HTTP and mobile
   WebSocket admission paths, paired-device store and loopback streaming helper.
