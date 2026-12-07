@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import type { WorkClient } from '@wrkq/client'
 import { writeLogLine } from 'acp-core'
-import { mapLimit } from './hrc-adapter.js'
+import { mapLimit } from './map-limit.js'
 import { seatRecord, threadVestaScope, vestaCompanionRecord } from './thread-bindings.js'
 import { mailThreadSeat } from './thread-bookmarks.js'
 import { type ThreadContext, type ThreadsDeps, threadContext } from './thread-context.js'

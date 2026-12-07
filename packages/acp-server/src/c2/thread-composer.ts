@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs'
 import { agentCatalogResponseSchema } from 'spaces-aspc-protocol/agent-inspection'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
-import { mapLimit } from './hrc-adapter.js'
+import { mapLimit } from './map-limit.js'
 import { bookmarkSeats } from './thread-bookmarks.js'
 import type { ThreadContext } from './thread-context.js'
 

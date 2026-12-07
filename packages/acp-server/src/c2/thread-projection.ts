@@ -1,7 +1,7 @@
 import { HrcDomainError, isTerminalRuntimeStatus } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
 import { sessionRef } from '../handlers/mobile-session-projection.js'
-import { mapLimit } from './hrc-adapter.js'
+import { mapLimit } from './map-limit.js'
 
 export const THREAD_WINDOW_MS = 24 * 60 * 60 * 1000
 

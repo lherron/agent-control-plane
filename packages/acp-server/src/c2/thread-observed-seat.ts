@@ -1,7 +1,7 @@
 import type { AcpHrcClient } from '../deps.js'
 import { mobileStatus, sessionRef } from '../handlers/mobile-session-projection.js'
 import { isRecord } from '../parsers/body.js'
-import { mapLimit } from './hrc-adapter.js'
+import { mapLimit } from './map-limit.js'
 import { threadVestaScope } from './thread-bindings.js'
 import type { ThreadSession, readThreadSeatInventory } from './thread-projection.js'
 

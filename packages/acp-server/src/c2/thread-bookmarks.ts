@@ -1,7 +1,7 @@
 /** Bookmarks: standing seats Lance points at a thread through HRC's work register, told by room mail. */
 import type { WorkClient } from '@wrkq/client'
 import { isTerminalRuntimeStatus } from 'hrc-core'
-import { mapLimit } from './hrc-adapter.js'
+import { mapLimit } from './map-limit.js'
 import type { ThreadContext } from './thread-context.js'
 import { threadSeats, writeThreadWork } from './thread-hrc.js'
 import { standingThreadSeat } from './thread-projection.js'

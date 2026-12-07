@@ -4,7 +4,7 @@
  * timeline head and the attention counts the workspace view opens on.
  */
 import type { WorkClient } from '@wrkq/client'
-import { mapLimit } from './hrc-adapter.js'
+import { mapLimit } from './map-limit.js'
 import {
   THREAD_FIXTURE_LABEL,
   evidenceBody,

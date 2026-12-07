@@ -39,9 +39,9 @@ import {
   reconcileQueuedInputContexts,
 } from '../input-admission/expire-queued-input.js'
 import { mintArtifactId, serveArtifact } from './artifacts.js'
-import { READY_ROW_ID, canonicalCardOrigin, isAskRecord } from './card-origins.js'
+import { READY_ROW_ID, canonicalCardOrigin, isAskRecord, splitSessionRef } from './card-origins.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
-import { type C2HrcHost, createC2HrcHost, splitSessionRef } from './hrc-adapter.js'
+import { type C2HrcHost, createC2HrcHost } from './hrc-adapter.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
   type SnapshotPeerDiscovery,

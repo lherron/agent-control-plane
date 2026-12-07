@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import type { WorkClient } from '@wrkq/client'
 import { writeLogLine } from 'acp-core'
 import { C2_DEFAULTS } from './config.js'
-import { steerC2Admission } from './hrc-adapter.js'
+import { steerC2Admission } from './hrc-commands.js'
 import {
   type SeatBinding,
   bindVestaCompanion,

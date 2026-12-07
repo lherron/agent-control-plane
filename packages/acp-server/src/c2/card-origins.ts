@@ -9,6 +9,13 @@ export function canonicalCardOrigin(ref: string): string {
   }
 }
 
+export function splitSessionRef(sessionRef: string): { scopeRef: string; laneRef: string } {
+  const match = /^(.*)\/lane:([^/]*)$/.exec(canonicalCardOrigin(sessionRef))
+  return match
+    ? { scopeRef: match[1] ?? sessionRef, laneRef: match[2] || 'main' }
+    : { scopeRef: sessionRef, laneRef: 'main' }
+}
+
 export function cardOrigin(scopeRef: string, laneRef: string): string {
   return formatSessionRef(normalizeSessionRef({ scopeRef, laneRef }))
 }

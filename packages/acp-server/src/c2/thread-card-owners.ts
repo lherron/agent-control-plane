@@ -27,7 +27,7 @@ import {
   isAskRecord,
   recognizedReadyRow,
 } from './card-origins.js'
-import { mapLimit } from './hrc-adapter.js'
+import { mapLimit } from './map-limit.js'
 import { seatRecord, vestaCompanionRecord } from './thread-bindings.js'
 import { projectThreadSeats, rankedThreadSeats } from './thread-projection.js'
 import { type Thread, listWorkstreams, missingThreadRecord, readThread } from './thread-records.js'
