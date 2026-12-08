@@ -1,15 +1,10 @@
 /**
- * The always-on C2 controller host in ACP (T-12207; C2 rev 4 D2, D9).
- *
- * One c2-core `Controller` per ACP instance with `classify: true`, ticking on
- * every HRC observation change and at least every 30 s. ACP adds only
- * transport: the snapshot cache and its opaque revision, the bounded long
- * poll, the last-good stale snapshot, artifact resolution, and mapping c2-core
- * cards to the wire through `toWire` / `wireCard` with ACP-minted artifact ids.
- * Card policy, receipts and outcomes are c2-core's.
+ * Hosts one classifying c2-core controller per ACP instance (T-12207).
+ * Wires HRC observation, WRKQ card ownership, and the C2 action and artifact
+ * endpoints into the server lifecycle. Card policy, receipts, and outcomes
+ * belong to c2-core.
  */
 import {
-  type ActionKind,
   type ActionRequest,
   type ActionResponse,
   Controller,
@@ -18,17 +13,12 @@ import {
   type Refusal,
   type StartedSeat,
   type ThreadCards,
-  WIRE_VERSION,
-  compareItems,
   online,
   project,
-  projectMemberCards,
   projectThreadCards,
-  sessionRefOf,
   toWire,
   validateRequest,
   wireEntry,
-  wireItem,
   wireResponse,
 } from '@praesidium/c2-core'
 import { writeLogLine } from 'acp-core'
@@ -39,9 +29,11 @@ import {
   reconcileQueuedInputContexts,
 } from '../input-admission/expire-queued-input.js'
 import { mintArtifactId, serveArtifact } from './artifacts.js'
-import { READY_ROW_ID, canonicalCardOrigin, isAskRecord, splitSessionRef } from './card-origins.js'
+import { READY_ROW_ID, canonicalCardOrigin, splitSessionRef } from './card-origins.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
 import { type C2HrcHost, createC2HrcHost } from './hrc-adapter.js'
+import { createMemberCardsPager, projectOrdinaryFeedItem } from './member-cards.js'
+import { createSnapshotCache } from './snapshot-cache.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
   type SnapshotPeerDiscovery,
@@ -58,95 +50,17 @@ import {
 } from './thread-card-owners.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
 import { type Thread, missingThreadRecord } from './thread-records.js'
-import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
 import { createThreads } from './threads.js'
-import type { C2WireBody } from './waiting-snapshot.js'
 
-export const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
+const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
 export const C2_PHONE_PRINCIPAL = 'agent:lance'
-export const C2_ACTION_KINDS = [
-  'answer',
-  'compose',
-  'jump',
-  'delegate',
-  'rotate',
-  'elucidate',
-  'release',
-  'delete',
-  'snooze',
-] as const satisfies readonly ActionKind[]
-// The advertised `capabilities.actions` must name every kind c2-core accepts: the
-// phone gates Send on it, and a kind missing here silently disables that action
-// (card contract §12.3). This fails typecheck at the pin bump instead of in the field.
-type MissingActionKinds = Exclude<ActionKind, (typeof C2_ACTION_KINDS)[number]>
-const allActionKindsAdvertised: [MissingActionKinds] extends [never] ? true : never = true
-void allActionKindsAdvertised
-export const LONG_POLL_MAX_MS = 25_000
-/** A GET older than this kicks a background refresh (never waited on). */
-export const SNAPSHOT_FRESH_MS = 5_000
-/** Cold start only: how long a GET waits for the first snapshot before home_unavailable. */
-export const COLD_SNAPSHOT_WAIT_MS = 10_000
 const SNAPSHOT_PEER_HEALTH_WAIT_MS = 3_000
 
 type WireThreadCards = Omit<ThreadCards, 'entries'> & { entries: ReturnType<typeof wireEntry>[] }
-type MemberCardsBatch = {
-  wire: 2
-  status: ThreadCards['status']
-  revision: string
-  entries: ReturnType<typeof wireEntry>[]
-  feed: MarkedFeedItem[]
-}
-type MarkedFeedItem = ReturnType<typeof wireItem> & { ordinaryThreadAsk?: { threadId: string } }
-
-type Snapshot = {
-  body: C2WireBody
-  revision: string
-  asOf: string
-  okAt: number
-  node: string
-  asksReadTimes: ReadonlyMap<string, number>
-  memberOwnersComplete?: boolean
-}
-type FullSnapshot = C2WireBody & {
-  ok: true
-  wire: number
-  revision: string
-  asOf: string
-  home: { node: string; reachable: boolean; ageMs: number; stale: boolean }
-  capabilities: { actions: ActionKind[]; artifacts: boolean; longPoll: boolean }
-}
-type SnapshotResult =
-  | { status: 503; body: { ok: false; code: string }; timing: C2SnapshotTiming }
-  | {
-      status: 200
-      body: FullSnapshot | { ok: true; unchanged: true; revision: string }
-      source: Snapshot
-      reachable: boolean
-      timing: C2SnapshotTiming
-    }
-export type C2HttpResult = { status: number; body: unknown }
-
-/**
- * How one snapshot GET was answered, as fields on its `http.request` line (Foundry's
- * request-timing contract, R-00916; no payload, no credentials). `read`: `cold` waited
- * for the first read on a cold cache (wins over poll), `poll` parked on a matching
- * `after`, else `warm`. `waitMs` is the cold wait plus the poll wait, so serve time is
- * durationMs - waitMs. `pollsOpen` counts other parked long polls when this one
- * arrived. `mode` says whether the request named a revision (`after`).
- */
-export type C2SnapshotTiming = {
-  read: 'warm' | 'cold' | 'poll'
-  waitMs: number
-  pollsOpen: number
-  outcome: 'full' | 'unchanged' | 'unavailable'
-  mode: 'immediate' | 'revision'
-}
+type C2HttpResult = { status: number; body: unknown }
 
 export type C2Service = {
-  snapshot(query: {
-    after?: string | undefined
-    waitMs?: number | undefined
-  }): Promise<SnapshotResult>
+  snapshot: ReturnType<typeof createSnapshotCache>['snapshot']
   act(raw: unknown): Promise<C2HttpResult>
   threadCards(
     threads: readonly Thread[],
@@ -158,168 +72,8 @@ export type C2Service = {
   stop(): void
 }
 
-function regularFeedItem(
-  item: ReturnType<typeof wireItem>,
-  input: ThreadCardsInput
-): MarkedFeedItem {
-  if (item.rowId !== READY_ROW_ID || item.kind !== 'row') return item
-  const ref = item.seat.sessionRef
-  if (item.task && input.readyOrigins.has(readyOriginKey(ref, item.task))) return item
-  const { actions: _actions, ...row } = item
-  const proof = input.originRows?.find(
-    (entry) => entry.sessionRef === ref && entry.rowId === item.rowId
-  )
-  const record = input.annotations.find(
-    (annotation) => isAskRecord(annotation) && sessionRefOf(annotation) === ref
-  )
-  const threadId =
-    proof?.threadIds.find((id) => id === item.task) ?? proof?.threadIds.slice().sort()[0]
-  const marker =
-    item.answerable && proof?.deliverable && record?.updatedAt === item.recordUpdatedAt && threadId
-      ? { ordinaryThreadAsk: { threadId } }
-      : {}
-  return { ...row, answerable: false, waiting: row.waiting && Boolean(proof), ...marker }
-}
-
-function memberCardsBatch(input: ThreadCardsInput): MemberCardsBatch {
-  const now = new Date().toISOString()
-  const ordinary = project(input, now)
-  const members = projectMemberCards(input, now)
-  const protectedReady = (ref: string, rowId: string | undefined, task: string | undefined) =>
-    rowId === READY_ROW_ID &&
-    task !== undefined &&
-    input.readyOrigins.has(readyOriginKey(ref, task))
-  const entries = new Map(
-    members.entries.map((entry) => [
-      entry.key.sessionRef,
-      wireEntry(
-        {
-          ...entry,
-          rows: entry.rows.filter((row) => !protectedReady(entry.key.sessionRef, row.id, row.task)),
-        },
-        mintArtifactId
-      ),
-    ])
-  )
-  const feed = new Map<string, MarkedFeedItem>()
-  const key = (item: MarkedFeedItem) => JSON.stringify([item.seat.sessionRef, item.itemId])
-  for (const raw of members.feed) {
-    if (!protectedReady(raw.seat.sessionRef, raw.rowId, raw.task)) {
-      const item = regularFeedItem(wireItem(raw, mintArtifactId), input)
-      feed.set(key(item), item)
-    }
-  }
-  const scoped = new Map<string, ThreadCards>()
-  for (const raw of ordinary.feed) {
-    const item = regularFeedItem(wireItem(raw, mintArtifactId), input)
-    const id = item.ordinaryThreadAsk?.threadId
-    if (!id) continue
-    let cards = scoped.get(id)
-    if (!cards) {
-      cards = projectThreadCards(input, id, now)
-      scoped.set(id, cards)
-    }
-    const entry = cards.entries.find(
-      (entry) =>
-        entry.key.sessionRef === item.seat.sessionRef &&
-        entry.expectUpdatedAt === item.recordUpdatedAt &&
-        entry.rows.some((row) => row.id === item.rowId)
-    )
-    if (!entry) continue
-    feed.set(key(item), item)
-    const prior = entries.get(entry.key.sessionRef)
-    if (!prior) entries.set(entry.key.sessionRef, wireEntry(entry, mintArtifactId))
-  }
-  const body = {
-    wire: 2 as const,
-    status: input.ownerReadComplete
-      ? ('ready' as const)
-      : entries.size || feed.size
-        ? ('partial' as const)
-        : ('unavailable' as const),
-    entries: [...entries.values()].filter((entry) => entry.rows.length),
-    feed: [...feed.values()].sort(
-      (a, b) => compareItems(a, b) || a.seat.sessionRef.localeCompare(b.seat.sessionRef)
-    ),
-  }
-  return { ...body, revision: Bun.hash(JSON.stringify(body)).toString(36) }
-}
-
-function memberCardsPager() {
-  const revisions = new Map<string, { batch: MemberCardsBatch; expires: number }>()
-  const originLimit = 50
-  return async (
-    cursor: string | null,
-    input: () => Promise<ThreadCardsInput>
-  ): Promise<C2HttpResult> => {
-    const now = Date.now()
-    for (const [revision, data] of revisions) if (data.expires <= now) revisions.delete(revision)
-    let batch: MemberCardsBatch
-    let offset = 0
-    if (cursor) {
-      let revision: string
-      try {
-        const position = workspaceCursor('member-cards', 'loopback', cursor, (data) => {
-          if (!data || typeof data !== 'object' || !('revision' in data) || !('offset' in data))
-            return null
-          const { revision, offset } = data
-          return typeof revision === 'string' &&
-            typeof offset === 'number' &&
-            Number.isSafeInteger(offset) &&
-            offset >= originLimit &&
-            offset % originLimit === 0
-            ? { revision, offset }
-            : null
-        })
-        if (!position) throw new Error('missing_cursor')
-        ;({ revision, offset } = position)
-      } catch {
-        return { status: 400, body: { ok: false, code: 'invalid_cursor' } }
-      }
-      const retained = revisions.get(revision)
-      if (!retained) return { status: 409, body: { ok: false, code: 'revision_expired' } }
-      batch = retained.batch
-    } else {
-      try {
-        batch = memberCardsBatch(await input())
-      } catch {
-        batch = { wire: 2, status: 'unavailable', revision: 'unavailable', entries: [], feed: [] }
-      }
-    }
-    const refs = [
-      ...new Set([
-        ...batch.entries.map((entry) => entry.key.sessionRef),
-        ...batch.feed.map((item) => item.seat.sessionRef),
-      ]),
-    ].sort()
-    if (offset && offset >= refs.length)
-      return { status: 400, body: { ok: false, code: 'invalid_cursor' } }
-    const page = new Set(refs.slice(offset, offset + originLimit))
-    const nextCursor =
-      refs.length > offset + originLimit
-        ? encodeWorkspaceCursor('member-cards', 'loopback', {
-            revision: batch.revision,
-            offset: offset + originLimit,
-          })
-        : null
-    if (nextCursor && !cursor) {
-      revisions.delete(batch.revision)
-      if (revisions.size >= 8) {
-        const oldest = revisions.keys().next().value
-        if (oldest !== undefined) revisions.delete(oldest)
-      }
-      revisions.set(batch.revision, { batch, expires: now + 60_000 })
-    }
-    return {
-      status: 200,
-      body: {
-        ...batch,
-        entries: batch.entries.filter((entry) => page.has(entry.key.sessionRef)),
-        feed: batch.feed.filter((item) => page.has(item.seat.sessionRef)),
-        nextCursor,
-      },
-    }
-  }
+function toWireResponse(response: ActionResponse) {
+  return wireResponse(response, mintArtifactId)
 }
 
 function log(event: string, data: Record<string, unknown>): void {
@@ -332,7 +86,7 @@ function log(event: string, data: Record<string, unknown>): void {
  * count. Undefined when the client cannot list seat handoffs; a failed read throws, which reads
  * `handoff=unknown`.
  */
-export function hrcHandoffSince(hrcClient: Pick<AcpHrcClient, 'listSeatHandoffs'>) {
+function hrcHandoffSince(hrcClient: Pick<AcpHrcClient, 'listSeatHandoffs'>) {
   const list = hrcClient.listSeatHandoffs?.bind(hrcClient)
   if (list === undefined) return undefined
   return async (scopeRef: string, sinceIso: string): Promise<boolean | null> => {
@@ -343,7 +97,7 @@ export function hrcHandoffSince(hrcClient: Pick<AcpHrcClient, 'listSeatHandoffs'
   }
 }
 
-export function createC2Service(
+function createC2Service(
   config: AcpC2Config,
   hrcClient: AcpHrcClient,
   openThreadSeat?:
@@ -353,7 +107,6 @@ export function createC2Service(
     Pick<ResolvedAcpServerDeps, 'workClientForPrincipal'>
 ): C2Service {
   const pollMs = config.pollMs ?? C2_DEFAULTS.pollMs
-  const coalesceMs = Math.min(pollMs, 2_000)
   const roots = config.artifactRoots ?? defaultArtifactRoots()
   const workClient = queueDeps?.workClientForPrincipal
   const host: C2HrcHost = createC2HrcHost({
@@ -515,7 +268,6 @@ export function createC2Service(
       )
     }
   }
-  const memberPage = memberCardsPager()
   let joining: Promise<ThreadCardsInput> | undefined
   let joiningOrdinary: ReturnType<typeof ordinaryCardPredicate> | undefined
   function sharedInput(): Promise<ThreadCardsInput> {
@@ -533,6 +285,8 @@ export function createC2Service(
     return joining
   }
 
+  const memberCards = createMemberCardsPager(sharedInput)
+
   async function preflightHostedAnswer(request: ActionRequest): Promise<C2HttpResult | undefined> {
     if (!canJoin || request.kind !== 'answer' || request.threadId) return undefined
     const ref = canonicalCardOrigin(request.key.sessionRef)
@@ -543,16 +297,13 @@ export function createC2Service(
 
     const refusal = (reason?: string): C2HttpResult => ({
       status: reason ? 503 : 200,
-      body: wireResponse(
-        {
-          ok: false,
-          outcome: reason ? 'not_submitted' : 'card_not_open',
-          requestId: request.requestId,
-          replayed: false,
-          ...(reason && { reason }),
-        },
-        mintArtifactId
-      ),
+      body: toWireResponse({
+        ok: false,
+        outcome: reason ? 'not_submitted' : 'card_not_open',
+        requestId: request.requestId,
+        replayed: false,
+        ...(reason && { reason }),
+      }),
     })
     const saved = await readCardReceipt(hrcClient, ref, request.requestId)
     if (saved) return 'code' in saved ? refusal(saved.code) : undefined
@@ -618,15 +369,7 @@ export function createC2Service(
     ...(config.graceMs !== undefined ? { graceMs: config.graceMs } : {}),
   })
 
-  // The warm snapshot (T-12227). The poll timer refreshes it in the background;
-  // a phone GET reads it and never waits on an HRC observation once it exists.
-  let last: Snapshot | undefined
-  /** The last background refresh failed: serve `last` as stale until one succeeds. */
-  let unreachable = false
-  const waiters = new Set<() => void>()
-  let refreshing: Promise<Snapshot> | null = null
-
-  async function readSnapshot(): Promise<Snapshot> {
+  async function observeSnapshot() {
     probeSkippedPeers()
     // The three controller-facing reads join the same host observation before yielding.
     const [input, asksReadTimes, node] = await Promise.all([
@@ -637,118 +380,18 @@ export function createC2Service(
     const view = input ? project(input, new Date().toISOString()) : await controller.read()
     const ordinary = toWire(view, mintArtifactId)
     const body = input
-      ? { ...ordinary, feed: ordinary.feed.map((item) => regularFeedItem(item, input)) }
+      ? { ...ordinary, feed: ordinary.feed.map((item) => projectOrdinaryFeedItem(item, input)) }
       : ordinary
-    const revision = Bun.hash(JSON.stringify(body)).toString(36)
-    const snapshot: Snapshot = {
+    return {
       body,
-      revision,
       asOf: view.asOf,
-      okAt: Date.now(),
       node,
       asksReadTimes,
       ...(input && { memberOwnersComplete: input.ownerReadComplete }),
     }
-    const changed = last?.revision !== revision
-    last = snapshot
-    unreachable = false
-    if (changed) {
-      for (const wake of waiters) wake()
-    }
-    return snapshot
   }
 
-  function refresh(): Promise<Snapshot> {
-    if (refreshing === null) {
-      refreshing = readSnapshot()
-        .catch((error: unknown) => {
-          unreachable = true
-          throw error
-        })
-        .finally(() => {
-          refreshing = null
-        })
-    }
-    return refreshing
-  }
-
-  function refreshInBackground(): void {
-    void refresh().catch(() => undefined)
-  }
-
-  // T-12421 (b): an HRC event for a watched seat starts a read now, at most one
-  // per coalesceMs (leading edge); events inside the window get one trailing read,
-  // as do events that land while a read is in flight. The poll timer stays.
-  let stopped = false
-  let lastKickAt = Number.NEGATIVE_INFINITY
-  let trailing: ReturnType<typeof setTimeout> | null = null
-  let afterInFlight = false
-  function kick(): void {
-    if (trailing !== null || stopped) return
-    const wait = lastKickAt + coalesceMs - Date.now()
-    if (wait > 0) {
-      trailing = setTimeout(() => {
-        trailing = null
-        kick()
-      }, wait)
-      return
-    }
-    if (refreshing !== null) {
-      // The in-flight read took its dirty set before this event: read once more after it.
-      if (!afterInFlight) {
-        afterInFlight = true
-        void refreshing
-          .catch(() => undefined)
-          .then(() => {
-            afterInFlight = false
-            kick()
-          })
-      }
-      return
-    }
-    lastKickAt = Date.now()
-    refreshInBackground()
-  }
-  const offDirty = host.onDirty(kick)
-
-  /** The cached snapshot, or on a cold start the first read within its bound. */
-  async function current(): Promise<{ snapshot: Snapshot; reachable: boolean } | undefined> {
-    if (last !== undefined) {
-      if (Date.now() - last.okAt > SNAPSHOT_FRESH_MS) refreshInBackground()
-      return { snapshot: last, reachable: !unreachable }
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const bound = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), COLD_SNAPSHOT_WAIT_MS)
-    })
-    try {
-      const first = await Promise.race([refresh(), bound])
-      if (first !== undefined) return { snapshot: first, reachable: true }
-      log('c2.home_unavailable', { error: `no snapshot within ${COLD_SNAPSHOT_WAIT_MS}ms` })
-    } catch (error) {
-      log('c2.home_unavailable', { error: String(error) })
-    } finally {
-      clearTimeout(timer)
-    }
-    return undefined
-  }
-
-  function full(snapshot: Snapshot, reachable: boolean): FullSnapshot {
-    const ageMs = reachable ? 0 : Date.now() - snapshot.okAt
-    return {
-      ok: true as const,
-      wire: WIRE_VERSION,
-      revision: snapshot.revision,
-      asOf: snapshot.asOf,
-      home: { node: snapshot.node, reachable, ageMs, stale: !reachable },
-      ...snapshot.body,
-      capabilities: { actions: [...C2_ACTION_KINDS], artifacts: true, longPoll: true },
-    }
-  }
-
-  function toWireResponse(response: ActionResponse) {
-    return wireResponse(response, mintArtifactId)
-  }
+  const snapshots = createSnapshotCache(observeSnapshot, host.onDirty, pollMs, log)
 
   /**
    * The acted line (card contract §6), as c2-core words it (`response.acted`): after a
@@ -784,67 +427,10 @@ export function createC2Service(
   }
 
   const stopController = controller.start()
-  const poll = setInterval(refreshInBackground, pollMs)
-  void refresh().catch((error) => log('c2.observe.failed', { error: String(error) }))
+  snapshots.start()
 
   return {
-    async snapshot({ after, waitMs }) {
-      const cold = last === undefined
-      const startedAt = performance.now()
-      const timing: C2SnapshotTiming = {
-        read: cold ? 'cold' : 'warm',
-        waitMs: 0,
-        pollsOpen: waiters.size,
-        outcome: 'unavailable',
-        mode: after === undefined ? 'immediate' : 'revision',
-      }
-      const read = await current()
-      if (cold) timing.waitMs = Math.round(performance.now() - startedAt)
-      if (read === undefined)
-        return { status: 503, body: { ok: false, code: 'home_unavailable' }, timing }
-      const { snapshot, reachable } = read
-      if (after === undefined || snapshot.revision !== after)
-        return {
-          status: 200,
-          body: full(snapshot, reachable),
-          source: snapshot,
-          reachable,
-          timing: { ...timing, outcome: 'full' },
-        }
-
-      const wait = Math.min(waitMs ?? LONG_POLL_MAX_MS, LONG_POLL_MAX_MS)
-      if (wait > 0) {
-        const pollStartedAt = performance.now()
-        await new Promise<void>((resolve) => {
-          const done = () => {
-            clearTimeout(timer)
-            waiters.delete(done)
-            resolve()
-          }
-          const timer = setTimeout(done, wait)
-          waiters.add(done)
-        })
-        if (!cold) timing.read = 'poll'
-        timing.waitMs += Math.round(performance.now() - pollStartedAt)
-      }
-      const latest = last ?? snapshot
-      if (latest.revision === after)
-        return {
-          status: 200,
-          body: { ok: true, unchanged: true, revision: after },
-          source: latest,
-          reachable: !unreachable,
-          timing: { ...timing, outcome: 'unchanged' },
-        }
-      // Waiters wake only from a successful read, so a changed `last` is current.
-      return {
-        status: 200,
-        body: full(latest, true),
-        source: latest,
-        reachable: true,
-        timing: { ...timing, outcome: 'full' },
-      }
-    },
+    snapshot: snapshots.snapshot,
 
     async threadCards(threads, view = 'drawer') {
       const open = threads.filter((thread) => thread.state === 'open')
@@ -864,9 +450,7 @@ export function createC2Service(
       )
     },
 
-    async memberCards(cursor) {
-      return memberPage(cursor, sharedInput)
-    },
+    memberCards,
 
     async act(raw) {
       const invalid = validateRequest(raw)
@@ -913,7 +497,7 @@ export function createC2Service(
       // c2-core decides the line and when one is due; ACP sends it once, never for a replay.
       if (!response.replayed && response.acted !== undefined)
         void sendActedLine(request.requestId, response.acted)
-      refreshInBackground()
+      snapshots.refreshInBackground()
       return {
         status: response.outcome === 'not_submitted' ? 503 : 200,
         body: toWireResponse(response),
@@ -942,13 +526,9 @@ export function createC2Service(
     },
 
     stop() {
-      clearInterval(poll)
-      stopped = true
-      offDirty()
-      if (trailing !== null) clearTimeout(trailing)
+      snapshots.stop()
       stopController()
       host.close()
-      for (const wake of waiters) wake()
     },
   }
 }
@@ -1019,18 +599,4 @@ export function stopC2Service(deps: { c2?: AcpC2Config | undefined }): void {
   if (deps.c2 === undefined) return
   services.get(deps.c2)?.stop()
   services.delete(deps.c2)
-}
-
-/** Production config: the default Vesta seat unless this instance names another. */
-export function c2ConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AcpC2Config {
-  const vestaSeat = env['ACP_C2_VESTA_SEAT']?.trim()
-  const duration = (key: string, fallback: number) => {
-    const value = Number(env[key])
-    return Number.isFinite(value) && value > 0 ? value : fallback
-  }
-  return {
-    vestaSeat: vestaSeat !== undefined && vestaSeat !== '' ? vestaSeat : PRODUCTION_VESTA,
-    threadIdleMs: duration('ACP_C2_THREAD_IDLE_MS', 14_400_000),
-    threadSweepMs: duration('ACP_C2_THREAD_SWEEP_MS', 600_000),
-  }
 }

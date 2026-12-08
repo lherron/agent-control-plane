@@ -4,8 +4,9 @@
  */
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RequestLogFields, RouteHandler } from '../routing/route-context.js'
-import { LONG_POLL_MAX_MS, ensureC2Service, existingC2Service } from './controller-host.js'
+import { ensureC2Service, existingC2Service } from './controller-host.js'
 import { isTraceUuid } from './refresh-trace.js'
+import { LONG_POLL_MAX_MS } from './snapshot-cache.js'
 import { snapshotFenceCounts, waitingFeed } from './waiting-snapshot.js'
 
 /** §12.1: every v1 card route answers 410 and executes nothing, so an old phone fails closed. */
