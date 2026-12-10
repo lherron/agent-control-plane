@@ -45,7 +45,7 @@ export class SeatRestartRefusal extends Error {
 export class SeatRestartUnanswered extends Error {}
 
 class KernelProtocolError extends SeatRestartUnanswered {}
-export class KernelRequestTimeout extends SeatRestartUnanswered {}
+class KernelRequestTimeout extends SeatRestartUnanswered {}
 
 /** `seat-restart.handoff` is a literal, unkeyed prompt: the module answers with
  * the seat-input receipt, and an unanswered call may already have queued it. */
@@ -123,34 +123,28 @@ export async function callWorkstreamSeats(
   }
 }
 
-/** Read projected seat facts across the list from a single document fence. */
-export async function callThreadListSeats(): Promise<unknown[]> {
-  const seats: unknown[] = []
-  let after: string | null = null
-  do {
-    const page = (await kernelCall(
-      'graph.query',
-      {
-        graph: 'praesidium',
-        type: 'seat',
-        fields: ['scopeRef', 'work', 'node', 'effectiveStatus', 'lastActivityAt'],
-        limit: 5_000,
-        ...(after === null ? {} : { after }),
-      },
-      500,
-      false
-    )) as { rows?: unknown; next?: unknown; bootstrapping?: boolean } | null
-    if (
-      !Array.isArray(page?.rows) ||
-      page.bootstrapping ||
-      !(page.next === null || (typeof page.next === 'string' && page.next !== after))
-    ) {
-      throw new KernelProtocolError('invalid or unavailable seat projection')
-    }
-    for (const row of page.rows) seats.push(row?.payload)
-    after = page.next
-  } while (after !== null)
-  return seats
+export const WORKSTREAM_ROSTER_IDS_LIMIT = 128
+export const WORKSTREAM_ROSTER_SCOPES_LIMIT = 512
+
+/** Read workstream ties and exact claimed seat facts from one committed projection. */
+export async function callThreadListSeats(workstreamIds: string[], scopeRefs: string[]) {
+  const snapshot = (await kernelCall(
+    'workstream.seats.batch',
+    { workstreamIds, scopeRefs },
+    500
+  )) as {
+    result?: { workstreams?: unknown; seats?: unknown; bootstrapping?: boolean }
+    feed?: unknown
+  } | null
+  if (
+    !Array.isArray(snapshot?.result?.workstreams) ||
+    !Array.isArray(snapshot.result.seats) ||
+    !Array.isArray(snapshot.feed) ||
+    snapshot.result.bootstrapping !== false
+  ) {
+    throw new KernelProtocolError('invalid or unavailable workstream roster projection')
+  }
+  return { workstreams: snapshot.result.workstreams, seats: snapshot.result.seats }
 }
 
 function kernelCall(

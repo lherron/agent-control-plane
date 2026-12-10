@@ -21,11 +21,7 @@ import {
   readThreadListExtensions,
   workspaceExtension,
 } from './thread-extensions.js'
-import {
-  readThreadListRoster,
-  readThreadListSummaries,
-  timeThreadListRead,
-} from './thread-list-summary.js'
+import { readThreadListSummaries, timeThreadListRead } from './thread-list-summary.js'
 import { threadNoteAttachments } from './thread-note-images.js'
 import { observeTrackedSeats } from './thread-observed-seat.js'
 import {
@@ -262,7 +258,6 @@ export async function listThreads(
     const visible = await activeThreads(work, includeFixtures)
     return visible.length ? visibleRows(ctx, work, visible, true) : []
   }
-  const roster = readThreadListRoster(summary.logFields)
   const extensionRead = timeThreadListRead(
     'threadListExtensionsMs',
     summary.logFields,
@@ -288,7 +283,6 @@ export async function listThreads(
           work,
           open,
           inventory,
-          roster,
           summary.readCards,
           summary.logFields,
           extensions
