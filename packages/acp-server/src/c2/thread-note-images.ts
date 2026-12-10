@@ -253,5 +253,5 @@ export async function threadNoteImagePrompt(work: WorkClient, thread: Thread): P
     if (await fetchIfPresent(work, thread, image)) readable.push(image.id)
   }
   if (!readable.length) return ''
-  return `\n\nImages attached to the thread note: ${readable.join(', ')}. Read each with \`prae task attachment get <ATT-id>\`.`
+  return `\n\nImages attached to the thread note: ${readable.join(', ')}. Save each with \`prae task attachment get <ATT-id> --output-file <path>\`, then open the saved file.`
 }
