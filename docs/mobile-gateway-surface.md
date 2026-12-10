@@ -368,6 +368,15 @@ Refused connections return 503 `gateway_jobhunt_unavailable` (POST:
 the lead again after an uncertain write. These errors use
 `{error: {code, message, details}}`. Jobhunt owns lead semantics and fences.
 
+To return a decided lead to the triage feed, POST to
+`/v1/mobile/jobhunt/leads/:id/decision` with `{"decision":"untriaged","seen":"…"}`.
+Use the `seen` value from the displayed lead. An applied reset returns HTTP 200
+with `lead.decision: null`, `decision.applied: true`, and `tailoring: null`.
+Jobhunt returns HTTP 409 `lead_changed` with the current `details.lead` for a
+stale decision, or HTTP 409 `tailoring_running` with the message
+“Tailoring is running for this lead; reset after it finishes” during an active
+tailoring run. ACP forwards both refusals unchanged.
+
 ### Mobile session input
 
 Submitting text or images to a local terminal session requests an HRC steer.
