@@ -63,9 +63,20 @@ predicate: >
   current status. Prefix completeness is unknown until an authoritative start
   atom or source exhaustion. Historical prepend preserves atom anchors and follow state;
   initial and explicit reset snapshots bottom once.
+  Supported tool-result images are reference-only in timeline atoms and
+  transitional frames. The reference carries the event sequence and the HRC
+  ledger incarnation captured at atom admission. The authenticated image read
+  requires that incarnation in its immutable URL and reads only the matching
+  HRC tool-result event in the exact scope, lane, host session and generation.
+  Local reads may resolve a retained host by ID. Remote reads use the same
+  HRC home and exact current or archived generation as history, with no local
+  fallback. An incarnation mismatch never retries against a replacement ledger.
+  ACP serves the decoded owner bytes under the shared mobile timeline admission
+  policy and uses private caching for successful image responses.
 authority:
   repo: agent-control-plane
-  surface: /v1/mobile/history, the mobile timeline WebSocket projector, and the ACP-to-HRCMac/iOS timeline contract
+  surface: /v1/mobile/history, the mobile timeline WebSocket projector, /v1/mobile/sessions/:hostSessionId/images/:hrcSeq, and the ACP-to-HRCMac/iOS timeline contract
+  image_reference: Daedalus approval of T-16267 etag 8 submitted in EN-84480, 2026-12-10
 source:
   - wrkq:P-00454
   - wrkq:T-07718
@@ -80,6 +91,8 @@ source:
   - packages/acp-server/src/mobile-timeline-sources.ts
   - packages/acp-state-store/src/repos/mobile-timeline-projection-repo.ts
   - wrkq:T-08575
+  - wrkq:T-16267
+  - wrkq:EN-84480
 required_tests:
   - just architecture-records
   - bounded first-snapshot, catch-up-or-reset, byte ceiling, oversize, epoch, replay, restart, gap, and ordinal-exhaustion gates
@@ -94,5 +107,6 @@ reopen_when:
   - epoch origin, reverse-frontier, cursor-version, or history-page receipt identity or retention semantics change
   - mutable wrkq obligation or envelope state enters durable atom identity, content, ordering, or cursor progress
   - clients flatten non-contiguous logical-frame atoms, infer prefix completeness from adjacency, or apply state across projection epochs
+  - tool-result image bytes enter timeline presentation, or image read identity, authentication, or cache binding changes
 supersedes: []
 superseded_by: null
