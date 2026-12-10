@@ -27,6 +27,7 @@ export type MobileTimelineProjectionTemplate = Omit<
 export type TimelineRowProjection = Pick<TimelineProducers, 'hrcClient'> & {
   projectHrc(
     event: HrcLifecycleEvent,
+    ledgerIncarnationId: string,
     matchedCollaboration?: CollaborationMessage | undefined
   ): MobileTimelineProjectionTemplate | undefined
   projectCollaboration(
@@ -208,7 +209,7 @@ export async function mergeClosed(
         seq: event.hrcSeq,
         rawBytes: encodedBytes(event),
         atom: stampHrcAtom(
-          deps.projectHrc(event, matchedByHrcSeq.get(event.hrcSeq)),
+          deps.projectHrc(event, sources.hrcIncarnation, matchedByHrcSeq.get(event.hrcSeq)),
           sources.hrcIncarnation,
           event
         ),

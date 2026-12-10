@@ -79,6 +79,7 @@
       "GET /v1/mobile/quota",
       "GET /v1/mobile/session-generations",
       "GET /v1/mobile/sessions/:hostSessionId/attach-info",
+      "GET /v1/mobile/sessions/:hostSessionId/images/:hrcSeq",
       "GET /v1/mobile/sessions/:hostSessionId/inputs",
       "GET /v1/mobile/sessions/:hostSessionId/inputs/:clientInputId",
       "GET /v1/mobile/sessions/:hostSessionId/uploads/:uploadId",

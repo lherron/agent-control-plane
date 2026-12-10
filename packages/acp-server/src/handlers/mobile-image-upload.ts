@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto'
 import { json } from '../http.js'
-import {
-  MOBILE_IMAGE_INPUT,
-  type MobileImageInputStore,
-  type MobileImageType,
-} from '../mobile-image-input-store.js'
+import { MOBILE_IMAGE_INPUT, type MobileImageInputStore } from '../mobile-image-input-store.js'
+import { matchesMobileImageSignature } from '../mobile-image-signature.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import {
   findLocalMobileSessionByHostSessionId,
@@ -30,14 +27,6 @@ function imageTooLarge(): Response {
 
 function uploadConflict(): Response {
   return uploadError(409, 'upload_conflict', 'Upload key was used for a different image.')
-}
-
-function matchesImageSignature(bytes: Uint8Array, contentType: MobileImageType): boolean {
-  const magic =
-    contentType === 'image/png'
-      ? [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
-      : [0xff, 0xd8, 0xff]
-  return magic.every((byte, index) => bytes[index] === byte)
 }
 
 async function readImage(request: Request): Promise<Uint8Array | undefined> {
@@ -90,7 +79,7 @@ export async function storeMobileImageUpload(
   try {
     const bytes = await readImage(request)
     if (bytes === undefined) return imageTooLarge()
-    if (!matchesImageSignature(bytes, contentType)) {
+    if (!matchesMobileImageSignature(bytes, contentType)) {
       return uploadError(
         415,
         'unsupported_image',

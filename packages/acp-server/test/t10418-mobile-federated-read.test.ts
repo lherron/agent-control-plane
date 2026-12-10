@@ -437,6 +437,119 @@ describe('T-10418 remote history, health and control isolation', () => {
     expect(calls.forbidden).toEqual([])
   })
 
+  test('archived image references use the exact home generation and ledger fence', async () => {
+    const { client, calls } = remoteHomeClient({
+      capability: true,
+      homeHostSessionId: 'hsid-successor',
+    })
+    client.listSessions = async () => [
+      {
+        hostSessionId: HOST_SESSION_ID,
+        scopeRef: SCOPE_REF,
+        laneRef: 'main',
+        generation: 1,
+        status: 'archived',
+        createdAt: '2026-10-06T17:13:05.382Z',
+        updatedAt: '2026-10-07T03:00:00.000Z',
+      },
+    ]
+    const base64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAUAAAACACAIAAAD1bSf9AAABnUlEQVR4nO3bMQ3AMBAEwUcRCKnDwaRCLezMIY210kgD4Jotb673A6Lm+ALgNwFDmIAhTMAQJmAIEzCECRjCBAxhAoYwAUOYgCFMwBAmYAgTMIQJGMLmfhYQJWAIEzCECRjCBAxhAoYwAUOYgCFMwBAmYAgTMIQJGMIEDGEChjABQ5iAIcyhH8IEDGEChjABQ5iAIUzAECZgCBMwhAkYwgQMYQKGMAFDmIAhTMAQJmAIEzCEOfRDmIAhTMAQJmAIEzCECRjCBAxhAoYwAUOYgCFMwBAmYAgTMIQJGMIEDGEChjCHfggTMIQJGMIEDGEChjABQ5iAIUzAECZgCBMwhAkYwgQMYQKGMAFDmIAhTMAQ5tAPYQKGMAFDmIAhTMAQJmAIEzCECRjCBAxhAoYwAUOYgCFMwBAmYAgTMIQJGMIc+iFMwBAmYAgTMIQJGMIEDGEChjABQ5iAIUzAECZgCBMwhAkYwgQMYQKGMAFDmEM/hAkYwgQMYQKGMAFDmIAhTMAQJmAIEzCECRjCBAxhAoYwAUOYgCFMwBAmYAjbnygIy9Dh28QAAAAASUVORK5CYII='
+    const bytes = Buffer.from(base64, 'base64')
+    const image = {
+      type: 'image',
+      file: {
+        type: 'image/png',
+        dimensions: { displayWidth: 320, displayHeight: 128 },
+        base64,
+      },
+    }
+    const row = {
+      ...event(7, 'turn.tool_result'),
+      payload: {
+        toolName: 'Read',
+        toolUseId: 'read-1',
+        isError: false,
+        result: {
+          content: [
+            { type: 'text', text: JSON.stringify(image) },
+            { type: 'text', text: 'read completed' },
+          ],
+          details: image,
+        },
+      },
+    }
+    client.tailEvents = async (options) => {
+      calls.tail.push(options)
+      if (options.ledgerIncarnationId !== undefined && options.ledgerIncarnationId !== LEDGER) {
+        throw new HrcDomainError(HrcErrorCode.CURSOR_INVALID, 'event ledger changed')
+      }
+      return { events: [row], ledgerIncarnationId: LEDGER, headHrcSeq: 7, truncated: false }
+    }
+    await withWiredServer(
+      async ({ request, json }) => {
+        const history = await request({
+          method: 'GET',
+          path: `/v1/mobile/history?${REMOTE_QUERY}&hostSessionId=${HOST_SESSION_ID}&generation=1`,
+        })
+        expect(history.status).toBe(200)
+        const page = await json(history)
+        expect(page).toMatchObject({
+          atoms: [
+            {
+              sourceSeq: 7,
+              payload: {
+                frame: {
+                  blocks: [
+                    {
+                      kind: 'tool_result',
+                      text: 'read completed',
+                      image: {
+                        hrcSeq: 7,
+                        ledgerIncarnationId: LEDGER,
+                        toolUseId: 'read-1',
+                        mime: 'image/png',
+                        width: 320,
+                        height: 128,
+                        bytes: bytes.length,
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        })
+        expect(JSON.stringify(page)).not.toContain(base64)
+        const imagePath = `/v1/mobile/sessions/${HOST_SESSION_ID}/images`
+        const query = `${REMOTE_QUERY}&generation=1&ledgerIncarnationId=${LEDGER}`
+        const response = await request({ method: 'GET', path: `${imagePath}/7?${query}` })
+        expect(response.status).toBe(200)
+        expect(response.headers.get('content-type')).toBe('image/png')
+        expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes)
+        expect(calls.tail.at(-1)).toEqual({
+          scopeRef: SCOPE_REF,
+          laneRef: 'main',
+          hostSessionId: HOST_SESSION_ID,
+          generation: 1,
+          eventKind: 'turn.tool_result',
+          beforeHrcSeq: 8,
+          limit: 1,
+          ledgerIncarnationId: LEDGER,
+        })
+        for (const path of [
+          `${imagePath}/8?${query}`,
+          `${imagePath}/7?${query.replace(LEDGER, 'retired-ledger')}`,
+          `${imagePath}/7?${query.replace('generation=1', 'generation=2')}`,
+        ]) {
+          expect((await request({ method: 'GET', path })).status).toBe(404)
+        }
+      },
+      { hrcClient: client, collaborationLedger: emptyLedger }
+    )
+    expect(calls.forbidden).toEqual([])
+  })
+
   test('health advertises remote timeline/history only when HRC declares it', async () => {
     for (const capability of [true, false]) {
       const { client } = remoteHomeClient({ capability })

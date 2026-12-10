@@ -17,6 +17,7 @@ import {
   MobileTimelineSourceViewUnavailableError,
 } from '../mobile-timeline-errors.js'
 import { createMobileTimelineProjector } from '../mobile-timeline-projector.js'
+import { type MobileToolImageReference, readMobileToolImage } from '../mobile-tool-images.js'
 import { isRecord, readNonBlankStringField } from '../parsers/body.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { requireHrcClient } from './mobile-hrc.js'
@@ -67,6 +68,7 @@ export type MobileTimelineFrame = {
     toolUseId?: string | undefined
     status?: string | undefined
     payload?: unknown
+    image?: MobileToolImageReference | undefined
   }>
   actions: Array<{ actionId: string; label: string; enabled: boolean }>
   runId?: string | undefined
@@ -233,10 +235,12 @@ function primaryFrameBase(event: HrcLifecycleEvent, mode: MobileSessionMode) {
 
 export function projectPrimaryEvent(
   event: HrcLifecycleEvent,
-  mode: MobileSessionMode = 'interactive'
+  mode: MobileSessionMode = 'interactive',
+  ledgerIncarnationId?: string
 ): MobileTimelineFrame | undefined {
+  const toolResult = readMobileToolImage(event, ledgerIncarnationId)
   if (event.errorCode !== undefined) {
-    return projectFrame(event, mode)
+    return projectFrame({ ...event, payload: toolResult.payload }, mode)
   }
 
   const base = primaryFrameBase(event, mode)
@@ -287,20 +291,21 @@ export function projectPrimaryEvent(
       }
     }
     case 'turn.tool_result': {
-      const payload = isRecord(event.payload) ? event.payload : {}
+      const payload = isRecord(toolResult.payload) ? toolResult.payload : {}
       return {
         ...base,
         frameKind: 'tool_result',
         blocks: [
           {
             kind: 'tool_result',
-            text: toolText(event.payload),
+            text: toolText(toolResult.payload),
             toolName:
               readNonBlankStringField(payload, 'toolName') ??
               readNonBlankStringField(payload, 'tool'),
             toolUseId: readNonBlankStringField(payload, 'toolUseId'),
-            status: toolStatus(event.payload, 'success'),
-            payload: event.payload,
+            status: toolStatus(toolResult.payload, 'success'),
+            payload: toolResult.payload,
+            ...(toolResult.image === undefined ? {} : { image: toolResult.image.reference }),
           },
         ],
       }
@@ -380,8 +385,11 @@ function selectedThoughtText(
 }
 
 /** A managed thought is held at admission and displayed at the owner's proof anchor. */
-export function projectTimelineEvent(event: HrcLifecycleEvent): MobileTimelineFrame | undefined {
-  const primary = projectPrimaryEvent(event)
+export function projectTimelineEvent(
+  event: HrcLifecycleEvent,
+  ledgerIncarnationId?: string
+): MobileTimelineFrame | undefined {
+  const primary = projectPrimaryEvent(event, 'interactive', ledgerIncarnationId)
   const presentation = event.inputPresentation
   if (presentation === undefined) return primary
   if (presentation.kind === 'admission') {
@@ -571,8 +579,8 @@ export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: 
     store,
     hrcClient,
     collaborationLedger: deps.collaborationLedger,
-    projectHrc(event, matchedCollaboration) {
-      const projected = projectTimelineEvent(event)
+    projectHrc(event, ledgerIncarnationId, matchedCollaboration) {
+      const projected = projectTimelineEvent(event, ledgerIncarnationId)
       if (projected === undefined) return undefined
       const frame =
         matchedCollaboration === undefined

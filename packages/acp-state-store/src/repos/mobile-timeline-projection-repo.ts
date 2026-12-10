@@ -8,12 +8,13 @@ const MAX_SIGNED_64 = (1n << 63n) - 1n
  * T-07728 source-frontier contract. v1 rows carried admitted-atom positions in
  * place of reverse frontiers and are retired by migration rather than read.
  * v4 bounds standalone collaboration atoms to the exact generation lifetime.
+ * v7–v9 retire tool results that predate image references.
  */
-export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 4
+export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 7
 /** The same epoch coordinates, with HRC's input-presentation view bound to the epoch. */
-export const MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION = 5
+export const MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION = 8
 /** Classic HRC rows after input presentation reported a coverage gap. */
-export const MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION = 6
+export const MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION = 9
 
 export type MobileTimelineProjectionIdentity = {
   sessionRef: string

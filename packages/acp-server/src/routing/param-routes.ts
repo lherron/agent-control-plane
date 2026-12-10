@@ -86,6 +86,7 @@ import {
   handleMobileRevivalStatus,
 } from '../handlers/mobile-session-revival.js'
 import { handleMobileRestart, handleMobileRestartV2 } from '../handlers/mobile-sessions-restart.js'
+import { handleMobileToolImage } from '../handlers/mobile-tool-image.js'
 import { handleCancelRun } from '../handlers/runs-cancel.js'
 import { handleGetRun } from '../handlers/runs-get.js'
 import {
@@ -391,6 +392,11 @@ export function buildParamRoutes(): ParamRoute[] {
       'GET',
       '/v1/mobile/sessions/:hostSessionId/uploads/:uploadId',
       handleMobileImageRead
+    ),
+    createParamRoute(
+      'GET',
+      '/v1/mobile/sessions/:hostSessionId/images/:hrcSeq',
+      handleMobileToolImage
     ),
     createParamRoute('GET', '/v1/mobile/sessions/:hostSessionId/inputs', handleMobileInputList),
     createParamRoute(

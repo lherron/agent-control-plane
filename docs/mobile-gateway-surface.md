@@ -46,6 +46,7 @@ Routes:
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
 | `POST /v2/mobile/sessions/:hostSessionId/restart` | http | Fenced session restart, including a model and effort change. |
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
+| `GET /v1/mobile/sessions/:hostSessionId/images/:hrcSeq` | http | Fetch the raw image of an exact timeline tool result using its `ledgerIncarnationId`. |
 | `GET /v2/mobile/sessions` | http | Paginated session index. |
 | `GET /v2/mobile/sessions/:hostSessionId/revival?generation=N` | http | Read Continue and Recap eligibility for the exact selected host and generation. |
 | `POST /v2/mobile/sessions/:hostSessionId/revival` | http | Continue a retained native session or start a fresh recap of the selected reaped session. |
@@ -97,6 +98,22 @@ If HRC reports partial coverage during live follow, ACP sends a replacement
 snapshot on the same WebSocket and continues from that snapshot's high-water.
 Older cursors from the replaced epoch require a fresh snapshot. Healthy
 epochs omit the notice.
+
+### Session timeline images
+
+A tool-result block in `atom.payload.frame.blocks` can include
+`image: {hrcSeq, ledgerIncarnationId, toolUseId, mime, width, height, bytes}`.
+Use the exact host session that supplied the atom, including when reading
+an older generation. Pass the reference's `ledgerIncarnationId` as a query
+item on the image GET. For federated reads also pass the history selection's
+`sessionRef`, `generation` and `sourceKind=remote_runtime_projection`.
+
+The image GET uses the timeline's mobile bearer policy and returns raw PNG or
+JPEG with private immutable caching. It returns 404 when the selection,
+incarnation or sequence has no image. A temporarily unavailable session home
+returns a retryable 503. Timeline and history frames carry image metadata and
+retain sibling tool text. Claude Read supplies image bytes. The observed
+Codex image-view result carries a file path and has no image reference.
 
 ### Thread note images
 

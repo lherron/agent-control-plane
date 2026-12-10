@@ -66,7 +66,7 @@ const LIVE_ATOM_BATCH_LIMIT = 128
  * Response-contract version. It is part of page-receipt identity so a receipt
  * minted under one response shape can never satisfy a later one.
  */
-const MOBILE_HISTORY_RESPONSE_CONTRACT_VERSION = 2
+const MOBILE_HISTORY_RESPONSE_CONTRACT_VERSION = 3
 
 type MobileTimelinePage = {
   projectionEpoch: string
@@ -512,7 +512,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         ? matchedCollaboration
         : undefined
     const atom = stampHrcAtom(
-      deps.projectHrc(event, matched),
+      deps.projectHrc(event, projection.hrcLedgerIncarnationId, matched),
       projection.hrcLedgerIncarnationId,
       event
     )
