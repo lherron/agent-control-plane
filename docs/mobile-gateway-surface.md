@@ -182,14 +182,16 @@ with the same fields plus `note`, `outcome` and `coveredTasks`
 (`id`, `title`, `state`). The list excludes acceptance fixtures by default.
 Use `?fixtures=include` to see them.
 
-On the active mobile list (`?v=2`), open rows can include a `summary`
+On the active mobile list (`?v=2`), open rows include `summaryAvailability` and can include a `summary`
 with `statusKind` (`needs_you`, `working`, `waiting`, or `quiet`),
 `openTaskCount`, `workingTaskCount`, and up to three `tasks`.
 Each task has `taskId`, `title`, `state`, and a `seatStatus` of `busy`,
 `idle`, `inactive`, or null. Busy tasks sort first, followed by idle
-tasks. Both counts cover all open linked tasks. A row can omit its
-summary if the task or seat read is unavailable or the coverage changed
-during the request.
+tasks. Both counts cover all open linked tasks. Availability is `complete`
+when task, seat, and question coverage is known. `partial` retains the
+summary with confirmed task counts and seat status while question coverage
+is incomplete. `unavailable` omits the summary when the task or seat read
+is unavailable or the task coverage changed during the request.
 
 Use `GET /v1/mobile/c2/threads/:id?v=2` for owner-backed workspace detail.
 

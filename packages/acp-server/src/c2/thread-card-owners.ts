@@ -30,7 +30,13 @@ import {
 import { mapLimit } from './map-limit.js'
 import { seatRecord, vestaCompanionRecord } from './thread-bindings.js'
 import { projectThreadSeats, rankedThreadSeats } from './thread-projection.js'
-import { type Thread, listWorkstreams, missingThreadRecord, readThread } from './thread-records.js'
+import {
+  type Thread,
+  type ThreadExtensionLookup,
+  listWorkstreams,
+  missingThreadRecord,
+  readThread,
+} from './thread-records.js'
 
 const READ_CONCURRENCY = 8
 const OWNER_READ_MS = 3_000
@@ -48,7 +54,7 @@ class OwnerReadTimeout extends Error {
 }
 
 export function cardsDisplayDeadline(view: ThreadCardView) {
-  const budget = { list: 200, detail: DETAIL_READ_MS, drawer: OWNER_READ_MS }
+  const budget = { list: 175, detail: DETAIL_READ_MS, drawer: OWNER_READ_MS }
   return Date.now() + budget[view]
 }
 
@@ -141,11 +147,15 @@ export async function readCardReceipt(
 async function readGraph(
   work: WorkClient,
   thread: Thread,
-  projections: Promise<ReadonlyMap<string, TaskProjection>>
+  projections: Promise<ReadonlyMap<string, TaskProjection>>,
+  extensions?: ThreadExtensionLookup
 ): Promise<Graph> {
   const [byThread, [working, companion]] = await Promise.all([
     projections,
-    Promise.allSettled([seatRecord(work, thread.id), vestaCompanionRecord(work, thread.id)]),
+    Promise.allSettled([
+      seatRecord(work, thread.id, extensions),
+      vestaCompanionRecord(work, thread.id, extensions),
+    ]),
   ])
   const projection = byThread.get(thread.id)
   const matched = projection?.coverageEtag === thread.etag
@@ -530,7 +540,11 @@ function hasTaskIdentity(origin: Origin, graph: Graph) {
   return taskId !== undefined && graph.tasks.get(taskId)?.projectId === projectId
 }
 
-export async function readThreadCardGraphs(work: WorkClient, selected?: readonly Thread[]) {
+export async function readThreadCardGraphs(
+  work: WorkClient,
+  selected?: readonly Thread[],
+  extensions?: ThreadExtensionLookup
+) {
   const threads = (
     selected ?? (await listWorkstreams(work, { state: 'open', summary: true }))
   ).filter((thread) => thread.state === 'open' && THREAD_ID.test(thread.id))
@@ -542,7 +556,9 @@ export async function readThreadCardGraphs(work: WorkClient, selected?: readonly
         .then(({ workstreams }) => new Map(workstreams.map((row) => [row.workstreamId, row])))
         .catch(() => empty)
     : Promise.resolve(empty)
-  return mapLimit(threads, READ_CONCURRENCY, (thread) => readGraph(work, thread, projections))
+  return mapLimit(threads, READ_CONCURRENCY, (thread) =>
+    readGraph(work, thread, projections, extensions)
+  )
 }
 
 type JoinedCardsOptions = {

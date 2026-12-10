@@ -11,6 +11,10 @@ export class ThreadRequestError extends Error {
   }
 }
 export type Thread = Awaited<ReturnType<WorkClient['wrkq']['task']['show']>>
+export type ThreadExtensionLookup = (
+  threadId: string,
+  key: string
+) => { body: Record<string, unknown> } | null
 export const LANCE = 'agent:lance'
 export const TERMINAL = new Set(['completed', 'archived', 'cancelled', 'deleted'])
 export const THREAD_NOTE_IMAGE_LABEL = 'acp-thread-note-images'
@@ -62,17 +66,25 @@ export function knownRefusal(error: unknown): boolean {
     (error instanceof WorkRpcError && error.domainCode !== undefined)
   )
 }
-export async function threadNoteManifest(client: WorkClient, thread: Thread) {
+export async function threadNoteManifest(
+  client: WorkClient,
+  thread: Thread,
+  extensions?: ThreadExtensionLookup
+) {
   if (!thread.labels.includes(THREAD_NOTE_IMAGE_LABEL)) return undefined
-  const result = await unlessMissing(
-    client.wrkq.ext.show({
-      subject: { task: thread.id },
-      ns: 'acp',
-      kind: 'thread',
-      id: 'note-images',
-    })
-  )
-  return result?.ext.body?.['v'] === 1 ? result.ext.body : null
+  const extension = extensions
+    ? extensions(thread.id, 'note-images')
+    : (
+        await unlessMissing(
+          client.wrkq.ext.show({
+            subject: { task: thread.id },
+            ns: 'acp',
+            kind: 'thread',
+            id: 'note-images',
+          })
+        )
+      )?.ext
+  return extension?.body['v'] === 1 ? extension.body : null
 }
 
 export async function readThread(client: WorkClient, id: string): Promise<Thread> {

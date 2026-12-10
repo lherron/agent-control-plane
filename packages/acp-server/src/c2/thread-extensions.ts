@@ -6,6 +6,7 @@ import type { WorkClient } from '@wrkq/client'
 import {
   LANCE,
   type Thread,
+  type ThreadExtensionLookup,
   coveredTaskIds,
   list,
   record,
@@ -34,7 +35,30 @@ export async function workspaceExtension(
   return result?.ext ?? null
 }
 
-export function isFixtureMark(ext: Extension | null): boolean {
+/** Read the list's extension facts once; missing keys are known only after the last page. */
+export async function readThreadListExtensions(work: WorkClient): Promise<ThreadExtensionLookup> {
+  const records = new Map<string, Map<string, { body: Record<string, unknown> }>>()
+  let cursor: string | undefined
+  do {
+    const page = await work.wrkq.ext.listView({
+      ns: 'acp',
+      kind: 'thread',
+      limit: 500,
+      ...(cursor ? { cursor } : {}),
+    })
+    for (const row of page.items) {
+      if (row.subject.type !== 'task') continue
+      const subject = records.get(row.subject.id) ?? new Map()
+      subject.set(row.id, row)
+      records.set(row.subject.id, subject)
+    }
+    if (page.nextCursor && page.nextCursor === cursor) throw new Error('extension_cursor_repeated')
+    cursor = page.nextCursor
+  } while (cursor)
+  return (id, key) => records.get(id)?.get(key) ?? null
+}
+
+export function isFixtureMark(ext: Pick<Extension, 'body'> | null): boolean {
   const { body } = ext ?? {}
   return (
     body?.['v'] === 1 &&

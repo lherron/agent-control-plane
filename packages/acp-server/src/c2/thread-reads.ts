@@ -15,8 +15,17 @@ import {
   readExchanges,
   vestaScope,
 } from './thread-exchanges.js'
-import { THREAD_FIXTURE_LABEL, isFixtureMark, workspaceExtension } from './thread-extensions.js'
-import { readThreadListSummaries, timeThreadListRead } from './thread-list-summary.js'
+import {
+  THREAD_FIXTURE_LABEL,
+  isFixtureMark,
+  readThreadListExtensions,
+  workspaceExtension,
+} from './thread-extensions.js'
+import {
+  readThreadListRoster,
+  readThreadListSummaries,
+  timeThreadListRead,
+} from './thread-list-summary.js'
 import { threadNoteAttachments } from './thread-note-images.js'
 import { observeTrackedSeats } from './thread-observed-seat.js'
 import {
@@ -29,6 +38,7 @@ import {
 } from './thread-projection.js'
 import {
   type Thread,
+  type ThreadExtensionLookup,
   knownRefusal,
   listWorkstreams,
   missingThreadRecord,
@@ -78,15 +88,18 @@ async function visibleRows(
   work: WorkClient,
   threads: Thread[],
   includeObserved = false,
-  sharedInventory?: ReturnType<typeof readThreadSeatInventory>
+  shared?: {
+    inventory: ReturnType<typeof readThreadSeatInventory>
+    extensions: ThreadExtensionLookup | undefined
+  }
 ) {
   const now = Date.now()
   const [owned, registry] = await Promise.all([
-    mapLimit(threads, 8, (thread) => readSeatRecord(work, thread.id)),
+    mapLimit(threads, 8, (thread) => readSeatRecord(work, thread.id, shared?.extensions)),
     loadWrkqProjectRegistry(work),
   ])
   const hrc = ctx.host()
-  const inventory = sharedInventory ?? readThreadSeatInventory(hrc)
+  const inventory = shared?.inventory ?? readThreadSeatInventory(hrc)
   const [seats, runtimeInventory] = await Promise.all([
     projectThreadSeats(
       hrc,
@@ -173,13 +186,22 @@ async function visibleRows(
   })
 }
 
-async function visibleThreads(work: WorkClient, threads: Thread[], includeFixtures: boolean) {
+async function visibleThreads(
+  work: WorkClient,
+  threads: Thread[],
+  includeFixtures: boolean,
+  extensions?: ThreadExtensionLookup
+) {
   const visible = await mapLimit(threads, 8, async (thread) => {
-    if ((await threadNoteManifest(work, thread)) === null) return false
+    if ((await threadNoteManifest(work, thread, extensions)) === null) return false
     return (
       includeFixtures ||
       (!thread.labels.includes(THREAD_FIXTURE_LABEL) &&
-        !isFixtureMark(await workspaceExtension(work, thread.id, 'fixture')))
+        !isFixtureMark(
+          extensions
+            ? extensions(thread.id, 'fixture')
+            : await workspaceExtension(work, thread.id, 'fixture')
+        ))
     )
   })
   return threads.filter((_, index) => visible[index])
@@ -207,16 +229,24 @@ function activeBoundary(value: unknown): ActiveBoundary | null {
 }
 
 /** Open threads and those completed inside the window, oldest first. */
-async function activeThreads(work: WorkClient, includeFixtures: boolean) {
+async function activeThreads(
+  work: WorkClient,
+  includeFixtures: boolean,
+  extensionRead?: Promise<ThreadExtensionLookup | undefined>
+) {
   const oldestClosed = Date.now() - THREAD_WINDOW_MS
-  const threads = (await listWorkstreams(work))
+  const [workstreams, extensions] = await Promise.all([
+    listWorkstreams(work, extensionRead ? { summary: true } : {}),
+    extensionRead,
+  ])
+  const threads = workstreams
     .filter(
       (thread) =>
         thread.state === 'open' ||
         (thread.state === 'completed' && Date.parse(thread.completedAt ?? '') > oldestClosed)
     )
     .sort(compareActive)
-  return visibleThreads(work, threads, includeFixtures)
+  return visibleThreads(work, threads, includeFixtures, extensions)
 }
 
 export async function listThreads(
@@ -228,31 +258,53 @@ export async function listThreads(
   }
 ) {
   const work = await ctx.client()
+  if (!summary) {
+    const visible = await activeThreads(work, includeFixtures)
+    return visible.length ? visibleRows(ctx, work, visible, true) : []
+  }
+  const roster = readThreadListRoster(summary.logFields)
+  const extensionRead = timeThreadListRead(
+    'threadListExtensionsMs',
+    summary.logFields,
+    readThreadListExtensions(work)
+  ).catch(() => undefined)
   const visible = await timeThreadListRead(
     'threadListVisibilityMs',
-    summary?.logFields,
-    activeThreads(work, includeFixtures)
+    summary.logFields,
+    activeThreads(work, includeFixtures, extensionRead)
   )
   if (!visible.length) return []
-  const open = summary ? visible.filter((thread) => thread.state === 'open') : []
-  if (!summary || !open.length) return visibleRows(ctx, work, visible, true)
-
+  const open = visible.filter((thread) => thread.state === 'open')
   const inventory = readThreadSeatInventory(ctx.host())
+  const extensions = await extensionRead
   const [rows, summaries] = await Promise.all([
     timeThreadListRead(
       'threadListRowsMs',
       summary.logFields,
-      visibleRows(ctx, work, visible, true, inventory)
+      visibleRows(ctx, work, visible, true, { inventory, extensions })
     ),
-    readThreadListSummaries(work, open, inventory, summary.readCards, summary.logFields),
+    open.length
+      ? readThreadListSummaries(
+          work,
+          open,
+          inventory,
+          roster,
+          summary.readCards,
+          summary.logFields,
+          extensions
+        )
+      : undefined,
   ])
+  const available = [...(summaries?.values() ?? [])]
   summary.logFields?.({
     threadListOpenRows: open.length,
-    threadListSummaryRows: summaries.size,
+    threadListSummaryRows: available.filter((row) => row.summaryAvailability !== 'unavailable')
+      .length,
+    threadListPartialRows: available.filter((row) => row.summaryAvailability === 'partial').length,
   })
   return rows.map((row) => {
-    const summary = summaries.get(row.id)
-    return summary ? { ...row, summary } : row
+    const summary = summaries?.get(row.id)
+    return summary ? { ...row, ...summary } : row
   })
 }
 

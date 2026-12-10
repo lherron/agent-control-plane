@@ -45,6 +45,7 @@ export class SeatRestartRefusal extends Error {
 export class SeatRestartUnanswered extends Error {}
 
 class KernelProtocolError extends SeatRestartUnanswered {}
+export class KernelRequestTimeout extends SeatRestartUnanswered {}
 
 /** `seat-restart.handoff` is a literal, unkeyed prompt: the module answers with
  * the seat-input receipt, and an unanswered call may already have queued it. */
@@ -136,7 +137,7 @@ export async function callThreadListSeats(): Promise<unknown[]> {
         limit: 5_000,
         ...(after === null ? {} : { after }),
       },
-      200,
+      500,
       false
     )) as { rows?: unknown; next?: unknown; bootstrapping?: boolean } | null
     if (
@@ -164,7 +165,7 @@ function kernelCall(
         join(homedir(), 'praesidium/var/run/praesidium/kernel.sock')
     )
     const timeout = setTimeout(() => {
-      reject(new SeatRestartUnanswered('kernel request timed out'))
+      reject(new KernelRequestTimeout('kernel request timed out'))
       socket.destroy()
     }, timeoutMs)
     let sent = false

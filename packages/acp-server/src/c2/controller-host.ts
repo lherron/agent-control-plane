@@ -50,7 +50,7 @@ import {
   withinOwnerRead,
 } from './thread-card-owners.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
-import { type Thread, missingThreadRecord } from './thread-records.js'
+import { type Thread, type ThreadExtensionLookup, missingThreadRecord } from './thread-records.js'
 import { createThreads } from './threads.js'
 
 const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
@@ -65,7 +65,8 @@ export type C2Service = {
   act(raw: unknown): Promise<C2HttpResult>
   threadCards(
     threads: readonly Thread[],
-    view?: ThreadCardView
+    view?: ThreadCardView,
+    extensions?: ThreadExtensionLookup
   ): Promise<Map<string, WireThreadCards>>
   memberCards(cursor: string | null): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
@@ -208,7 +209,8 @@ function createC2Service(
     threads?: readonly Thread[],
     captureOrdinary?: (input: Input) => void,
     view?: ThreadCardView,
-    globalRead?: 'shared' | SnapshotPeerDiscovery
+    globalRead?: 'shared' | SnapshotPeerDiscovery,
+    extensions?: ThreadExtensionLookup
   ): Promise<ThreadCardsInput> {
     const deadline = view ? cardsDisplayDeadline(view) : undefined
     const read = <T>(pending: Promise<T>) =>
@@ -245,10 +247,12 @@ function createC2Service(
         threads,
         undefined,
         deadline,
-        globalRead && {
-          readGraphs: () => sharedGraphs(work),
-          ...(globalRead !== 'shared' && { snapshotPeers: globalRead }),
-        }
+        extensions
+          ? { readGraphs: () => readThreadCardGraphs(work, threads, extensions) }
+          : globalRead && {
+              readGraphs: () => sharedGraphs(work),
+              ...(globalRead !== 'shared' && { snapshotPeers: globalRead }),
+            }
       )
       if (await observed) return joined
       return {
@@ -433,9 +437,11 @@ function createC2Service(
   return {
     snapshot: snapshots.snapshot,
 
-    async threadCards(threads, view = 'drawer') {
+    async threadCards(threads, view, extensions) {
       const open = threads.filter((thread) => thread.state === 'open')
-      const input = open.length ? await joinedInput(open, undefined, view) : undefined
+      const input = open.length
+        ? await joinedInput(open, undefined, view ?? 'drawer', undefined, extensions)
+        : undefined
       const now = new Date().toISOString()
       return new Map(
         threads.map((thread) => {

@@ -2,7 +2,13 @@
 import type { WorkClient } from '@wrkq/client'
 import { THREAD_FIXTURE_LABEL, isFixtureMark, workspaceExtension } from './thread-extensions.js'
 import { dedicatedThreadId } from './thread-hrc.js'
-import { LANCE, type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
+import {
+  LANCE,
+  type Thread,
+  type ThreadExtensionLookup,
+  ThreadRequestError,
+  missingThreadRecord,
+} from './thread-records.js'
 
 export type SeatBinding = {
   scope: string
@@ -11,16 +17,24 @@ export type SeatBinding = {
   companion?: true
 }
 
-export async function readSeatRecord(client: WorkClient, id: string): Promise<SeatBinding | null> {
+export async function readSeatRecord(
+  client: WorkClient,
+  id: string,
+  extensions?: ThreadExtensionLookup
+): Promise<SeatBinding | null> {
   try {
-    const { ext } = await client.wrkq.ext.show({
-      subject: { task: id },
-      ns: 'acp',
-      kind: 'thread',
-      id: 'seat',
-    })
-    const scope = ext.body['scopeRef']
-    return typeof scope === 'string' && dedicatedThreadId(scope) === id
+    const ext = extensions
+      ? extensions(id, 'seat')
+      : (
+          await client.wrkq.ext.show({
+            subject: { task: id },
+            ns: 'acp',
+            kind: 'thread',
+            id: 'seat',
+          })
+        ).ext
+    const scope = ext?.body['scopeRef']
+    return ext && typeof scope === 'string' && dedicatedThreadId(scope) === id
       ? {
           scope,
           mobileInitial: ext.body['mobileInitial'] === true,
@@ -32,15 +46,23 @@ export async function readSeatRecord(client: WorkClient, id: string): Promise<Se
     throw error
   }
 }
-export async function seatRecord(client: WorkClient, id: string): Promise<string | null> {
-  return (await readSeatRecord(client, id))?.scope ?? null
+export async function seatRecord(
+  client: WorkClient,
+  id: string,
+  extensions?: ThreadExtensionLookup
+): Promise<string | null> {
+  return (await readSeatRecord(client, id, extensions))?.scope ?? null
 }
 
 export function threadVestaScope(id: string): string {
   return `agent:vesta:project:c2:task:${id}`
 }
-export async function vestaCompanionRecord(work: WorkClient, id: string) {
-  const ext = await workspaceExtension(work, id, 'vesta')
+export async function vestaCompanionRecord(
+  work: WorkClient,
+  id: string,
+  extensions?: ThreadExtensionLookup
+) {
+  const ext = extensions ? extensions(id, 'vesta') : await workspaceExtension(work, id, 'vesta')
   const scope = threadVestaScope(id)
   if (!ext) return null
   if (ext.body['v'] !== 1 || ext.body['role'] !== 'companion' || ext.body['scopeRef'] !== scope)

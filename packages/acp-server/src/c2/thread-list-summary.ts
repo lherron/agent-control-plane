@@ -2,15 +2,27 @@ import type { WorkClient } from '@wrkq/client'
 import { parseScopeRef } from 'agent-scope'
 import { isTerminalRuntimeStatus } from 'hrc-core'
 import type { RequestLogFields } from '../routing/route-context.js'
-import { callThreadListSeats } from '../seat-restart-client.js'
+import { KernelRequestTimeout, callThreadListSeats } from '../seat-restart-client.js'
 import type { C2Service } from './controller-host.js'
 import { withinOwnerRead } from './thread-card-owners.js'
 import type { readThreadSeatInventory } from './thread-projection.js'
-import { type Thread, record } from './thread-records.js'
+import { type Thread, type ThreadExtensionLookup, record } from './thread-records.js'
 import { threadStatus } from './thread-status.js'
 
 type Inventory = Awaited<ReturnType<typeof readThreadSeatInventory>>
 type Seat = Record<string, unknown> & { scopeRef: string }
+type ReadStatus = ReturnType<typeof threadStatus>
+type SummaryRow =
+  | { summaryAvailability: 'unavailable' }
+  | {
+      summaryAvailability: 'complete' | 'partial'
+      summary: {
+        statusKind: ReadStatus['kind']
+        openTaskCount: number
+        workingTaskCount: number
+        tasks: Pick<ReadStatus['rows'][number], 'taskId' | 'title' | 'state' | 'seatStatus'>[]
+      }
+    }
 const LIST_OWNER_MS = 200
 const ROSTER_REFRESH_MS = 750
 const ROSTER_MAX_AGE_MS = 2_000
@@ -26,8 +38,8 @@ function readRoster() {
         rosterSnapshot = { seats, readAt: now }
         return seats
       })
-      .catch(() => {
-        rosterSnapshot = undefined
+      .catch((error: unknown) => {
+        if (!(error instanceof KernelRequestTimeout)) rosterSnapshot = undefined
         return undefined
       })
       .finally(() => {
@@ -37,6 +49,14 @@ function readRoster() {
   return rosterSnapshot && age < ROSTER_MAX_AGE_MS
     ? Promise.resolve(rosterSnapshot.seats)
     : Promise.resolve(refreshingRoster)
+}
+
+export function readThreadListRoster(logFields: ((fields: RequestLogFields) => void) | undefined) {
+  return timeThreadListRead(
+    'threadListRosterMs',
+    logFields,
+    withinOwnerRead(readRoster(), Date.now() + LIST_OWNER_MS)
+  ).catch(() => undefined)
 }
 
 function scopeTask(scopeRef: string) {
@@ -96,8 +116,10 @@ export async function readThreadListSummaries(
   work: WorkClient,
   open: readonly Thread[],
   inventory: Promise<Inventory>,
+  rosterRead: ReturnType<typeof readThreadListRoster>,
   readCards: C2Service['threadCards'] | undefined,
-  logFields: ((fields: RequestLogFields) => void) | undefined
+  logFields: ((fields: RequestLogFields) => void) | undefined,
+  extensions?: ThreadExtensionLookup
 ) {
   const deadline = Date.now() + LIST_OWNER_MS
   const measure = <T>(field: string, read: Promise<T>) =>
@@ -107,30 +129,32 @@ export async function readThreadListSummaries(
       'threadListTasksMs',
       work.wrkq.workstream.taskSummary({ workstreamIds: open.map(({ id }) => id) })
     ),
-    measure('threadListRosterMs', readRoster()),
+    rosterRead,
     readCards &&
-      timeThreadListRead('threadListCardsMs', logFields, readCards(open, 'list')).catch(
+      timeThreadListRead('threadListCardsMs', logFields, readCards(open, 'list', extensions)).catch(
         () => undefined
       ),
     inventory,
   ])
   const { byScope, byTask } = indexSeats(roster ?? [], runtimeInventory)
   const linkedById = new Map((linked?.workstreams ?? []).map((row) => [row.workstreamId, row]))
-  return new Map(
-    open.flatMap((thread) => {
+  return new Map<string, SummaryRow>(
+    open.map((thread) => {
       const coverage = linkedById.get(thread.id)
-      if (!roster || coverage?.coverageEtag !== thread.etag) return []
+      if (!roster || coverage?.coverageEtag !== thread.etag)
+        return [thread.id, { summaryAvailability: 'unavailable' }]
       const candidates = new Map<string, Seat>()
       for (const task of coverage.active) {
         const claimed = task.claimedScope && byScope.get(task.claimedScope)
         if (claimed) candidates.set(claimed.scopeRef, claimed)
         for (const seat of byTask.get(task.id) ?? []) candidates.set(seat.scopeRef, seat)
       }
+      const threadCards = cards?.get(thread.id)
       const status = threadStatus(
         coverage.active,
         [...candidates.values()],
         runtimeInventory,
-        cards?.get(thread.id),
+        threadCards,
         undefined
       )
       const tasks = status.rows
@@ -141,15 +165,16 @@ export async function readThreadListSummaries(
             (b.seatStatus ? seatRank[b.seatStatus] : 2)
         )
       return [
-        [
-          thread.id,
-          {
+        thread.id,
+        {
+          summaryAvailability: threadCards?.status === 'ready' ? 'complete' : 'partial',
+          summary: {
             statusKind: status.kind,
             openTaskCount: tasks.length,
             workingTaskCount: tasks.filter(({ seatStatus }) => seatStatus === 'busy').length,
             tasks: tasks.slice(0, 3),
           },
-        ] as const,
+        },
       ]
     })
   )
