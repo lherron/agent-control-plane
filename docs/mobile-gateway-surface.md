@@ -68,6 +68,21 @@ Routes:
 | `POST /v1/mobile/auth/devices/revoke` | http | Loopback-only. Revoke one device's bearer token. |
 | `POST /v1/mobile/auth/enforce` | http | Loopback-only. Arm/disarm bearer enforcement. |
 
+### Session timeline coverage
+
+If HRC reports partial input presentation, ACP uses its classic timeline
+projection for that generation and HRC ledger. The WebSocket snapshot's
+`history` and the HTTP history response include optional
+`inputPresentationGap: {reason: "input_presentation_incomplete", message: "Some input details are unavailable."}`.
+This notice applies to the projection epoch. Its fields carry no source
+position. Canonical atoms and the history high-water remain the source of
+reconnect progress.
+
+If HRC reports partial coverage during live follow, ACP sends a replacement
+snapshot on the same WebSocket and continues from that snapshot's high-water.
+Older cursors from the replaced epoch require a fresh snapshot. Healthy
+epochs omit the notice.
+
 ### Thread note images
 
 Use the same create `requestId` to stage each image and submit the thread.

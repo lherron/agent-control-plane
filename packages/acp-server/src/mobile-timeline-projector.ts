@@ -7,6 +7,7 @@ import type {
   MobileTimelineProjectionRepo,
 } from 'acp-state-store'
 import {
+  MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION,
   MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION,
   MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
   MobileTimelineProjectionCorruptError,
@@ -43,6 +44,8 @@ import {
 } from './mobile-timeline-scan.js'
 import {
   type ClosedSources,
+  INPUT_PRESENTATION_GAP,
+  MobileTimelineInputPresentationGapError,
   type MobileTimelineProjectorIdentity,
   type TimelineProducers,
   type TimelineSourceContract,
@@ -72,6 +75,7 @@ type MobileTimelinePage = {
   hasMoreBefore: boolean
   highWater: { hrcSeq: number; messageSeq: number }
   resetReason?: string | undefined
+  inputPresentationGap?: typeof INPUT_PRESENTATION_GAP | undefined
 }
 
 type ProjectorDeps = TimelineProducers &
@@ -86,7 +90,8 @@ function hasSupportedTimelineContract(
 ): projection is BoundProjection {
   return (
     projection.contractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION ||
-    projection.contractVersion === MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+    projection.contractVersion === MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION ||
+    projection.contractVersion === MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
   )
 }
 
@@ -104,6 +109,12 @@ function options(input: Partial<ScanLimits> = {}): ScanLimits {
     throw new RangeError(`timeline byte ceiling must be from 1 through ${DEFAULT_MAX_BYTES}`)
   }
   return { target, maxAtoms, maxBytes }
+}
+
+function presentationGap(projection: MobileTimelineProjectionRecord) {
+  return projection.contractVersion === MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
+    ? { inputPresentationGap: INPUT_PRESENTATION_GAP }
+    : {}
 }
 
 export function createMobileTimelineProjector(deps: ProjectorDeps) {
@@ -176,6 +187,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       olderCursor: hasMoreBefore ? cursorFor(projection, nextBoundary) : null,
       hasMoreBefore,
       highWater: { hrcSeq: projection.hrcNewestSeq, messageSeq: projection.messageNewestSeq },
+      ...presentationGap(projection),
       ...(resetReason !== undefined ? { resetReason } : {}),
     }
   }
@@ -241,19 +253,35 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     )
   }
 
-  async function openUnlocked(request: MobileTimelineProjectorIdentity, config: ScanLimits) {
-    const sources = await readRecentSources(deps, request, Math.min(config.maxAtoms, config.target))
+  async function openUnlocked(
+    request: MobileTimelineProjectorIdentity,
+    config: ScanLimits,
+    requiredFallbackIncarnation?: string
+  ): Promise<MobileTimelinePage> {
+    let active: MobileTimelineProjectionRecord | undefined
+    let corrupt = false
+    try {
+      active = deps.store.getActive(request)
+    } catch (error) {
+      if (!(error instanceof MobileTimelineProjectionCorruptError)) throw error
+      corrupt = true
+    }
+    const fallbackIncarnation =
+      requiredFallbackIncarnation ??
+      (active?.contractVersion === MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
+        ? active.hrcLedgerIncarnationId
+        : undefined)
+    const sources = await readRecentSources(
+      deps,
+      request,
+      Math.min(config.maxAtoms, config.target),
+      fallbackIncarnation === undefined
+        ? undefined
+        : { incarnation: fallbackIncarnation, required: requiredFallbackIncarnation !== undefined }
+    )
     // Fetch bounds after capturing the WRKQ head that caps all reads below.
     const identity = await refreshLifetime(request)
-    let active: MobileTimelineProjectionRecord | undefined
-    try {
-      active = deps.store.getActive(identity)
-    } catch (error) {
-      if (error instanceof MobileTimelineProjectionCorruptError) {
-        return replaceFromRecent(identity, config, sources, 'projection_corrupt')
-      }
-      throw error
-    }
+    if (corrupt) return replaceFromRecent(identity, config, sources, 'projection_corrupt')
     if (active === undefined) return replaceFromRecent(identity, config, sources)
     if (!hasSupportedTimelineContract(active)) {
       return replaceFromRecent(identity, config, sources, 'projection_version_changed')
@@ -359,7 +387,10 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     return deps.store.hasOrdinal(active.projectionEpoch, value)
   }
 
-  function replayReceipt(receipt: MobileTimelinePageReceipt): MobileTimelinePage {
+  function replayReceipt(
+    receipt: MobileTimelinePageReceipt,
+    projection: BoundProjection
+  ): MobileTimelinePage {
     const atoms = deps.store.listByAtomIds(receipt.projectionEpoch, receipt.atomIds)
     atoms.forEach((atom, index) => {
       if (atom.timelineOrdinal !== receipt.timelineOrdinals[index]) {
@@ -377,6 +408,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         hrcSeq: receipt.highWaterHrcSeq,
         messageSeq: receipt.highWaterMessageSeq,
       },
+      ...presentationGap(projection),
       ...(receipt.resetReason !== null ? { resetReason: receipt.resetReason } : {}),
     }
   }
@@ -394,7 +426,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       responseContractVersion: MOBILE_HISTORY_RESPONSE_CONTRACT_VERSION,
     }
     const recorded = deps.store.getPageReceipt(receiptKey)
-    if (recorded !== undefined) return replayReceipt(recorded)
+    if (recorded !== undefined) return replayReceipt(recorded, active)
 
     const identity = await refreshLifetime(request)
     if (crossedLifetime(identity, active)) {
@@ -526,7 +558,18 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
   return {
     open(identity: MobileTimelineProjectorIdentity, input: Partial<ScanLimits> = {}) {
       const config = options(input)
-      return serialize(identity, () => openUnlocked(identity, config))
+      return serialize(identity, async () => {
+        try {
+          return await openUnlocked(identity, config)
+        } catch (error) {
+          if (!(error instanceof MobileTimelineInputPresentationGapError)) throw error
+          return openUnlocked(identity, config, error.ledgerIncarnationId)
+        }
+      })
+    },
+
+    openFallback(identity: MobileTimelineProjectorIdentity, ledgerIncarnationId: string) {
+      return serialize(identity, () => openUnlocked(identity, options(), ledgerIncarnationId))
     },
 
     page(
@@ -535,7 +578,17 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       input: Partial<ScanLimits> = {}
     ) {
       const config = options(input)
-      return serialize(identity, () => pageUnlocked(identity, token, config))
+      return serialize(identity, async () => {
+        try {
+          return await pageUnlocked(identity, token, config)
+        } catch (error) {
+          if (!(error instanceof MobileTimelineInputPresentationGapError)) throw error
+          await openUnlocked(identity, config, error.ledgerIncarnationId)
+          throw new MobileTimelineCursorInvalidError(
+            'HRC input presentation coverage changed; reopen the timeline'
+          )
+        }
+      })
     },
 
     decodeAndValidateCursor(token: string, identity: MobileTimelineProjectorIdentity) {

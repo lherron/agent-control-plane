@@ -704,6 +704,9 @@ export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
       olderCursor: page.olderCursor,
       hasMoreBefore: page.hasMoreBefore,
       snapshotHighWater: page.highWater,
+      ...(page.inputPresentationGap !== undefined
+        ? { inputPresentationGap: page.inputPresentationGap }
+        : {}),
       ...(page.resetReason !== undefined ? { resetReason: page.resetReason } : {}),
       // Transitional compatibility for T-07720: the new atom contract is
       // authoritative, while current clients can still paint the same frames.
@@ -722,7 +725,7 @@ export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
     if (refusal !== undefined) return json({ ok: false, retryable: true, ...refusal }, 503)
     if (error instanceof MobileTimelineSourceViewUnavailableError) {
       return json(
-        { ok: false, retryable: true, code: error.code, message: error.message },
+        { ok: false, retryable: false, code: error.code, message: error.message },
         error.status
       )
     }

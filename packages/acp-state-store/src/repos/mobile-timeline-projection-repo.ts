@@ -12,6 +12,8 @@ const MAX_SIGNED_64 = (1n << 63n) - 1n
 export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 4
 /** The same epoch coordinates, with HRC's input-presentation view bound to the epoch. */
 export const MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION = 5
+/** Classic HRC rows after input presentation reported a coverage gap. */
+export const MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION = 6
 
 export type MobileTimelineProjectionIdentity = {
   sessionRef: string
@@ -285,6 +287,7 @@ export class MobileTimelineProjectionRepo {
     contractVersion?:
       | typeof MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION
       | typeof MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+      | typeof MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
       | undefined
     hrcLedgerIncarnationId: string
     wrkqLedgerIncarnationId: string

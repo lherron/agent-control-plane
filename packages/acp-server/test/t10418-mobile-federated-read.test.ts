@@ -65,6 +65,7 @@ function remoteHomeClient(input: {
   capability: boolean
   homeHostSessionId?: string
   follow?: unknown[]
+  plainFollow?: unknown[]
   inputPresentation?: HrcInputPresentationCoverage
 }): { client: AcpHrcClient; calls: Calls } {
   const calls: Calls = { continuity: [], tail: [], runs: [], follow: [], forbidden: [] }
@@ -123,7 +124,9 @@ function remoteHomeClient(input: {
     watchBoundedEvents: (options: Record<string, unknown>) => {
       calls.follow.push(options)
       return (async function* () {
-        for (const record of input.follow ?? []) yield record
+        const records =
+          options['inputPresentation'] === undefined ? input.plainFollow : input.follow
+        for (const record of records ?? []) yield record
       })()
     },
   } as unknown as AcpHrcClient
@@ -169,7 +172,64 @@ async function openTimeline(client: AcpHrcClient, query: string) {
 const REMOTE_QUERY = `sourceKind=remote_runtime_projection&sessionRef=${encodeURIComponent(SESSION_REF)}`
 
 describe('T-10418 remote timeline', () => {
-  test('fences the home view in ready and stops on coverage loss before later rows', async () => {
+  test('serves a plain snapshot and follows after partial coverage without closing the socket', async () => {
+    const ready = {
+      type: 'ready',
+      ledgerIncarnationId: LEDGER,
+      acceptedAfterHrcSeq: 7,
+      replayHeadHrcSeq: 8,
+    }
+    const next = { type: 'event', ledgerIncarnationId: LEDGER, event: event(8) }
+    for (const lossAt of ['tail', 'ready', 'follow'] as const) {
+      const { client, calls } = remoteHomeClient({
+        capability: true,
+        inputPresentation: { version: 'v1', coverage: lossAt === 'tail' ? 'partial' : 'complete' },
+        follow: [
+          {
+            ...ready,
+            inputPresentation: {
+              version: 'v1',
+              coverage: lossAt === 'ready' ? 'partial' : 'complete',
+            },
+          },
+          {
+            type: 'gap',
+            ledgerIncarnationId: LEDGER,
+            reason: 'input_presentation_incomplete',
+            afterHrcSeq: 7,
+            beforeHrcSeq: 7,
+          },
+        ],
+        plainFollow: [ready, next],
+      })
+      const { sent, closes } = await openTimeline(client, REMOTE_QUERY)
+      const snapshots = sent.filter((envelope) => envelope['type'] === 'snapshot')
+      expect(snapshots).toHaveLength(lossAt === 'tail' ? 1 : 2)
+      expect(snapshots.at(-1)?.['history']).toMatchObject({
+        inputPresentationGap: {
+          reason: 'input_presentation_incomplete',
+          message: 'Some input details are unavailable.',
+        },
+        atoms: [{ sourceKind: 'hrc', sourceSeq: 7 }],
+      })
+      expect(sent.find((envelope) => envelope['type'] === 'atom')).toMatchObject({
+        projectionEpoch: snapshots.at(-1)?.['projectionEpoch'],
+        atom: { sourceKind: 'hrc', sourceSeq: 8 },
+      })
+      expect(calls.follow.at(-1)).toMatchObject({
+        afterSeq: 7,
+        ledgerIncarnationId: LEDGER,
+        scopeRef: SCOPE_REF,
+        laneRef: 'main',
+        hostSessionId: HOST_SESSION_ID,
+        generation: 1,
+      })
+      expect(calls.follow.at(-1)?.['inputPresentation']).toBeUndefined()
+      expect(closes).toEqual([{ code: 1012, reason: 'timeline stream ended' }])
+    }
+  })
+
+  test('fences the home view in ready and never admits records after a coverage gap', async () => {
     const complete = { version: 'v1', coverage: 'complete' } as const
     const ready = {
       type: 'ready',
@@ -191,7 +251,7 @@ describe('T-10418 remote timeline', () => {
       [[next], 0, 1013],
       [[ready, next], 0, 1012],
       [[{ ...ready, replayHeadHrcSeq: undefined, inputPresentation: complete }, next], 0, 1013],
-      [[{ ...ready, inputPresentation: { ...complete, coverage: 'partial' } }, next], 0, 1013],
+      [[{ ...ready, inputPresentation: { ...complete, coverage: 'partial' } }, next], 0, 1012],
       [[{ ...ready, inputPresentation: complete }, next, loss, later], 1, 1012],
     ] as const) {
       const { client, calls } = remoteHomeClient({
@@ -203,6 +263,9 @@ describe('T-10418 remote timeline', () => {
       expect(calls.follow[0]?.['inputPresentation']).toBe('v1')
       expect(sent.filter((envelope) => envelope['type'] === 'atom')).toHaveLength(live)
       expect(closes.at(-1)?.code).toBe(close)
+      if (close === 1013) {
+        expect(sent.at(-1)).toMatchObject({ code: 'timeline_unavailable', retryable: false })
+      }
     }
   })
 

@@ -114,7 +114,9 @@ export function projectorFixture(overrides: ProjectorOverrides = {}) {
           ledgerIncarnationId: hrcIncarnation,
           headHrcSeq: events.at(-1)?.hrcSeq ?? 0,
           truncated: matching.length > selected.length,
-          ...(view !== undefined ? { inputPresentation: view } : {}),
+          ...(options.inputPresentation !== undefined && view !== undefined
+            ? { inputPresentation: view }
+            : {}),
         }
       },
     },

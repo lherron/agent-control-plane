@@ -8,10 +8,7 @@ import { expect, test } from 'bun:test'
 import type { HrcInputPresentation, HrcLifecycleEvent } from 'hrc-core'
 
 import { projectTimelineEvent } from '../src/handlers/mobile-timeline.js'
-import {
-  MobileTimelineCursorInvalidError,
-  MobileTimelineSourceViewUnavailableError,
-} from '../src/mobile-timeline-errors.js'
+import { MobileTimelineCursorInvalidError } from '../src/mobile-timeline-errors.js'
 import { IDENTITY, event, withProjector } from './fixtures/mobile-timeline-projector.js'
 
 test('fresh pages check the home view with committed atoms and receipts survive until replacement', () =>
@@ -30,15 +27,6 @@ test('fresh pages check the home view with committed atoms and receipts survive 
     expect(fx.reads).toEqual(beforeReplay)
     await expect(fx.projector.page(IDENTITY, cursor, { target: 1 })).rejects.toBe(disconnected)
     await expect(fx.projector.open(IDENTITY)).rejects.toBe(disconnected)
-
-    fx.setView({ version: 'v1', coverage: 'partial' })
-    await expect(fx.projector.page(IDENTITY, cursor, { target: 1 })).rejects.toBeInstanceOf(
-      MobileTimelineSourceViewUnavailableError
-    )
-    await expect(fx.projector.open(IDENTITY)).rejects.toBeInstanceOf(
-      MobileTimelineSourceViewUnavailableError
-    )
-    expect(fx.state.mobileTimeline.getActive(IDENTITY)?.projectionEpoch).toBe(first.projectionEpoch)
 
     fx.setView({ version: 'v1', coverage: 'complete' })
     await expect(fx.projector.page(IDENTITY, cursor, { target: 1 })).rejects.toBeInstanceOf(
@@ -63,6 +51,43 @@ test('fresh pages check the home view with committed atoms and receipts survive 
     const classic = await fx.projector.open(IDENTITY)
     expect(classic.resetReason).toBe('input_presentation_view_changed')
     expect(classic.projectionEpoch).not.toBe(enriched.projectionEpoch)
+  }))
+
+test('partial history replaces the bound epoch and replays the same coverage notice', () =>
+  withProjector(async (fx) => {
+    fx.events.push(
+      event(1, 'older', '2026-08-30T01:00:01Z'),
+      event(2, 'newest', '2026-08-30T01:00:02Z')
+    )
+    fx.setView({ version: 'v1', coverage: 'complete' })
+    const complete = await fx.projector.open(IDENTITY, { target: 1 })
+    const oldCursor = complete.olderCursor!
+    expect(complete.inputPresentationGap).toBeUndefined()
+
+    fx.setView({ version: 'v1', coverage: 'partial' })
+    await expect(fx.projector.page(IDENTITY, oldCursor, { target: 1 })).rejects.toBeInstanceOf(
+      MobileTimelineCursorInvalidError
+    )
+    const fallback = await fx.projector.open(IDENTITY, { target: 1 })
+    expect(fallback.projectionEpoch).not.toBe(complete.projectionEpoch)
+    expect(fallback.inputPresentationGap?.reason).toBe('input_presentation_incomplete')
+    expect(fallback.atoms.map((atom) => atom.sourceSeq)).toEqual([2])
+    const cursor = fallback.olderCursor!
+    const page = await fx.projector.page(IDENTITY, cursor, { target: 1 })
+    expect(page.inputPresentationGap).toEqual(fallback.inputPresentationGap)
+    expect(page.atoms.map((atom) => atom.sourceSeq)).toEqual([1])
+    const reads = { ...fx.reads }
+    expect(await fx.projector.page(IDENTITY, cursor, { target: 1 })).toEqual(page)
+    expect(fx.reads).toEqual(reads)
+
+    fx.setView({ version: 'v1', coverage: 'complete' })
+    const stillFallback = await fx.projector.open(IDENTITY, { target: 1 })
+    expect(stillFallback.projectionEpoch).toBe(fallback.projectionEpoch)
+    expect(stillFallback.inputPresentationGap).toEqual(fallback.inputPresentationGap)
+    fx.replaceHrc()
+    const recovered = await fx.projector.open(IDENTITY, { target: 1 })
+    expect(recovered.projectionEpoch).not.toBe(fallback.projectionEpoch)
+    expect(recovered.inputPresentationGap).toBeUndefined()
   }))
 
 test('uses the same exact thought selector at admission and proof and preserves prompt identity', () => {

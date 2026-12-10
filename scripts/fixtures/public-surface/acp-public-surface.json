@@ -1670,6 +1670,7 @@
         "InputAttemptConflictError",
         "InputAttemptRepo",
         "InputQueueRepo",
+        "MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION",
         "MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION",
         "MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION",
         "MobileTimelineOrdinalExhaustedError",

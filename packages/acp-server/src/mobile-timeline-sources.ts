@@ -3,6 +3,7 @@ import type {
   MobileTimelineProjectionRecord,
 } from 'acp-state-store'
 import {
+  MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION,
   MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION,
   MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
 } from 'acp-state-store'
@@ -19,19 +20,34 @@ import {
 
 const PRODUCER_PAGE_LIMIT = 500
 
+export const INPUT_PRESENTATION_GAP = {
+  reason: 'input_presentation_incomplete',
+  message: 'Some input details are unavailable.',
+} as const
+
+/** Partial coverage on a v1 read within an already bound epoch. */
+export class MobileTimelineInputPresentationGapError extends Error {
+  constructor(readonly ledgerIncarnationId: string) {
+    super(INPUT_PRESENTATION_GAP.message)
+  }
+}
+
 export type TimelineSourceContract =
   | typeof MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION
   | typeof MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+  | typeof MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
 
 export function timelineSourceContract(
   confirmation: HrcInputPresentationCoverage | undefined
 ): TimelineSourceContract {
   if (confirmation === undefined) return MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION
-  if (confirmation?.version === 'v1' && confirmation.coverage === 'complete') {
-    return MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+  if (confirmation?.version === 'v1') {
+    if (confirmation.coverage === 'complete')
+      return MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
+    if (confirmation.coverage === 'partial') return MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
   }
   throw new MobileTimelineSourceViewUnavailableError(
-    'HRC input presentation coverage is incomplete'
+    'HRC returned unknown input presentation coverage'
   )
 }
 
@@ -128,10 +144,11 @@ async function readExactHrcTail(
   options: { limit: number; beforeHrcSeq?: number; ledgerIncarnationId?: string },
   expectedContract?: number
 ): Promise<{ tail: HrcEventTail; contractVersion: TimelineSourceContract }> {
+  const plain = expectedContract === MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
   const tail = await producers.hrcClient.tailEvents({
     ...generationFilter(identity),
     ...options,
-    inputPresentation: 'v1',
+    ...(plain ? {} : { inputPresentation: 'v1' }),
   })
   if (
     !Array.isArray(tail?.events) ||
@@ -151,15 +168,21 @@ async function readExactHrcTail(
   }
   const contractVersion = timelineSourceContract(tail.inputPresentation)
   if (
-    contractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION &&
-    tail.events.some((event) => event.inputPresentation !== undefined)
+    (plain && tail.inputPresentation !== undefined) ||
+    (contractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION &&
+      tail.events.some((event) => event.inputPresentation !== undefined))
   ) {
     throw new MobileTimelineSourceViewUnavailableError(
       'HRC returned input presentation without a confirmed view'
     )
   }
-  if (expectedContract !== undefined)
+  if (plain) return { tail, contractVersion: MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION }
+  if (expectedContract !== undefined) {
+    if (contractVersion === MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION) {
+      throw new MobileTimelineInputPresentationGapError(tail.ledgerIncarnationId)
+    }
     assertTimelineSourceContract(contractVersion, expectedContract)
+  }
   return { tail, contractVersion }
 }
 
@@ -177,15 +200,46 @@ export async function checkHistoryHrcView(
   )
 }
 
+type FallbackView = { incarnation: string; required: boolean }
+
+async function readRecentHrc(
+  producers: TimelineProducers,
+  identity: MobileTimelineProjectorIdentity,
+  limit: number,
+  fallback: FallbackView | undefined
+) {
+  if (fallback !== undefined) {
+    const plain = await readExactHrcTail(
+      producers,
+      identity,
+      {
+        limit,
+        ...(fallback.required ? { ledgerIncarnationId: fallback.incarnation } : {}),
+      },
+      MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
+    )
+    if (plain.tail.ledgerIncarnationId === fallback.incarnation) return plain
+  }
+  const recent = await readExactHrcTail(producers, identity, { limit })
+  if (recent.contractVersion !== MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION) return recent
+  return readExactHrcTail(
+    producers,
+    identity,
+    { limit, ledgerIncarnationId: recent.tail.ledgerIncarnationId },
+    MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
+  )
+}
+
 /** The newest rows of both producers; their heads cap every later read in the request. */
 export async function readRecentSources(
   producers: TimelineProducers,
   identity: MobileTimelineProjectorIdentity,
-  limit: number
+  limit: number,
+  fallback?: FallbackView
 ): Promise<ClosedSources> {
   const readLimit = Math.min(PRODUCER_PAGE_LIMIT, limit)
   const [{ tail, contractVersion }, wrkq] = await Promise.all([
-    readExactHrcTail(producers, identity, { limit: readLimit }),
+    readRecentHrc(producers, identity, readLimit, fallback),
     producers.collaborationLedger.pageMessagesByMember({
       memberRef: identity.memberRef,
       beforeMessageSeq: Number.MAX_SAFE_INTEGER,

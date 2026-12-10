@@ -1,4 +1,5 @@
 import {
+  MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION,
   MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
   MobileTimelineProjectionCorruptError,
 } from 'acp-state-store'
@@ -18,6 +19,7 @@ import {
 } from '../mobile-timeline-errors.js'
 import type { createMobileTimelineProjector } from '../mobile-timeline-projector.js'
 import {
+  INPUT_PRESENTATION_GAP,
   type MobileTimelineProjectorIdentity,
   assertTimelineSourceContract,
   timelineSourceContract,
@@ -78,6 +80,7 @@ export async function openMobileSessionWebSocket(
   let timelineWrkqLedgerIncarnationId: string | undefined
   let timelineIdentity: MobileTimelineProjectorIdentity | undefined
   let lastDeliveredOrdinal: string | null = null
+  let snapshotTimeline: ((fallbackIncarnation?: string) => Promise<void>) | undefined
 
   const closeFailedStream = (error: unknown): void => {
     if (abortController.signal.aborted) return
@@ -93,7 +96,7 @@ export async function openMobileSessionWebSocket(
       sendMobileJsonEnvelope(ws, {
         type: 'error',
         ...(refusal ?? { code: 'timeline_unavailable', message }),
-        retryable: true,
+        retryable: refusal !== undefined,
       })
       ws.close(1013, 'timeline unavailable')
     } else {
@@ -195,75 +198,75 @@ export async function openMobileSessionWebSocket(
         return remoteCurrentLifetime(hrcClient, target, current.generation)
       },
     }
-    activeTimelineProjector = mobileTimelineProjector(deps, hrcClient)
-    let projected: Awaited<ReturnType<typeof activeTimelineProjector.open>>
-    try {
-      projected = await activeTimelineProjector.open(timelineIdentity, { target: 50 })
-    } catch (error) {
-      closeFailedStream(error)
-      return
+    const projector = mobileTimelineProjector(deps, hrcClient)
+    const identity = timelineIdentity
+    const store = deps.stateStore.mobileTimeline
+    activeTimelineProjector = projector
+    snapshotTimeline = async (fallbackIncarnation) => {
+      const projected =
+        fallbackIncarnation === undefined
+          ? await projector.open(identity, { target: 50 })
+          : await projector.openFallback(identity, fallbackIncarnation)
+      if (abortController.signal.aborted) return
+      const activeProjection = store.getActive(identity)
+      if (activeProjection?.projectionEpoch !== projected.projectionEpoch) {
+        throw new MobileTimelineCursorInvalidError('timeline epoch changed before snapshot')
+      }
+      expectedProjectionEpoch = projected.projectionEpoch
+      timelineHrcLedgerIncarnationId = activeProjection.hrcLedgerIncarnationId
+      timelineContractVersion = activeProjection.contractVersion
+      timelineWrkqLedgerIncarnationId = activeProjection.wrkqLedgerIncarnationId
+      const frames = projected.atoms
+        .map((atom) => atom.payload['frame'])
+        .filter((frame): frame is MobileTimelineFrame => isRecord(frame))
+        .map((frame, index) => ({ ...frame, frameSeq: index + 1, sessionRef: sessionRefValue }))
+      const history = {
+        projectionEpoch: projected.projectionEpoch,
+        atoms: projected.atoms,
+        frames,
+        olderCursor: projected.olderCursor,
+        hasMoreBefore: projected.hasMoreBefore,
+        oldestCursor: {
+          hrcSeq: projected.atoms.find((atom) => atom.sourceKind === 'hrc')?.sourceSeq ?? 0,
+          messageSeq: projected.atoms.find((atom) => atom.sourceKind === 'wrkq')?.sourceSeq ?? 0,
+        },
+        newestCursor: projected.highWater,
+        ...(projected.resetReason !== undefined ? { resetReason: projected.resetReason } : {}),
+        ...(projected.inputPresentationGap !== undefined
+          ? { inputPresentationGap: projected.inputPresentationGap }
+          : {}),
+      }
+      liveFrameSeq = (history.frames.at(-1)?.frameSeq ?? 0) + 1
+      lastDeliveredOrdinal = projected.atoms.at(-1)?.timelineOrdinal ?? null
+      // Continue after the snapshot high-water. Client hints can advance the
+      // initial follow only; a replacement snapshot supplies its own baseline.
+      options.fromSeq =
+        fallbackIncarnation === undefined
+          ? Math.max(options.fromSeq ?? 0, history.newestCursor.hrcSeq)
+          : history.newestCursor.hrcSeq
+      fromMessageSeq =
+        fallbackIncarnation === undefined
+          ? Math.max(
+              Number.isFinite(fromMessageSeq) ? fromMessageSeq : 0,
+              history.newestCursor.messageSeq
+            )
+          : history.newestCursor.messageSeq
+      sendMobileJsonEnvelope(ws, {
+        type: 'snapshot',
+        session,
+        snapshotHighWater: history.newestCursor,
+        projectionEpoch: projected.projectionEpoch,
+        ...(projected.resetReason !== undefined ? { resetReason: projected.resetReason } : {}),
+        history,
+      })
     }
-    const activeProjection = await deps.stateStore.mobileTimeline.getActive(timelineIdentity)
-    if (activeProjection?.projectionEpoch !== projected.projectionEpoch) {
-      closeFailedStream(
-        new MobileTimelineCursorInvalidError('timeline epoch changed before snapshot')
-      )
-      return
-    }
-    expectedProjectionEpoch = projected.projectionEpoch
-    timelineHrcLedgerIncarnationId = activeProjection.hrcLedgerIncarnationId
-    timelineContractVersion = activeProjection.contractVersion
-    timelineWrkqLedgerIncarnationId = activeProjection.wrkqLedgerIncarnationId
-    const frames = projected.atoms
-      .map((atom) => atom.payload['frame'])
-      .filter((frame): frame is MobileTimelineFrame => isRecord(frame))
-      .map((frame, index) => ({ ...frame, frameSeq: index + 1, sessionRef: sessionRefValue }))
-    const history = {
-      projectionEpoch: projected.projectionEpoch,
-      atoms: projected.atoms,
-      frames,
-      olderCursor: projected.olderCursor,
-      hasMoreBefore: projected.hasMoreBefore,
-      oldestCursor: {
-        hrcSeq: projected.atoms.find((atom) => atom.sourceKind === 'hrc')?.sourceSeq ?? 0,
-        messageSeq: projected.atoms.find((atom) => atom.sourceKind === 'wrkq')?.sourceSeq ?? 0,
-      },
-      newestCursor: projected.highWater,
-      ...(projected.resetReason !== undefined ? { resetReason: projected.resetReason } : {}),
-    }
-    liveFrameSeq = (history.frames.at(-1)?.frameSeq ?? 0) + 1
-    lastDeliveredOrdinal = projected.atoms.at(-1)?.timelineOrdinal ?? null
-    // The snapshot establishes the baseline up to history.newestCursor. Advance
-    // the live follow cursors to that high-water so pumpEvents/pumpMessages do
-    // not re-emit already-snapshotted events/messages as fresh live frames
-    // (which would append stale, out-of-order content below the snapshot).
-    if (options.fromSeq === undefined || history.newestCursor.hrcSeq > options.fromSeq) {
-      options.fromSeq = history.newestCursor.hrcSeq
-    }
-    if (history.newestCursor.messageSeq > fromMessageSeq) {
-      fromMessageSeq = history.newestCursor.messageSeq
-    }
-    sendMobileJsonEnvelope(ws, {
-      type: 'snapshot',
-      session,
-      snapshotHighWater: history.newestCursor,
-      projectionEpoch: projected.projectionEpoch,
-      ...(projected.resetReason !== undefined ? { resetReason: projected.resetReason } : {}),
-      history,
-    })
   }
 
-  try {
-    if (kind === 'diagnostics') {
-      for await (const event of hrcClient.watch(options)) {
-        if (abortController.signal.aborted) break
-        sendMobileJsonEnvelope(ws, projectEvent(event))
-      }
-      return
-    }
-
+  async function followTimeline(): Promise<string | undefined> {
+    const cycle = new AbortController()
+    const signal = AbortSignal.any([abortController.signal, cycle.signal])
     const sendFrame = (frame: MobileTimelineFrame | undefined): void => {
-      if (frame === undefined || abortController.signal.aborted) return
+      if (frame === undefined || signal.aborted) return
       sendMobileJsonEnvelope(ws, {
         type: 'frame',
         frame: { ...frame, frameSeq: liveFrameSeq++ },
@@ -274,14 +277,14 @@ export async function openMobileSessionWebSocket(
       if (
         activeTimelineProjector === undefined ||
         expectedProjectionEpoch === undefined ||
-        abortController.signal.aborted
+        signal.aborted
       )
         return
       for (const atom of activeTimelineProjector.readLiveAtoms(
         expectedProjectionEpoch,
         lastDeliveredOrdinal
       )) {
-        if (abortController.signal.aborted) return
+        if (signal.aborted) return
         sendMobileJsonEnvelope(ws, {
           type: 'atom',
           projectionEpoch: atom.projectionEpoch,
@@ -346,7 +349,7 @@ export async function openMobileSessionWebSocket(
       }
       const messages: CollaborationMessage[] = []
       let afterMessageSeq = liveMessageFloor
-      while (!abortController.signal.aborted) {
+      while (!signal.aborted) {
         const page = await pageTimelineCollaboration(
           deps.collaborationLedger,
           {
@@ -355,7 +358,7 @@ export async function openMobileSessionWebSocket(
             expectedLedgerIncarnationId: timelineWrkqLedgerIncarnationId,
             limit: 500,
           },
-          abortController.signal
+          signal
         )
         messages.push(...page.messages)
         afterMessageSeq = page.messages.at(-1)?.messageSeq ?? afterMessageSeq
@@ -434,7 +437,7 @@ export async function openMobileSessionWebSocket(
       })
     }
 
-    abortController.signal.addEventListener(
+    signal.addEventListener(
       'abort',
       () => {
         for (const pending of pendingCollaborations.values()) clearTimeout(pending.timer)
@@ -444,7 +447,7 @@ export async function openMobileSessionWebSocket(
     )
 
     const followReady = Promise.withResolvers<boolean>()
-    const pumpEvents = async (): Promise<void> => {
+    const pumpEvents = async (): Promise<string | undefined> => {
       if (
         activeTimelineProjector === undefined ||
         timelineIdentity === undefined ||
@@ -453,6 +456,7 @@ export async function openMobileSessionWebSocket(
       )
         return
       const lane = splitSessionRef(timelineIdentity.sessionRef)
+      const plain = timelineContractVersion === MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
       let ready = false
       for await (const streamed of hrcClient.watchBoundedEvents({
         ledgerIncarnationId: timelineHrcLedgerIncarnationId,
@@ -461,10 +465,10 @@ export async function openMobileSessionWebSocket(
         laneRef: lane.laneRef.replace(/^lane:/, ''),
         hostSessionId: timelineIdentity.hostSessionId,
         generation: timelineIdentity.generation,
-        inputPresentation: 'v1',
-        signal: abortController.signal,
+        ...(plain ? {} : { inputPresentation: 'v1' }),
+        signal,
       })) {
-        if (abortController.signal.aborted) break
+        if (signal.aborted) break
         const record = streamed as RelayedBoundedEventRecord
         if (record.type === 'home_unreachable') {
           // T-10418 §5.6: the home relay ended; the client reconnects from its cursor.
@@ -493,10 +497,19 @@ export async function openMobileSessionWebSocket(
               'HRC event ledger changed; reopen the timeline'
             )
           }
-          assertTimelineSourceContract(
-            timelineSourceContract(record.inputPresentation),
-            timelineContractVersion
-          )
+          const contract = timelineSourceContract(record.inputPresentation)
+          if (plain) {
+            if (record.inputPresentation !== undefined) {
+              throw new MobileTimelineSourceViewUnavailableError(
+                'HRC returned input presentation on a plain timeline follow'
+              )
+            }
+          } else {
+            if (contract === MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION) {
+              return timelineHrcLedgerIncarnationId
+            }
+            assertTimelineSourceContract(contract, timelineContractVersion)
+          }
           ready = true
           const unsubscribe = activeTimelineProjector.subscribeLive(timelineIdentity, () => {
             try {
@@ -505,7 +518,7 @@ export async function openMobileSessionWebSocket(
               closeFailedStream(error)
             }
           })
-          abortController.signal.addEventListener('abort', unsubscribe, { once: true })
+          signal.addEventListener('abort', unsubscribe, { once: true })
           drainLiveAtoms()
           followReady.resolve(true)
           continue
@@ -521,6 +534,14 @@ export async function openMobileSessionWebSocket(
           return
         }
         if (record.type === 'gap') {
+          if (record.ledgerIncarnationId !== timelineHrcLedgerIncarnationId) {
+            throw new MobileTimelineCursorInvalidError(
+              'HRC event ledger changed; reopen the timeline'
+            )
+          }
+          if (ready && !plain && record.reason === INPUT_PRESENTATION_GAP.reason) {
+            return timelineHrcLedgerIncarnationId
+          }
           sendMobileErrorEnvelope(
             ws,
             'timeline_reset_required',
@@ -532,7 +553,7 @@ export async function openMobileSessionWebSocket(
         }
         if (
           !ready ||
-          (timelineContractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION &&
+          ((plain || timelineContractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION) &&
             record.event.inputPresentation !== undefined)
         ) {
           throw new MobileTimelineSourceViewUnavailableError(
@@ -546,7 +567,7 @@ export async function openMobileSessionWebSocket(
         }
         await processLiveEvent(record.event)
       }
-      if (abortController.signal.aborted) return
+      if (signal.aborted) return
       // The HRC stream ended without our abort (e.g. HRC restarted). The message
       // poll would keep the socket open and silent; close it so the client
       // reconnects from its cursor.
@@ -566,7 +587,7 @@ export async function openMobileSessionWebSocket(
       let expectedLedgerIncarnationId = timelineWrkqLedgerIncarnationId
       const waker = deps.commitWaker
       if (waker === undefined) throw new Error('wrkq commit waker is not configured')
-      while (!abortController.signal.aborted) {
+      while (!signal.aborted) {
         const token = await waker.token()
         const page = await pageTimelineCollaboration(
           deps.collaborationLedger,
@@ -576,24 +597,57 @@ export async function openMobileSessionWebSocket(
             ...(expectedLedgerIncarnationId !== undefined ? { expectedLedgerIncarnationId } : {}),
             limit: 500,
           },
-          abortController.signal
+          signal
         )
         expectedLedgerIncarnationId = page.ledgerIncarnationId
         for (const message of page.messages) {
-          if (abortController.signal.aborted) return
+          if (signal.aborted) return
           await processLiveMessage(message)
           afterMessageSeq = message.messageSeq
         }
         if (page.hasMoreAfter) continue
         afterMessageSeq = Math.max(afterMessageSeq, page.headMessageSeq)
-        await waker.wait(token, { signal: abortController.signal })
+        await waker.wait(token, { signal })
       }
     }
 
-    await Promise.all([
-      pumpEvents().finally(() => followReady.resolve(false)),
-      followReady.promise.then((ready) => (ready ? pumpMessages() : undefined)),
-    ])
+    try {
+      const [fallbackIncarnation] = await Promise.all([
+        pumpEvents().finally(() => {
+          cycle.abort()
+          followReady.resolve(false)
+        }),
+        followReady.promise.then(async (ready) => {
+          if (!ready) return
+          try {
+            await pumpMessages()
+          } catch (error) {
+            if (!signal.aborted) throw error
+          }
+        }),
+      ])
+      return fallbackIncarnation
+    } finally {
+      cycle.abort()
+      await liveMergeQueue
+    }
+  }
+
+  try {
+    if (kind === 'diagnostics') {
+      for await (const event of hrcClient.watch(options)) {
+        if (abortController.signal.aborted) break
+        sendMobileJsonEnvelope(ws, projectEvent(event))
+      }
+      return
+    }
+    if (snapshotTimeline === undefined) return
+    await snapshotTimeline()
+    if (abortController.signal.aborted) return
+    const fallbackIncarnation = await followTimeline()
+    if (fallbackIncarnation === undefined || abortController.signal.aborted) return
+    await snapshotTimeline(fallbackIncarnation)
+    if (!abortController.signal.aborted) await followTimeline()
   } catch (error) {
     closeFailedStream(error)
   }
