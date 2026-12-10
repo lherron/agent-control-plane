@@ -1,6 +1,7 @@
 /** What Lance reads about threads: the record, list rows, completed history, detail and the workspace. */
 import type { WorkClient } from '@wrkq/client'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
+import type { RequestLogFields } from '../routing/route-context.js'
 import { callWorkstreamSeats } from '../seat-restart-client.js'
 import { recognizedReadyRow } from './card-origins.js'
 import type { C2Service } from './controller-host.js'
@@ -15,6 +16,7 @@ import {
   vestaScope,
 } from './thread-exchanges.js'
 import { THREAD_FIXTURE_LABEL, isFixtureMark, workspaceExtension } from './thread-extensions.js'
+import { readThreadListSummaries, timeThreadListRead } from './thread-list-summary.js'
 import { threadNoteAttachments } from './thread-note-images.js'
 import { observeTrackedSeats } from './thread-observed-seat.js'
 import {
@@ -75,7 +77,8 @@ async function visibleRows(
   ctx: ThreadContext,
   work: WorkClient,
   threads: Thread[],
-  includeObserved = false
+  includeObserved = false,
+  sharedInventory?: ReturnType<typeof readThreadSeatInventory>
 ) {
   const now = Date.now()
   const [owned, registry] = await Promise.all([
@@ -83,7 +86,7 @@ async function visibleRows(
     loadWrkqProjectRegistry(work),
   ])
   const hrc = ctx.host()
-  const inventory = readThreadSeatInventory(hrc)
+  const inventory = sharedInventory ?? readThreadSeatInventory(hrc)
   const [seats, runtimeInventory] = await Promise.all([
     projectThreadSeats(
       hrc,
@@ -216,10 +219,41 @@ async function activeThreads(work: WorkClient, includeFixtures: boolean) {
   return visibleThreads(work, threads, includeFixtures)
 }
 
-export async function listThreads(ctx: ThreadContext, includeFixtures = false) {
+export async function listThreads(
+  ctx: ThreadContext,
+  includeFixtures = false,
+  summary?: {
+    readCards: ThreadCardsReader | undefined
+    logFields: ((fields: RequestLogFields) => void) | undefined
+  }
+) {
   const work = await ctx.client()
-  const visible = await activeThreads(work, includeFixtures)
-  return visible.length ? visibleRows(ctx, work, visible, true) : []
+  const visible = await timeThreadListRead(
+    'threadListVisibilityMs',
+    summary?.logFields,
+    activeThreads(work, includeFixtures)
+  )
+  if (!visible.length) return []
+  const open = summary ? visible.filter((thread) => thread.state === 'open') : []
+  if (!summary || !open.length) return visibleRows(ctx, work, visible, true)
+
+  const inventory = readThreadSeatInventory(ctx.host())
+  const [rows, summaries] = await Promise.all([
+    timeThreadListRead(
+      'threadListRowsMs',
+      summary.logFields,
+      visibleRows(ctx, work, visible, true, inventory)
+    ),
+    readThreadListSummaries(work, open, inventory, summary.readCards, summary.logFields),
+  ])
+  summary.logFields?.({
+    threadListOpenRows: open.length,
+    threadListSummaryRows: summaries.size,
+  })
+  return rows.map((row) => {
+    const summary = summaries.get(row.id)
+    return summary ? { ...row, summary } : row
+  })
 }
 
 type ThreadCardsReader = C2Service['threadCards']

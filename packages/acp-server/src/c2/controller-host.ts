@@ -37,6 +37,7 @@ import { createSnapshotCache } from './snapshot-cache.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
   type SnapshotPeerDiscovery,
+  type ThreadCardView,
   type ThreadCardsInput,
   cardsDisplayDeadline,
   checkThreadCardAdmission,
@@ -64,7 +65,7 @@ export type C2Service = {
   act(raw: unknown): Promise<C2HttpResult>
   threadCards(
     threads: readonly Thread[],
-    view?: 'detail' | 'drawer'
+    view?: ThreadCardView
   ): Promise<Map<string, WireThreadCards>>
   memberCards(cursor: string | null): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
@@ -206,7 +207,7 @@ function createC2Service(
   async function joinedInput(
     threads?: readonly Thread[],
     captureOrdinary?: (input: Input) => void,
-    view?: 'detail' | 'drawer',
+    view?: ThreadCardView,
     globalRead?: 'shared' | SnapshotPeerDiscovery
   ): Promise<ThreadCardsInput> {
     const deadline = view ? cardsDisplayDeadline(view) : undefined

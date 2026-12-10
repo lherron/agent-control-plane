@@ -122,10 +122,41 @@ export async function callWorkstreamSeats(
   }
 }
 
+/** Read projected seat facts across the list from a single document fence. */
+export async function callThreadListSeats(): Promise<unknown[]> {
+  const seats: unknown[] = []
+  let after: string | null = null
+  do {
+    const page = (await kernelCall(
+      'graph.query',
+      {
+        graph: 'praesidium',
+        type: 'seat',
+        fields: ['scopeRef', 'work', 'node', 'effectiveStatus', 'lastActivityAt'],
+        limit: 5_000,
+        ...(after === null ? {} : { after }),
+      },
+      200,
+      false
+    )) as { rows?: unknown; next?: unknown; bootstrapping?: boolean } | null
+    if (
+      !Array.isArray(page?.rows) ||
+      page.bootstrapping ||
+      !(page.next === null || (typeof page.next === 'string' && page.next !== after))
+    ) {
+      throw new KernelProtocolError('invalid or unavailable seat projection')
+    }
+    for (const row of page.rows) seats.push(row?.payload)
+    after = page.next
+  } while (after !== null)
+  return seats
+}
+
 function kernelCall(
   op: string,
   args: Record<string, unknown>,
-  timeoutMs = 40_000
+  timeoutMs = 40_000,
+  operator = true
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(
@@ -144,7 +175,7 @@ function kernelCall(
       const request = {
         id: 1,
         op,
-        args: { ...args, caller: { principalRef: 'agent:lance', via: 'acp' } },
+        args: operator ? { ...args, caller: { principalRef: 'agent:lance', via: 'acp' } } : args,
       }
       socket.write(`${JSON.stringify(request)}\n`)
     })

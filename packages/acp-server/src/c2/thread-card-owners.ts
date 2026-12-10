@@ -39,14 +39,17 @@ const SNAPSHOT_PEER_READ_MS = 750
 // workspace response within the mobile detail latency target.
 const DETAIL_READ_MS = 800
 
+export type ThreadCardView = 'detail' | 'drawer' | 'list'
+
 class OwnerReadTimeout extends Error {
   constructor() {
     super('member_read_timeout')
   }
 }
 
-export function cardsDisplayDeadline(view: 'detail' | 'drawer') {
-  return Date.now() + (view === 'detail' ? DETAIL_READ_MS : OWNER_READ_MS)
+export function cardsDisplayDeadline(view: ThreadCardView) {
+  const budget = { list: 200, detail: DETAIL_READ_MS, drawer: OWNER_READ_MS }
+  return Date.now() + budget[view]
 }
 
 export async function withinOwnerRead<T>(read: Promise<T>, deadline: number): Promise<T> {

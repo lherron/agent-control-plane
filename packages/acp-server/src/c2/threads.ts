@@ -36,7 +36,7 @@ export function createThreads(deps: ThreadsDeps) {
       wakeVestaForThought(ctx, ...args),
     workspace: (...args: Rest<typeof threadWorkspace>) => threadWorkspace(ctx, ...args),
     active: (...args: Rest<typeof activeThreadPage>) => activeThreadPage(ctx, ...args),
-    list: (includeFixtures = false) => listThreads(ctx, includeFixtures),
+    list: (...args: Rest<typeof listThreads>) => listThreads(ctx, ...args),
     completed: (cursor: string | null, includeFixtures: boolean) =>
       completedThreads(ctx, cursor, includeFixtures),
     detail: (id: string) => threadDetail(ctx, id),
