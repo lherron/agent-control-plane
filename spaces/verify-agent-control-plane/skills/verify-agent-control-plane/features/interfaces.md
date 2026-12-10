@@ -83,6 +83,7 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `route:POST /v2/mobile/fitkit/measurements/waive @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/foundry/jobs @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/projects @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/quota @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/attach-info @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/sessions/:hostSessionId/uploads @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/uploads/:uploadId @ packages/acp-server/src/routing/param-routes.ts`

@@ -87,6 +87,17 @@ export function callScheduleStatus(): Promise<unknown> {
   return kernelCall('schedule.status', {}, 3_000)
 }
 
+type QuotaResult = { accounts: unknown[]; notChecked: unknown[] }
+
+export async function callQuota(maxAge?: number): Promise<QuotaResult> {
+  const args = maxAge === undefined ? {} : { maxAge }
+  const result = (await kernelCall('quota.get', args, 10_000)) as QuotaResult | null
+  if (!Array.isArray(result?.accounts) || !Array.isArray(result.notChecked)) {
+    throw new KernelProtocolError('invalid quota.get result')
+  }
+  return result
+}
+
 export async function callWorkstreamSeats(
   id: string
 ): Promise<{ seats: unknown[]; feed: unknown[]; reason: string | null }> {

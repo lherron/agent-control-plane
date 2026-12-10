@@ -29,6 +29,7 @@ Routes:
 | Route | Kind | Purpose |
 |---|---|---|
 | `GET /v1/mobile/health` | http | Health/capability probe. |
+| `GET /v1/mobile/quota` | http | Read Codex, Claude, and Antigravity subscription quota from the local kernel. |
 | `GET /v1/mobile/pairing`, `POST /v1/mobile/pair` | http | Device pairing. |
 | `GET /v1/mobile/jobhunt/triage` | http | Forward to Jobhunt `GET /api/hunt/mobile/triage`. |
 | `GET /v1/mobile/jobhunt/leads/:id` | http | Forward to Jobhunt `GET /api/hunt/mobile/leads/:id`. |
@@ -67,6 +68,20 @@ Routes:
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
 | `POST /v1/mobile/auth/devices/revoke` | http | Loopback-only. Revoke one device's bearer token. |
 | `POST /v1/mobile/auth/enforce` | http | Loopback-only. Arm/disarm bearer enforcement. |
+
+### Subscription quota
+
+`GET /v1/mobile/quota` uses the shared mobile bearer gate. The HTTP 200
+body is the `result` object from `prae quota get --json`, with `accounts`
+and `notChecked` at the root. It includes provider-specific fields and all
+reported windows, including Antigravity's Gemini and Claude and GPT groups.
+
+The local kernel serves readings up to 60 seconds old by default. A client
+can send one `maxAge` query parameter with an integer from 10 to 3600 seconds.
+Pull to refresh uses `?maxAge=10`. An invalid age returns HTTP 400.
+A provider failure stays in its account in the HTTP 200 body. When the kernel
+has retained a good reading, the original `readAt` accompanies `errorAt`.
+A failed kernel call returns HTTP 503 with `quota_unavailable`.
 
 ### Session timeline coverage
 
