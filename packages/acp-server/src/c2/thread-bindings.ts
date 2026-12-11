@@ -54,8 +54,27 @@ export async function seatRecord(
   return (await readSeatRecord(client, id, extensions))?.scope ?? null
 }
 
+/** The default thread Vesta scope: a project-less thread's Vesta lives in c2. */
 export function threadVestaScope(id: string): string {
   return `agent:vesta:project:c2:task:${id}`
+}
+/** A Vesta seat dedicated to this thread, in whichever project it was placed or moved to. */
+export function isThreadVestaScope(scope: string | null | undefined, id: string): boolean {
+  return (
+    typeof scope === 'string' &&
+    scope.startsWith('agent:vesta:project:') &&
+    dedicatedThreadId(scope) === id
+  )
+}
+/** The thread's Vesta: its working seat when that is Vesta, else its companion, else the c2 default. */
+export async function resolveThreadVestaScope(
+  work: WorkClient,
+  id: string,
+  extensions?: ThreadExtensionLookup
+): Promise<string> {
+  const working = await seatRecord(work, id, extensions)
+  if (isThreadVestaScope(working, id)) return working as string
+  return (await vestaCompanionRecord(work, id, extensions)) ?? threadVestaScope(id)
 }
 export async function vestaCompanionRecord(
   work: WorkClient,
@@ -63,9 +82,14 @@ export async function vestaCompanionRecord(
   extensions?: ThreadExtensionLookup
 ) {
   const ext = extensions ? extensions(id, 'vesta') : await workspaceExtension(work, id, 'vesta')
-  const scope = threadVestaScope(id)
   if (!ext) return null
-  if (ext.body['v'] !== 1 || ext.body['role'] !== 'companion' || ext.body['scopeRef'] !== scope)
+  const scope = ext.body['scopeRef']
+  if (
+    ext.body['v'] !== 1 ||
+    ext.body['role'] !== 'companion' ||
+    typeof scope !== 'string' ||
+    !isThreadVestaScope(scope, id)
+  )
     throw new ThreadRequestError('vesta_binding_conflict', 409)
   return scope
 }
@@ -88,7 +112,7 @@ export async function bindVestaCompanion(work: WorkClient, id: string, scope: st
 export async function hasDedicatedThreadBinding(work: WorkClient, id: string, scope: string) {
   return (
     (await seatRecord(work, id)) === scope ||
-    (scope === threadVestaScope(id) && (await vestaCompanionRecord(work, id)) === scope)
+    (isThreadVestaScope(scope, id) && (await vestaCompanionRecord(work, id)) === scope)
   )
 }
 

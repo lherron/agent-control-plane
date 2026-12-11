@@ -22,6 +22,7 @@ import {
   threadDetail,
   threadWorkspace,
 } from './thread-reads.js'
+import { rebindThreadSeat } from './thread-rebind.js'
 import { reopenThread } from './thread-reopen.js'
 
 type Rest<F> = F extends (ctx: never, ...args: infer A) => unknown ? A : never
@@ -50,5 +51,6 @@ export function createThreads(deps: ThreadsDeps) {
     open: (selector: string, requestId: string) => openThread(ctx, selector, requestId),
     reopen: (...args: Rest<typeof reopenThread>) => reopenThread(ctx, ...args),
     close: (...args: Rest<typeof closeThread>) => closeThread(ctx, ...args),
+    rebind: (...args: Rest<typeof rebindThreadSeat>) => rebindThreadSeat(ctx, ...args),
   }
 }

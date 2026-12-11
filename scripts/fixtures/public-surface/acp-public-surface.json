@@ -126,6 +126,7 @@
       "POST /v1/c2/threads/:id/pins",
       "POST /v1/c2/threads/:id/proposals/accept",
       "POST /v1/c2/threads/:id/proposals/decline",
+      "POST /v1/c2/threads/:id/rebind",
       "POST /v1/c2/threads/:id/reopen",
       "POST /v1/c2/threads/:id/tasks/link",
       "POST /v1/c2/threads/:id/thoughts",
@@ -896,6 +897,23 @@
         "path": "acp c2 scope set"
       },
       {
+        "description": "a thread's own seat",
+        "options": [],
+        "path": "acp c2 thread"
+      },
+      {
+        "description": "move a thread's own seat to the same agent in another project (old seat idle)",
+        "options": [
+          "--actor",
+          "--if-match",
+          "--json",
+          "--seat",
+          "--server",
+          "--table"
+        ],
+        "path": "acp c2 thread rebind"
+      },
+      {
         "description": "send coordination messages",
         "options": [],
         "path": "acp message"
@@ -1051,6 +1069,8 @@
         "acp c2 scope",
         "acp c2 scope set",
         "acp c2 scope show",
+        "acp c2 thread",
+        "acp c2 thread rebind",
         "acp delivery",
         "acp delivery list-failed",
         "acp delivery retry",

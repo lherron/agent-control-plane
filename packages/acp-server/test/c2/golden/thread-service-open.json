@@ -275,6 +275,8 @@
         "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",
         "wrkq.ext.put([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\",\"body\":{\"v\":1,\"role\":\"companion\",\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"},\"ifMatch\":0,\"principalRef\":\"agent:lance\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok"
@@ -305,6 +307,8 @@
         "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok"
@@ -345,6 +349,7 @@
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
         "hrc.putSessionWork([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"work\":{\"kind\":\"workstream\",\"workstreamId\":\"W-00009\"},\"ifMatch\":1},\"agent:lance\"]) -> ok",
         "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"interactive\"}]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00009\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00009\"}]) -> ok"

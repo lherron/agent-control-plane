@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import type { WorkClient } from '@wrkq/client'
 import { writeLogLine } from 'acp-core'
 import { mapLimit } from './map-limit.js'
-import { seatRecord, threadVestaScope, vestaCompanionRecord } from './thread-bindings.js'
+import { resolveThreadVestaScope, seatRecord, vestaCompanionRecord } from './thread-bindings.js'
 import { mailThreadSeat } from './thread-bookmarks.js'
 import { type ThreadContext, type ThreadsDeps, threadContext } from './thread-context.js'
 import { openExchangeProposals, readExchanges, vestaScope } from './thread-exchanges.js'
@@ -119,7 +119,7 @@ async function cleanClosedThread(
   phases['bindingReadMs'] = elapsed(bindingStarted)
   if (!eligible) return 'superseded'
 
-  const vesta = /^W-\d+$/.test(id) ? threadVestaScope(id) : undefined
+  const vesta = /^W-\d+$/.test(id) ? await resolveThreadVestaScope(work, id) : undefined
   const discoverStarted = performance.now()
   const [seats, companion] = await Promise.all([
     scope === vesta ? [] : threadSeats(hrc, scope ?? undefined, !scope),

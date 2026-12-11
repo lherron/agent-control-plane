@@ -378,7 +378,7 @@ function selectedThoughtText(
   if (
     wrapper === null ||
     !wrapper[2]?.trim() ||
-    event.scopeRef !== `agent:vesta:project:c2:task:${wrapper[1]}`
+    /^agent:vesta:project:[^:]+:task:(W-\d+)$/.exec(event.scopeRef)?.[1] !== wrapper[1]
   )
     return undefined
   return text

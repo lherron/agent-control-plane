@@ -443,6 +443,18 @@ function addC2Commands(program: Command, deps: CommandDependencies): void {
     .option('--json', 'emit JSON output')
     .option('--table', 'emit table output')
     .action(runLeaf(deps, ['scope', 'set'], runC2Command))
+  const thread = c2.command('thread').description("a thread's own seat")
+  tabular(
+    thread
+      .command('rebind <threadId>')
+      .description("move a thread's own seat to the same agent in another project (old seat idle)")
+  )
+    .requiredOption(
+      '--seat <scopeRef>',
+      'new seat scope, e.g. agent:vesta:project:hrc-ios:task:W-1'
+    )
+    .requiredOption('--if-match <etag>', "the thread's acp/thread/seat record etag")
+    .action(runLeaf(deps, ['thread', 'rebind'], runC2Command))
 }
 
 function addMobileCommands(program: Command, deps: CommandDependencies): void {

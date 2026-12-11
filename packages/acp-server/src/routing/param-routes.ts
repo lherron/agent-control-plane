@@ -22,6 +22,7 @@ import {
   handleThreadEdit,
   handleThreadOpen,
   handleThreadRead,
+  handleThreadRebind,
 } from '../c2/thread-routes.js'
 import {
   handleAppFeedbackTarget,
@@ -313,6 +314,7 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('PATCH', '/v1/c2/threads/:id', handleThreadEdit),
     createParamRoute('POST', '/v1/c2/threads/:id/open', handleThreadOpen),
     createParamRoute('POST', '/v1/c2/threads/:id/close', handleThreadClose),
+    createParamRoute('POST', '/v1/c2/threads/:id/rebind', handleThreadRebind),
     createParamRoute('POST', '/v1/c2/threads/:id/reopen', handleWorkspaceReopen),
     createParamRoute('GET', '/v1/mobile/c2/threads/:id', handleMobileThreadRead),
     createParamRoute(

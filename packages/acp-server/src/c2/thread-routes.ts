@@ -9,7 +9,9 @@ import {
 } from './thread-workspace-routes.js'
 import { createThreads } from './threads.js'
 
-function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'close'): RouteHandler {
+function route(
+  operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'close' | 'rebind'
+): RouteHandler {
   return async (context) => {
     if (!isLoopbackPeer(context.peer))
       return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
@@ -36,7 +38,7 @@ function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'clo
       if (b['seat'] !== undefined && b['seat'] !== null && typeof b['seat'] !== 'string')
         throw new ThreadRequestError('seat_must_be_string_or_null')
       if (
-        (operation === 'edit' || operation === 'close') &&
+        (operation === 'edit' || operation === 'close' || operation === 'rebind') &&
         (!Number.isSafeInteger(b['expectEtag']) || Number(b['expectEtag']) < 1)
       )
         throw new ThreadRequestError('expectEtag_required')
@@ -52,6 +54,10 @@ function route(operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'clo
         outcome?: string
       }
       const fixture = operation === 'create' ? parseFixture(b['fixture']) : undefined
+      if (operation === 'rebind') {
+        const result = await service.rebind(id, input)
+        return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
+      }
       if (operation === 'close') {
         const result = await service.close(id, input, { workspace: input.outcome !== undefined })
         return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
@@ -82,3 +88,4 @@ export const handleThreadCreate = route('create')
 export const handleThreadEdit = route('edit')
 export const handleThreadOpen = route('open')
 export const handleThreadClose = route('close')
+export const handleThreadRebind = route('rebind')

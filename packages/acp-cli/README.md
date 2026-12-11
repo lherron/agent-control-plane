@@ -185,6 +185,8 @@ acp c2 | -
 acp c2 scope | -
 acp c2 scope show | --json --table --vesta-seat
 acp c2 scope set | --allow --json --table --vesta-seat
+acp c2 thread | -
+acp c2 thread rebind | --actor --if-match --json --seat --server --table
 acp message | -
 acp message send | --actor --coordination-only --dispatch --from-agent --from-human --from-lane-ref --from-session --from-system --json --project --server --table --text --to-agent --to-human --to-lane-ref --to-session --to-system --wake
 acp message broadcast | --actor --coordination-only --dispatch --from-agent --from-human --from-lane-ref --from-session --from-system --json --project --server --table --text --to-agent --to-human --to-lane-ref --to-session --to-system --wake

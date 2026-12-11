@@ -10,8 +10,8 @@ import {
   hasDedicatedThreadBinding,
   readSeatRecord,
   requireFixtureMark,
+  resolveThreadVestaScope,
   seatRecord,
-  threadVestaScope,
 } from './thread-bindings.js'
 import type { ThreadContext } from './thread-context.js'
 import { type ThreadRuntimeIdentity, dedicatedThreadId, sameThreadRuntime } from './thread-hrc.js'
@@ -219,7 +219,7 @@ async function openVestaNavigable(
   const journal = ctx.deps.interfaceStore?.c2ThreadRequests
   if (!journal) throw new Error('thread_open_journal_unavailable')
   const key = `vesta-open:${requestId}`
-  const scope = threadVestaScope(id)
+  const scope = await resolveThreadVestaScope(work, id)
   const unknown = openRefusal(id, 'open_outcome_unconfirmed', 'unknown_outcome', scope)
   const save = (entry: VestaOpenJournal) => journal.finish(key, Date.now(), JSON.stringify(entry))
   if (!journal.reserve(key, id, Date.now())) {
@@ -460,7 +460,7 @@ export function wakeVestaForClose(
   const key = `vesta-close:${id}:${requestId}`
   return wakeVestaOnce(ctx, id, key, async (submitKey) => {
     await requireFixtureMark(work, committed)
-    const scope = threadVestaScope(id)
+    const scope = await resolveThreadVestaScope(work, id)
     const working = await readSeatRecord(work, id)
     if (!(await currentClose())) return { ok: false, reason: 'close_state_changed' }
     const binding: SeatBinding =
