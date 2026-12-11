@@ -69,7 +69,12 @@ export async function rebindThreadSeat(
   const vestaScope = vesta?.body['scopeRef']
   if (vesta && typeof vestaScope === 'string') {
     companion = 'unchanged'
-    if (vestaScope === from && isThreadVestaScope(target, id)) {
+    // A Vesta companion elsewhere follows a Vesta seat; a repeat call finds it already moved.
+    if (
+      vestaScope !== target &&
+      isThreadVestaScope(vestaScope, id) &&
+      isThreadVestaScope(target, id)
+    ) {
       await work.wrkq.ext.put({
         subject: { task: id },
         ns: 'acp',

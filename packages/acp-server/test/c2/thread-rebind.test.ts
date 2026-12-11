@@ -49,7 +49,13 @@ test('rebind moves the seat and companion, then attaches work once the new seat 
     string,
     unknown
   >
-  expect(second).toMatchObject({ ok: true, outcome: 'already_bound', workAttached: true })
+  expect(second).toMatchObject({
+    ok: true,
+    outcome: 'already_bound',
+    companion: 'unchanged',
+    workAttached: true,
+  })
+  expect(w.ext.get('W-00011|vesta')?.etag).toBe(2)
   expect(w.work.get(NEW)?.work).toEqual({ kind: 'workstream', workstreamId: 'W-00011' })
 })
 
@@ -99,4 +105,15 @@ test('a thread with no moved seat still resolves its Vesta to c2', async () => {
     unknown
   >
   expect(opened['seatScopeRef']).toBe('agent:vesta:project:c2:task:W-00001')
+})
+
+test('a repeat call moves a companion an interrupted first call left behind', async () => {
+  const w = nitsWorld()
+  w.putExt('W-00011', 'seat', { scopeRef: NEW, mobileInitial: false, coverageFromOwner: true })
+  const result = (await w.service().rebind('W-00011', { seat: NEW, expectEtag: 1 })) as Record<
+    string,
+    unknown
+  >
+  expect(result).toMatchObject({ ok: true, outcome: 'already_bound', companion: 'moved' })
+  expect(w.ext.get('W-00011|vesta')?.body['scopeRef']).toBe(NEW)
 })
