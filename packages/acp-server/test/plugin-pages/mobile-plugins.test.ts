@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { PluginPage } from '../../src/plugin-pages/manifest.js'
 import { withWiredServer } from '../fixtures/wired-server.js'
 import { DISCOVERY_LINE, type PluginFixture, createPluginFixture, echoLine } from './fixtures.js'
 
@@ -109,8 +110,11 @@ describe('plugin catalog', () => {
       )
       writeFileSync(join(rootB, 'sp', 'mac', 'mobile', 'pages', 'read-aloud', 'index.html'), 'x')
       fx.setRoots([fx.root, rootB])
-      const second = (await (await request('GET', '/v1/mobile/plugins')).json()) as any
-      expect(second.pages.map((p: any) => p.id)).toEqual(['jobhunt:pipeline', 'sp:read-aloud'])
+      const second = (await (await request('GET', '/v1/mobile/plugins')).json()) as {
+        pages: Pick<PluginPage, 'id'>[]
+        revision: string
+      }
+      expect(second.pages.map((page) => page.id)).toEqual(['jobhunt:pipeline', 'sp:read-aloud'])
       expect(second.revision).not.toBe(first.revision)
     })
   })
@@ -168,13 +172,14 @@ describe('plugin page bundle', () => {
       const response = await request('GET', '/v1/mobile/plugins/jobhunt/pages/pipeline')
       expect(response.status).toBe(200)
       expect(response.headers.get('cache-control')).toBe('no-store')
-      const bundle = (await response.json()) as any
+      const bundle = (await response.json()) as {
+        schema: 1
+        files: Record<string, string>
+        revision: string
+      }
       expect(bundle.schema).toBe(1)
       const files = Object.fromEntries(
-        Object.entries(bundle.files as Record<string, string>).map(([k, v]) => [
-          k,
-          Buffer.from(v, 'base64').toString(),
-        ])
+        Object.entries(bundle.files).map(([k, v]) => [k, Buffer.from(v, 'base64').toString()])
       )
       expect(files).toEqual({
         'css/a.css': 'b{}',
