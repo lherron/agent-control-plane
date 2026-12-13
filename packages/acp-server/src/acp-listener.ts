@@ -10,7 +10,11 @@ import type { AccessLogger } from './access-log.js'
 import type { AcpServer } from './create-acp-server.js'
 import type { ResolvedAcpServerDeps } from './deps.js'
 import { admitsFitkitDesktop, fitkitPreflight, withFitkitCors } from './fitkit/desktop-admission.js'
-import { buildMobileUpgradeData, parseMobileRouteKind } from './handlers/mobile-ws.js'
+import {
+  type MobileWebSocketData,
+  buildMobileUpgradeData,
+  parseMobileRouteKind,
+} from './handlers/mobile-ws.js'
 import {
   closeMobileWebSocket,
   handleMobileWebSocketMessage,
@@ -36,6 +40,7 @@ import {
   logWebSocketOpen,
   readMobileSessionRequestId,
   startRequestLog,
+  trackStreamReadiness,
 } from './request-log.js'
 
 export const CAP_RPC_PATH = '/v1/cap/rpc'
@@ -67,6 +72,8 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
   function trackWebSocket(data: object, requestLog: RequestLogContext): undefined {
     openWebSockets.set(data, requestLog)
     logWebSocketOpen(requestLog)
+    if ((data as Partial<MobileWebSocketData>).kind === 'timeline')
+      (data as MobileWebSocketData).onTimelineReady = trackStreamReadiness(requestLog)
     return undefined
   }
 

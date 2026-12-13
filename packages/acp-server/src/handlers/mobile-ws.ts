@@ -48,6 +48,8 @@ export type MobileWebSocketData = {
    */
   hostSessionId?: string | undefined
   abortController: AbortController
+  /** Request log hook: the first complete timeline snapshot reached the socket. */
+  onTimelineReady?: (() => void) | undefined
 }
 
 export type MobileWebSocketLike = {

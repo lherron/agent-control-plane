@@ -262,7 +262,7 @@ export async function openMobileSessionWebSocket(
               history.newestCursor.messageSeq
             )
           : history.newestCursor.messageSeq
-      sendMobileJsonEnvelope(ws, {
+      const sent = sendMobileJsonEnvelope(ws, {
         type: 'snapshot',
         session,
         snapshotHighWater: history.newestCursor,
@@ -270,6 +270,7 @@ export async function openMobileSessionWebSocket(
         ...(projected.resetReason !== undefined ? { resetReason: projected.resetReason } : {}),
         history,
       })
+      if (sent) ws.data.onTimelineReady?.()
     }
   }
 

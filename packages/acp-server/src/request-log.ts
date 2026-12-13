@@ -34,6 +34,10 @@ export interface RequestLogContext {
   requestId?: string | undefined
   /** Route-specific fields a handler added (RouteContext.logFields); never payloads. */
   fields?: RequestLogFields | undefined
+  /** When the WebSocket upgrade was accepted; readiness is measured from here. */
+  acceptedAt?: number | undefined
+  /** Set only on streams that report readiness: false until the first snapshot is sent. */
+  ready?: boolean | undefined
 }
 
 const MOBILE_SESSIONS_CREATE_PATH = '/v1/mobile/sessions'
@@ -128,11 +132,23 @@ export function finishRequestLog(context: RequestLogContext, response: Response)
 }
 
 export function logWebSocketOpen(context: RequestLogContext): void {
-  emit('info', 'http.stream.open', {
-    ...identity(context),
-    transport: 'websocket',
-    status: 101,
-    remote: context.remote ?? null,
+  context.acceptedAt = performance.now()
+  emit('info', 'http.stream.open', streamFields(context))
+}
+
+/** Opt a stream into readiness: its close line then carries `ready`. */
+export function trackStreamReadiness(context: RequestLogContext): () => void {
+  context.ready = false
+  return () => logStreamReady(context)
+}
+
+/** The first complete snapshot was sent; at most one line per stream. */
+export function logStreamReady(context: RequestLogContext): void {
+  if (context.ready !== false) return
+  context.ready = true
+  emit('info', 'http.stream.ready', {
+    ...streamFields(context),
+    durationMs: Math.round(performance.now() - (context.acceptedAt ?? context.startedAt)),
   })
 }
 
@@ -143,7 +159,17 @@ export function logWebSocketClose(context: RequestLogContext, code: number | und
     durationMs: elapsed(context),
     remote: context.remote ?? null,
     ...(code !== undefined ? { closeCode: code } : {}),
+    ...(context.ready !== undefined ? { ready: context.ready } : {}),
   })
+}
+
+function streamFields(context: RequestLogContext): Record<string, unknown> {
+  return {
+    ...identity(context),
+    transport: 'websocket',
+    status: 101,
+    remote: context.remote ?? null,
+  }
 }
 
 /** Stack to stderr for every 5xx and every untyped error reaching errorResponse. */
