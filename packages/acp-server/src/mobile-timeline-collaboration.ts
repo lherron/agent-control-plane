@@ -18,21 +18,29 @@ export type CollaborationLifetime = {
 }
 
 /** WRKQ exports whole seconds, so that entire boundary second goes to the successor. */
+function boundaryAt(timestamp: string, boundary: string): number {
+  const precision = /:[0-9]{2}Z$/.test(timestamp) ? 1_000 : 1
+  return Math.floor(Date.parse(boundary) / precision) * precision
+}
+
 export function isCollaborationInLifetime(
   timestamp: string,
   lifetime: CollaborationLifetime | null | undefined
 ): boolean {
   if (lifetime === undefined) return true
   if (lifetime === null) return false
-  const time = Date.parse(timestamp)
-  const start = Date.parse(lifetime.startedAt)
-  const end =
-    lifetime.endedAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(lifetime.endedAt)
-  const precision = /:[0-9]{2}Z$/.test(timestamp) ? 1_000 : 1
   return (
-    time >= Math.floor(start / precision) * precision &&
-    time < Math.floor(end / precision) * precision
+    !isCollaborationBeforeLifetime(timestamp, lifetime) &&
+    (lifetime.endedAt === undefined ||
+      Date.parse(timestamp) < boundaryAt(timestamp, lifetime.endedAt))
   )
+}
+
+export function isCollaborationBeforeLifetime(
+  timestamp: string,
+  lifetime: CollaborationLifetime
+): boolean {
+  return Date.parse(timestamp) < boundaryAt(timestamp, lifetime.startedAt)
 }
 
 /** Refill an exact participant page over wrkq's broader room membership pages. */

@@ -50,6 +50,7 @@ import {
   type TimelineProducers,
   type TimelineSourceContract,
   checkHistoryHrcView,
+  endAtLifetimeStart,
   readHrcAfter,
   readOlderSources,
   readRecentSources,
@@ -216,7 +217,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       hrcExhaustedBefore: false,
       wrkqExhaustedBefore: false,
     }
-    let batch = sources
+    let batch = endAtLifetimeStart(sources, identity)
     while (true) {
       const selection = await selectOlder(deps, identity, batch, config, atoms.length, budget)
       atoms.unshift(...selection.atoms)

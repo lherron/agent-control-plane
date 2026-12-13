@@ -12,7 +12,10 @@ import type { HrcInputPresentationCoverage, HrcLifecycleEvent } from 'hrc-core'
 import type { HrcClient, HrcEventTail } from 'hrc-sdk'
 import type { CollaborationLedger, CollaborationMessage, CollaborationMessagePage } from 'wrkq-lib'
 
-import type { CollaborationLifetime } from './mobile-timeline-collaboration.js'
+import {
+  type CollaborationLifetime,
+  isCollaborationBeforeLifetime,
+} from './mobile-timeline-collaboration.js'
 import {
   MobileTimelineCursorInvalidError,
   MobileTimelineSourceViewUnavailableError,
@@ -136,6 +139,22 @@ function closedSources(
     hrcHasMoreBefore: hrc.truncated,
     wrkqHasMoreBefore: wrkq.hasMoreBefore,
   }
+}
+
+/**
+ * Ends the WRKQ scan at the generation's start. WRKQ stamps `createdAt` as it
+ * assigns `messageSeq`, so once a page's lowest sequence predates the lifetime
+ * no lower one can belong to it. Every row already read is still judged alone.
+ */
+export function endAtLifetimeStart(
+  sources: ClosedSources,
+  identity: MobileTimelineProjectorIdentity
+): ClosedSources {
+  const oldest = sources.wrkq[0]
+  const lifetime = identity.collaborationLifetime
+  return oldest && lifetime && isCollaborationBeforeLifetime(oldest.createdAt, lifetime)
+    ? { ...sources, wrkqHasMoreBefore: false }
+    : sources
 }
 
 async function readExactHrcTail(
@@ -289,7 +308,7 @@ export async function readOlderSources(
           limit,
         }),
   ])
-  return closedSources(hrc, wrkq, frontier.contractVersion)
+  return endAtLifetimeStart(closedSources(hrc, wrkq, frontier.contractVersion), identity)
 }
 
 /**

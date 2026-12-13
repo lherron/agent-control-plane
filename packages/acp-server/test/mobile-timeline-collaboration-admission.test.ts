@@ -92,6 +92,48 @@ describe('mobile timeline collaboration admission', () => {
       expect((await fx.projector.open(identity)).projectionEpoch).toBe(rebuilt.projectionEpoch)
     }))
 
+  test('stops reading older envelopes at the generation start and keeps its boundary second', () =>
+    withProjector(async (fx) => {
+      // 60 envelopes share the start second, so they straddle a page boundary.
+      const identity = {
+        ...IDENTITY,
+        collaborationLifetime: { startedAt: '2026-08-30T01:00:00.700Z' },
+      }
+      for (let seq = 1; seq <= 1_000; seq += 1) {
+        fx.messages.push(message(seq, 'previous generation', '2026-08-30T00:59:59Z'))
+      }
+      const boundary = Array.from({ length: 60 }, (_, index) => 1_001 + index)
+      for (const seq of boundary) {
+        fx.messages.push(message(seq, 'start second', '2026-08-30T01:00:00Z'))
+      }
+      fx.events.push(event(1, 'first reply', '2026-08-30T01:00:05.000Z'))
+
+      const opened = await fx.projector.open(identity, { target: 50 })
+      expect(opened.hasMoreBefore).toBe(true)
+      const cursor = opened.olderCursor
+      if (cursor === null) throw new Error('expected older envelopes')
+      const older = await fx.projector.page(identity, cursor, { target: 50 })
+      expect(
+        [...older.atoms, ...opened.atoms]
+          .filter((atom) => atom.sourceKind === 'wrkq')
+          .map((atom) => atom.sourceSeq)
+      ).toEqual(boundary)
+      expect(older).toMatchObject({ hasMoreBefore: false, olderCursor: null })
+
+      // A short generation: one read finds its start and proves nothing is older.
+      fx.messages.push(message(1_061, 'next generation', '2026-08-30T02:00:00Z'))
+      const next = {
+        ...identity,
+        hostSessionId: 'hsid-next',
+        collaborationLifetime: { startedAt: '2026-08-30T02:00:00.700Z' },
+      }
+      const readsBefore = fx.reads.wrkq
+      const short = await fx.projector.open(next, { target: 50 })
+      expect(short.atoms.map((atom) => atom.sourceSeq)).toEqual([1_061])
+      expect(short.hasMoreBefore).toBe(false)
+      expect(fx.reads.wrkq - readsBefore).toBe(1)
+    }))
+
   test('suppresses predecessor-matched boundary envelopes in open and live admission', () => {
     const predecessor = { hostSessionId: 'hsid-t07718-previous', generation: 3 }
     const identity = {
