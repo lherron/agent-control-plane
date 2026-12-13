@@ -46,6 +46,7 @@ Routes:
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
 | `POST /v2/mobile/sessions/:hostSessionId/restart` | http | Fenced session restart, including a model and effort change. |
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
+| `GET /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index` | http | Read a linked assistant file by event and occurrence. |
 | `GET /v1/mobile/sessions/:hostSessionId/images/:hrcSeq` | http | Fetch the raw image of an exact timeline tool result using its `ledgerIncarnationId`. |
 | `GET /v2/mobile/sessions` | http | Paginated session index. |
 | `GET /v2/mobile/sessions/:hostSessionId/revival?generation=N` | http | Read Continue and Recap eligibility for the exact selected host and generation. |
@@ -114,6 +115,42 @@ incarnation or sequence has no image. A temporarily unavailable session home
 returns a retryable 503. Timeline and history frames carry image metadata and
 retain sibling tool text. Claude Read supplies image bytes. The observed
 Codex image-view result carries a file path and has no image reference.
+
+### Files linked in assistant messages
+
+HTTP history, WebSocket snapshots and live timeline updates include optional
+`files` on the assistant Markdown block in both frames and atom payloads.
+The original text stays intact. Each entry contains `hrcSeq`,
+`ledgerIncarnationId`, zero-based local link `index`, `label`, `status`,
+optional one-based `line`, and UTF-16 `start` and `length` covering the entire
+link or image syntax in the block. Ready entries include `mime`, `bytes`
+and, for images, `width` and `height`. The server inspects up to four files
+concurrently with a 35 ms response budget. A `pending` entry can still be
+fetched. Metadata is computed on response copies so it can change on replay.
+
+Send `sessionRef`, `generation` and `ledgerIncarnationId` as query parameters
+on the file GET. Off loopback this requires an unscoped paired bearer even
+when general enforcement is disabled. ACP rereads the exact assistant event
+and selects the same link occurrence. A stale fence or absent occurrence
+returns 404. File refusals have `{ok:false,code}` with `missing` (404),
+`denied` (403), `too_large` (413), `unsupported` (415) or `remote` (409).
+Skip remote links. Successful responses contain current raw bytes with
+`private, no-store`. Refresh on redisplay.
+
+ACP recognizes up to 32 local inline links or images per message, with
+percent decoding, `:line` and `#L` fragments. Absolute paths and local
+`file:///` URLs must be under the session's canonical Praesidium project
+directory or a task artifact directory. Relative task artifact locators
+such as `../var/wrkq-artifacts/T-16401/sections.png` name the global task
+directory. Other relative paths are denied because historical working
+directories cannot be verified. The Darwin reader rejects symlinks in all
+components, special files, multiple hard links, hidden and sensitive names,
+and nonportable path components. Name filters cannot detect secrets embedded
+in otherwise allowed content.
+
+PNG, JPEG, GIF and WebP have a 10 MiB and 40 megapixel limit. UTF-8 Markdown,
+JSON, source and plain text including logs have a 1 MiB limit. Other types,
+including video, are unsupported.
 
 ### Thread note images
 

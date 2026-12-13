@@ -25,6 +25,7 @@ import {
   timelineSourceContract,
 } from '../mobile-timeline-sources.js'
 import { isRecord } from '../parsers/body.js'
+import { withMessageFiles } from './mobile-message-files.js'
 import {
   type MobileReadSession,
   resolveMobileSessionForRead,
@@ -71,6 +72,7 @@ export async function openMobileSessionWebSocket(
     follow: true,
     signal: abortController.signal,
   }
+  let remote = false
   let liveFrameSeq = 1
   let sessionRefValue: string | undefined
   let activeTimelineProjector: ReturnType<typeof createMobileTimelineProjector> | undefined
@@ -128,6 +130,7 @@ export async function openMobileSessionWebSocket(
       ws.close(1008, 'session not found')
       return
     }
+    remote = resolved.remote
     const { record, runtime } = resolved
     sessionRefValue = sessionRef(record.scopeRef, record.laneRef)
     // T-10418 §5.5: a remote record's snapshot reads the home by its exact
@@ -216,13 +219,15 @@ export async function openMobileSessionWebSocket(
       timelineHrcLedgerIncarnationId = activeProjection.hrcLedgerIncarnationId
       timelineContractVersion = activeProjection.contractVersion
       timelineWrkqLedgerIncarnationId = activeProjection.wrkqLedgerIncarnationId
-      const frames = projected.atoms
+      const atoms = await withMessageFiles(projected.atoms, hrcClient, identity, remote)
+      if (abortController.signal.aborted) return
+      const frames = atoms
         .map((atom) => atom.payload['frame'])
         .filter((frame): frame is MobileTimelineFrame => isRecord(frame))
         .map((frame, index) => ({ ...frame, frameSeq: index + 1, sessionRef: sessionRefValue }))
       const history = {
         projectionEpoch: projected.projectionEpoch,
-        atoms: projected.atoms,
+        atoms,
         frames,
         olderCursor: projected.olderCursor,
         hasMoreBefore: projected.hasMoreBefore,
@@ -273,17 +278,20 @@ export async function openMobileSessionWebSocket(
       })
     }
 
-    const drainLiveAtoms = (): void => {
+    const drain = async (): Promise<void> => {
       if (
         activeTimelineProjector === undefined ||
+        timelineIdentity === undefined ||
         expectedProjectionEpoch === undefined ||
         signal.aborted
       )
         return
-      for (const atom of activeTimelineProjector.readLiveAtoms(
+      for (const source of activeTimelineProjector.readLiveAtoms(
         expectedProjectionEpoch,
         lastDeliveredOrdinal
       )) {
+        const atom =
+          (await withMessageFiles([source], hrcClient, timelineIdentity, remote))[0] ?? source
         if (signal.aborted) return
         sendMobileJsonEnvelope(ws, {
           type: 'atom',
@@ -296,6 +304,11 @@ export async function openMobileSessionWebSocket(
       }
     }
 
+    let drains = Promise.resolve()
+    const drainLiveAtoms = () => {
+      drains = drains.then(drain)
+      return drains
+    }
     const memberRef = timelineIdentity?.memberRef
     const liveMessageFloor = Number.isFinite(fromMessageSeq) ? fromMessageSeq : 0
     const handledMessageIds = new Set<string>()
@@ -325,7 +338,7 @@ export async function openMobileSessionWebSocket(
         { expectedProjectionEpoch }
       )
       if (raw && atoms.length > 0) {
-        drainLiveAtoms()
+        await drainLiveAtoms()
         sendFrame(projected.frame)
       }
     }
@@ -383,7 +396,7 @@ export async function openMobileSessionWebSocket(
       if (raw || event.eventKind !== 'turn.user_prompt' || frame?.frameKind !== 'user_prompt') {
         await projector.admitLiveHrc(identity, event, undefined, expectedProjectionEpoch)
         if (raw) {
-          drainLiveAtoms()
+          await drainLiveAtoms()
           sendFrame(frame)
           sendMobileJsonEnvelope(ws, projectEvent(event))
         }
@@ -512,14 +525,10 @@ export async function openMobileSessionWebSocket(
           }
           ready = true
           const unsubscribe = activeTimelineProjector.subscribeLive(timelineIdentity, () => {
-            try {
-              drainLiveAtoms()
-            } catch (error) {
-              closeFailedStream(error)
-            }
+            void drainLiveAtoms().catch(closeFailedStream)
           })
           signal.addEventListener('abort', unsubscribe, { once: true })
-          drainLiveAtoms()
+          await drainLiveAtoms()
           followReady.resolve(true)
           continue
         }

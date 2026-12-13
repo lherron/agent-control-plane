@@ -5,6 +5,7 @@ import { type CollaborationMessage, formatCollaborationMessage } from 'wrkq-lib'
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
 import { AcpHttpError, badRequest, json, unprocessable } from '../http.js'
+import { type MessageFile, messageContent } from '../mobile-message-files.js'
 import {
   MOBILE_COLLABORATION_MATCH_WINDOW_MS,
   isCollaborationParticipant,
@@ -21,6 +22,7 @@ import { type MobileToolImageReference, readMobileToolImage } from '../mobile-to
 import { isRecord, readNonBlankStringField } from '../parsers/body.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { requireHrcClient } from './mobile-hrc.js'
+import { withMessageFiles } from './mobile-message-files.js'
 import {
   REMOTE_CONTROL_UNAVAILABLE_MESSAGE,
   federatedSessionReadDeclared,
@@ -68,6 +70,7 @@ export type MobileTimelineFrame = {
     toolUseId?: string | undefined
     status?: string | undefined
     payload?: unknown
+    files?: MessageFile[]
     image?: MobileToolImageReference | undefined
   }>
   actions: Array<{ actionId: string; label: string; enabled: boolean }>
@@ -158,32 +161,6 @@ export function projectCollaborationMessage(
     actions: [],
     ts: message.createdAt,
   }
-}
-
-function messageContent(payload: unknown): string | undefined {
-  if (!isRecord(payload)) return undefined
-  const direct =
-    readNonBlankStringField(payload, 'text') ??
-    readNonBlankStringField(payload, 'content') ??
-    readNonBlankStringField(payload, 'message') ??
-    readNonBlankStringField(payload, 'prompt') ??
-    readNonBlankStringField(payload, 'summary') ??
-    readNonBlankStringField(payload, 'output')
-  if (direct !== undefined) return direct
-
-  const message = payload['message']
-  if (isRecord(message)) {
-    const content = message['content']
-    if (typeof content === 'string') return content
-    if (Array.isArray(content)) {
-      const text = content
-        .map((block) => (isRecord(block) ? readNonBlankStringField(block, 'text') : undefined))
-        .filter((part): part is string => part !== undefined)
-        .join('')
-      if (text.trim().length > 0) return text
-    }
-  }
-  return undefined
 }
 
 function toolText(payload: unknown): string | undefined {
@@ -702,13 +679,14 @@ export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
       cursor === null
         ? await projector.open(identity, { target: limit })
         : await projector.page(identity, cursor, { target: limit })
-    const frames = page.atoms
+    const atoms = await withMessageFiles(page.atoms, hrcClient, exact, remoteSource)
+    const frames = atoms
       .map((atom) => atom.payload['frame'])
       .filter((frame): frame is MobileTimelineFrame => isRecord(frame))
       .map((frame, index) => ({ ...frame, frameSeq: index + 1 }))
     return json({
       projectionEpoch: page.projectionEpoch,
-      atoms: page.atoms,
+      atoms,
       olderCursor: page.olderCursor,
       hasMoreBefore: page.hasMoreBefore,
       snapshotHighWater: page.highWater,

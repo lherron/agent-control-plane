@@ -75,6 +75,7 @@ import {
   handleJobhuntDecision,
   handleJobhuntLead,
 } from '../handlers/mobile-jobhunt.js'
+import { handleMobileMessageFile } from '../handlers/mobile-message-files.js'
 import {
   handleMobilePluginAsset,
   handleMobilePluginCall,
@@ -399,6 +400,11 @@ export function buildParamRoutes(): ParamRoute[] {
       'GET',
       '/v1/mobile/sessions/:hostSessionId/images/:hrcSeq',
       handleMobileToolImage
+    ),
+    createParamRoute(
+      'GET',
+      '/v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index',
+      handleMobileMessageFile
     ),
     createParamRoute('GET', '/v1/mobile/sessions/:hostSessionId/inputs', handleMobileInputList),
     createParamRoute(

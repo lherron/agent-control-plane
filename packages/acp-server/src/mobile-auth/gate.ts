@@ -67,6 +67,7 @@ export function classifyMobileRoute(pathname: string): MobileRouteClass | undefi
   }
   if (
     foundryMethod(pathname) !== undefined ||
+    (pathname.startsWith('/v1/mobile/sessions/') && pathname.includes('/files/')) ||
     pathname === '/v1/mobile/c2/v2/refresh-trace' ||
     /^\/v1\/mobile\/c2\/threads\/create-image-uploads\/[^/]+$/.test(pathname) ||
     /^\/v1\/mobile\/c2\/threads\/[^/]+\/thought-(?:image-uploads|images\/[^/]+)$/.test(pathname) ||
