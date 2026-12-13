@@ -27,6 +27,7 @@ import { observeTrackedSeats } from './thread-observed-seat.js'
 import {
   type ProjectedThreadSeat,
   THREAD_WINDOW_MS,
+  desktopThreadSeatState,
   projectThreadSeats,
   rankedThreadSeats,
   readThreadSeatInventory,
@@ -83,7 +84,7 @@ async function visibleRows(
   ctx: ThreadContext,
   work: WorkClient,
   threads: Thread[],
-  includeObserved = false,
+  view?: 'mobile' | 'desktop',
   shared?: {
     inventory: ReturnType<typeof readThreadSeatInventory>
     extensions: ThreadExtensionLookup | undefined
@@ -108,7 +109,7 @@ async function visibleRows(
   ])
   const byScope = new Map(seats.map((seat) => [seat.scopeRef, seat]))
   const bookmarks = new Set(seats.map((seat) => seat.workstreamId))
-  const observed = includeObserved
+  const observed = view
     ? await observeTrackedSeats(
         hrc,
         threads
@@ -161,7 +162,9 @@ async function visibleRows(
       state: closed
         ? null
         : first
-          ? threadSeatState(first)
+          ? view === 'desktop'
+            ? desktopThreadSeatState(first)
+            : threadSeatState(first)
           : observedSeat
             ? `Vesta tracking · ${observedSeat.state}`
             : 'No seat',
@@ -224,6 +227,13 @@ function activeBoundary(value: unknown): ActiveBoundary | null {
     : null
 }
 
+function withQuestions<T extends { id: string; state: string | null }>(
+  row: T,
+  cards: Awaited<ReturnType<ThreadCardsReader>> | undefined
+) {
+  return cards?.get(row.id)?.questions ? { ...row, state: 'Waiting on you' } : row
+}
+
 /** Open threads and those completed inside the window, oldest first. */
 async function activeThreads(
   work: WorkClient,
@@ -251,12 +261,21 @@ export async function listThreads(
   summary?: {
     readCards: ThreadCardsReader | undefined
     logFields: ((fields: RequestLogFields) => void) | undefined
+    legacy?: boolean
   }
 ) {
   const work = await ctx.client()
-  if (!summary) {
+  if (!summary || summary.legacy) {
     const visible = await activeThreads(work, includeFixtures)
-    return visible.length ? visibleRows(ctx, work, visible, true) : []
+    if (!visible.length) return []
+    const [rows, cards] = await Promise.all([
+      visibleRows(ctx, work, visible, 'mobile'),
+      summary?.readCards?.(
+        visible.filter((thread) => thread.state === 'open'),
+        'list'
+      ),
+    ])
+    return rows.map((row) => withQuestions(row, cards))
   }
   const extensionRead = timeThreadListRead(
     'threadListExtensionsMs',
@@ -272,11 +291,11 @@ export async function listThreads(
   const open = visible.filter((thread) => thread.state === 'open')
   const inventory = readThreadSeatInventory(ctx.host())
   const extensions = await extensionRead
-  const [rows, summaries] = await Promise.all([
+  const [rows, result] = await Promise.all([
     timeThreadListRead(
       'threadListRowsMs',
       summary.logFields,
-      visibleRows(ctx, work, visible, true, { inventory, extensions })
+      visibleRows(ctx, work, visible, 'mobile', { inventory, extensions })
     ),
     open.length
       ? readThreadListSummaries(
@@ -289,6 +308,7 @@ export async function listThreads(
         )
       : undefined,
   ])
+  const summaries = result?.summaries
   const available = [...(summaries?.values() ?? [])]
   summary.logFields?.({
     threadListOpenRows: open.length,
@@ -298,7 +318,12 @@ export async function listThreads(
   })
   return rows.map((row) => {
     const summary = summaries?.get(row.id)
-    return summary ? { ...row, ...summary } : row
+    return summary
+      ? {
+          ...withQuestions(row, result?.cards),
+          ...summary,
+        }
+      : row
   })
 }
 
@@ -318,14 +343,14 @@ export async function activeThreadPage(
   )
   const page = rows.slice(0, 50)
   const [visible, cards] = await Promise.all([
-    page.length ? visibleRows(ctx, work, page, true) : [],
+    page.length ? visibleRows(ctx, work, page, 'desktop') : [],
     readCards?.(page.filter((thread) => thread.state === 'open')),
   ])
   const last = page.at(-1)
   return {
     ok: true,
     threads: visible.map((row) => {
-      const scoped = cards?.get(row.id)
+      const scoped = cards?.get(row.id)?.cards
       const status = row.closed ? 'ready' : (scoped?.status ?? 'unavailable')
       const answerable = new Set<string>()
       for (const entry of scoped?.entries ?? []) {
@@ -378,10 +403,10 @@ export async function completedThreads(
 }
 
 /** One list row with the note, outcome and covered tasks. */
-export async function threadDetail(ctx: ThreadContext, id: string) {
+export async function threadDetail(ctx: ThreadContext, id: string, readCards?: ThreadCardsReader) {
   const work = await ctx.client()
   const thread = await readThread(work, id)
-  const [rows, coveredTasks, noteAttachments] = await Promise.all([
+  const [rows, coveredTasks, noteAttachments, cards] = await Promise.all([
     visibleRows(ctx, work, [thread]),
     mapLimit(thread.covers?.tasks ?? [], 8, async (taskId) => {
       try {
@@ -393,9 +418,10 @@ export async function threadDetail(ctx: ThreadContext, id: string) {
       }
     }),
     threadNoteAttachments(work, thread),
+    readCards?.([thread], 'detail'),
   ])
   return {
-    ...rows[0],
+    ...(rows[0] && withQuestions(rows[0], cards)),
     note: thread.description,
     ...(noteAttachments && { noteAttachments }),
     outcome: thread.outcome ?? null,
@@ -448,7 +474,7 @@ async function readyToComplete(
 const WORKSPACE_SEAT_STATES: Record<string, string> = {
   'Remote seat': 'remote',
   Parked: 'parked',
-  'Waiting on you': 'waiting',
+  'Session needs input': 'needs_input',
   'No runtime': 'no_runtime',
   Working: 'working',
   'Seat idle': 'idle',
@@ -568,16 +594,18 @@ export async function threadWorkspace(
     (ctx.deps.workstreamSeats ?? callWorkstreamSeats)(thread.id),
   ])
   const threadCards = cards?.get(thread.id)
+  const questions = threadCards?.questions || (ready ? 1 : 0)
   const status =
     statusInputs &&
-    threadStatus(statusInputs.tasks, seatRoster.seats, inventory, threadCards, statusInputs.latest)
+    threadStatus(statusInputs.tasks, seatRoster.seats, inventory, questions, statusInputs.latest)
   return {
     ...detail,
+    seat: questions && detail.seat ? { ...detail.seat, state: 'waiting' } : detail.seat,
     seatRoster,
     ...(status && { status }),
     readyToComplete: ready,
     ...(observedSeat && { observedSeat }),
-    ...(cards && { cards: threadCards }),
+    ...(cards && { cards: threadCards?.cards }),
     vesta: { exchanges: exchanges.length, latestState: exchanges[0]?.state ?? null, busy },
     attention: { ...detail.attention, openProposals: openExchangeProposals(exchanges).length },
   }

@@ -104,6 +104,7 @@ type Origin = {
 export type ThreadCardsInput = Input & {
   ownerReadComplete: boolean
   readyOrigins: ReadonlySet<string>
+  readyThreads: ReadonlySet<string>
 }
 
 function missingContinuity(error: unknown): boolean {
@@ -385,6 +386,7 @@ export function unavailableCardsInput(input: Input, ids: readonly string[] = [])
     ...ordinaryCardsInput(input),
     ownerReadComplete: false,
     readyOrigins: new Set(),
+    readyThreads: new Set(),
     threadCoverage: Object.fromEntries(ids.map((id) => [id, 'unavailable'])),
   }
 }
@@ -649,6 +651,7 @@ export async function joinThreadCards(
   complete &&= tagRead
   const proofs: OriginRowProof[] = []
   const readyOrigins = new Set<string>()
+  const readyThreads = new Set<string>()
   const coverage: NonNullable<Input['threadCoverage']> = {}
   for (const graph of graphs) {
     const attached = [...origins.values()].filter(
@@ -685,7 +688,10 @@ export async function joinThreadCards(
         linked ||
         (attachedHere && taskId !== undefined && (TASK_ID.test(taskId) || THREAD_ID.test(taskId)))
       const ready = recognizedReadyRow(graph.id, working, origin.record)
-      if (ready) readyOrigins.add(readyOriginKey(ref, graph.id))
+      if (ready) {
+        readyOrigins.add(readyOriginKey(ref, graph.id))
+        readyThreads.add(graph.id)
+      }
       for (const row of rowsOf(origin.record?.body)) {
         if (
           row.id === READY_ROW_ID &&
@@ -733,6 +739,7 @@ export async function joinThreadCards(
     threadCoverage: coverage,
     ownerReadComplete: complete && graphs.every((graph) => coverage[graph.id] === 'ready'),
     readyOrigins,
+    readyThreads,
   }
 }
 

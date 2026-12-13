@@ -67,14 +67,17 @@ function mobileThreadRoute(
       if (operation === 'list')
         return Response.json({
           ok: true,
-          threads: await threads.list(
-            url.searchParams.get('fixtures') === 'include',
-            url.searchParams.get('v') === '2'
-              ? { readCards: existingC2Service(deps)?.threadCards, logFields }
-              : undefined
-          ),
+          threads: await threads.list(url.searchParams.get('fixtures') === 'include', {
+            readCards: existingC2Service(deps)?.threadCards,
+            logFields,
+            legacy: url.searchParams.get('v') !== '2',
+          }),
         })
-      if (operation === 'read') return Response.json({ ok: true, thread: await threads.detail(id) })
+      if (operation === 'read')
+        return Response.json({
+          ok: true,
+          thread: await threads.detail(id, existingC2Service(deps)?.threadCards),
+        })
       if (operation === 'options')
         return Response.json(
           await threads.creationOptions(url.searchParams.get('project') ?? undefined)

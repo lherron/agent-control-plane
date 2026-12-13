@@ -515,7 +515,7 @@
           },
           "seat": {
             "scopeRef": "agent:cody:project:acp:task:W-00001",
-            "state": "idle",
+            "state": "waiting",
             "canOpen": true
           },
           "progress": null,
@@ -645,8 +645,8 @@
             "reason": null
           },
           "status": {
-            "kind": "working",
-            "heading": "Working · 1 task",
+            "kind": "needs_you",
+            "heading": "Needs you · 1 question",
             "rows": [
               {
                 "taskId": "T-00010",

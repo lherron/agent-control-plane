@@ -40,7 +40,7 @@ export function createThreads(deps: ThreadsDeps) {
     list: (...args: Rest<typeof listThreads>) => listThreads(ctx, ...args),
     completed: (cursor: string | null, includeFixtures: boolean) =>
       completedThreads(ctx, cursor, includeFixtures),
-    detail: (id: string) => threadDetail(ctx, id),
+    detail: (...args: Rest<typeof threadDetail>) => threadDetail(ctx, ...args),
     creationOptions: (project?: string) => creationOptions(ctx, project),
     options: (project?: string) => threadOptions(ctx, project),
     openNavigable: (id: string, requestId: string) => openMobileThread(ctx, id, requestId),

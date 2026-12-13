@@ -177,7 +177,7 @@ export async function readThreadListSummaries(
   ])
   const runtimeSeats = indexRuntimeSeats(runtimeInventory)
   const linkedById = new Map((linked?.workstreams ?? []).map((row) => [row.workstreamId, row]))
-  return new Map<string, SummaryRow>(
+  const summaries = new Map<string, SummaryRow>(
     open.map((thread) => {
       const coverage = linkedById.get(thread.id)
       const roster = seats?.roster.get(thread.id)
@@ -200,7 +200,7 @@ export async function readThreadListSummaries(
         coverage.active,
         candidates,
         runtimeInventory,
-        threadCards,
+        threadCards?.questions ?? 0,
         undefined
       )
       const tasks = status.rows
@@ -213,7 +213,7 @@ export async function readThreadListSummaries(
       return [
         thread.id,
         {
-          summaryAvailability: threadCards?.status === 'ready' ? 'complete' : 'partial',
+          summaryAvailability: threadCards?.cards.status === 'ready' ? 'complete' : 'partial',
           summary: {
             statusKind: status.kind,
             openTaskCount: tasks.length,
@@ -224,4 +224,5 @@ export async function readThreadListSummaries(
       ]
     })
   )
+  return { summaries, cards }
 }

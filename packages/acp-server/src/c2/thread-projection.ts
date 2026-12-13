@@ -22,7 +22,7 @@ export type ProjectedThreadSeat = {
   runtimeStatus: string | null
   lastActivityAt?: string | undefined
   disposition?: string | null | undefined
-  attention?: boolean | undefined
+  attentionSource?: string | undefined
   remote?: boolean | undefined
   workstreamId?: string | undefined
   session?: ThreadSession | undefined
@@ -35,10 +35,16 @@ export function standingThreadSeat(scope: string): boolean {
 export function threadSeatState(seat: ProjectedThreadSeat): string {
   if (seat.remote) return 'Remote seat'
   if (seat.disposition === 'parked') return 'Parked'
-  if (seat.attention) return 'Waiting on you'
+  if (seat.session && seat.attentionSource === 'tool') return 'Session needs input'
   if (!seat.session) return 'No runtime'
   if (seat.runtimeStatus === 'starting' || seat.runtimeStatus === 'busy') return 'Working'
   return 'Seat idle'
+}
+
+// Keep desktop attention and bookmark selection independent of the mobile label.
+export function desktopThreadSeatState(seat: ProjectedThreadSeat): string {
+  if (!seat.remote && seat.disposition !== 'parked' && seat.attentionSource) return 'Waiting on you'
+  return threadSeatState(seat)
 }
 
 const STATE_ORDER = [
@@ -53,8 +59,8 @@ const STATE_ORDER = [
 export function rankedThreadSeats(seats: ProjectedThreadSeat[]): ProjectedThreadSeat[] {
   return [...seats].sort(
     (a, b) =>
-      STATE_ORDER.indexOf(threadSeatState(a)) - STATE_ORDER.indexOf(threadSeatState(b)) ||
-      a.scopeRef.localeCompare(b.scopeRef)
+      STATE_ORDER.indexOf(desktopThreadSeatState(a)) -
+        STATE_ORDER.indexOf(desktopThreadSeatState(b)) || a.scopeRef.localeCompare(b.scopeRef)
   )
 }
 
@@ -139,7 +145,8 @@ export async function projectThreadSeats(
           runtime?.lastActivityAt && Date.parse(runtime.lastActivityAt) > Date.parse(lastActivityAt)
             ? runtime.lastActivityAt
             : lastActivityAt,
-        attention: attention?.hostSessionId === hostSessionId && Boolean(attention.attention),
+        attentionSource:
+          attention?.hostSessionId === hostSessionId ? attention.attention?.source : undefined,
         remote,
         session,
         workstreamId: work?.kind === 'workstream' ? work.workstreamId : undefined,

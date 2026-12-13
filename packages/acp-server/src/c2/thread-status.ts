@@ -1,5 +1,5 @@
+import type { ThreadCards } from '@praesidium/c2-core'
 import { type HrcRuntimeSnapshot, isTerminalRuntimeStatus } from 'hrc-core'
-import type { C2Service } from './controller-host.js'
 import { list, record } from './thread-records.js'
 import { type TimelineRowKey, normalizeAt } from './thread-timeline.js'
 
@@ -12,9 +12,6 @@ export type StatusTask = {
   assigneePrincipalRef?: string
 }
 
-type Cards = Awaited<ReturnType<C2Service['threadCards']>> extends Map<string, infer Card>
-  ? Card
-  : never
 type SeatStatus = 'busy' | 'idle' | 'inactive' | null
 type StatusSeat = {
   scopeRef: string
@@ -63,11 +60,29 @@ function statusSeat(
   }
 }
 
+/** One per C2 service. Retain display counts only, never stale cards or answer actions. */
+export function createQuestionCounter() {
+  const known = new Map<string, { read: number; count: number }>()
+  return (id: string, read: number, cards: ThreadCards, ready = false) => {
+    const prior = known.get(id)
+    if (prior && read < prior.read) return prior.count
+    const count = cards.entries.reduce(
+      (sum, entry) =>
+        sum + entry.rows.filter((row) => row.state === 'open' && !row.unavailable).length,
+      ready ? 1 : 0
+    )
+    // An incomplete read can prove presence but cannot establish absence.
+    if (!count && cards.status !== 'ready') return prior?.count ?? 0
+    known.set(id, { read, count })
+    return count
+  }
+}
+
 export function threadStatus(
   tasks: readonly StatusTask[],
   roster: readonly unknown[],
   inventory: { runtimes: readonly HrcRuntimeSnapshot[]; nodeId: string } | undefined,
-  cards: Cards | undefined,
+  questions: number,
   last: Pick<TimelineRowKey, 'kind' | 'at' | 'ownerId'> | undefined
 ) {
   const runtimes = new Map<string, HrcRuntimeSnapshot>()
@@ -127,12 +142,6 @@ export function threadStatus(
       ...(selected?.waitingFor && { waitingFor: selected.waitingFor }),
     }
   })
-  const questions =
-    cards?.entries.reduce(
-      (count, entry) =>
-        count + entry.rows.filter((row) => row.state === 'open' && !row.unavailable).length,
-      0
-    ) ?? 0
   if (questions)
     return {
       kind: 'needs_you' as const,

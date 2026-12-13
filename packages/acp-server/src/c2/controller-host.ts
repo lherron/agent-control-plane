@@ -51,6 +51,7 @@ import {
 } from './thread-card-owners.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
 import { type Thread, type ThreadExtensionLookup, missingThreadRecord } from './thread-records.js'
+import { createQuestionCounter } from './thread-status.js'
 import { createThreads } from './threads.js'
 
 const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
@@ -67,7 +68,7 @@ export type C2Service = {
     threads: readonly Thread[],
     view?: ThreadCardView,
     extensions?: ThreadExtensionLookup
-  ): Promise<Map<string, WireThreadCards>>
+  ): Promise<Map<string, { cards: WireThreadCards; questions: number }>>
   memberCards(cursor: string | null): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
   artifact(id: string): Promise<Response>
@@ -431,6 +432,8 @@ function createC2Service(
     }
   }
 
+  const countQuestions = createQuestionCounter()
+  let cardRead = 0
   const stopController = controller.start()
   snapshots.start()
 
@@ -438,6 +441,7 @@ function createC2Service(
     snapshot: snapshots.snapshot,
 
     async threadCards(threads, view, extensions) {
+      const read = ++cardRead
       const open = threads.filter((thread) => thread.state === 'open')
       const input = open.length
         ? await joinedInput(open, undefined, view ?? 'drawer', undefined, extensions)
@@ -449,10 +453,17 @@ function createC2Service(
             input && thread.state === 'open'
               ? projectThreadCards(input, thread.id, now)
               : { wire: 2 as const, status: 'ready' as const, entries: [] }
-          return [
+          const questions = countQuestions(
             thread.id,
-            { ...scoped, entries: scoped.entries.map((entry) => wireEntry(entry, mintArtifactId)) },
-          ]
+            read,
+            scoped,
+            input?.readyThreads.has(thread.id)
+          )
+          const cards = {
+            ...scoped,
+            entries: scoped.entries.map((entry) => wireEntry(entry, mintArtifactId)),
+          }
+          return [thread.id, { cards, questions }]
         })
       )
     },

@@ -238,6 +238,15 @@ with the same fields plus `note`, `outcome` and `coveredTasks`
 (`id`, `title`, `state`). The list excludes acceptance fixtures by default.
 Use `?fixtures=include` to see them.
 
+For open mobile threads, `Waiting on you` means an available open question
+or an unsent ready-to-complete ask, even when the seat has stopped. The
+workspace seat then says `waiting` and both status views say `needs_you`.
+A partial read can establish an open question. ACP retains that indication
+until a complete read clears it, without reusing old cards or actions.
+Turn-end classifier attention alone leaves the seat status unchanged.
+A live harness prompt without a question says `Session needs input`
+(workspace seat `needs_input`).
+
 On the active mobile list (`?v=2`), open rows include `summaryAvailability` and can include a `summary`
 with `statusKind` (`needs_you`, `working`, `waiting`, or `quiet`),
 `openTaskCount`, `workingTaskCount`, and up to three `tasks`.
