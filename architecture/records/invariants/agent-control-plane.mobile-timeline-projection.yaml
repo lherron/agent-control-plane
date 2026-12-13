@@ -82,18 +82,25 @@ predicate: >
   loopback, regardless of general mobile bearer enforcement. Remote files
   are never inspected locally. The task-artifact locator resolves by task ID
   and artifact name in the fixed Praesidium artifact namespace independently
-  of session placement. Other relative paths are denied. Absolute links are
-  limited to that artifact namespace and the fenced session's canonical
-  project directory when HRC placement agrees. Canonical roots, portable
-  ASCII path components, case-insensitive exclusions, and symlink refusal
-  bound the file open. ACP serves only supported, size-bounded regular
-  single-link files from the checked descriptor and sends mutable bytes with
-  Cache-Control no-store.
+  of session placement. Other relative paths are denied. Absolute links may
+  target files under a safe child directory of the artifact namespace or
+  inside a canonical checkout named by the wrkq project registry, regardless
+  of the emitting session's project or placement. Only registered roots are
+  canonicalized. The actual file path must lie below an eligible root and
+  refuses symlinks throughout. The workspace root, unregistered paths, task
+  worktrees, release trees, and var outside the artifact namespace are
+  excluded. Portable ASCII components and case-insensitive exclusions bound
+  the file open, including denial of hidden components, dependency trees,
+  traversal components, and credential and key material identified by name
+  or extension. ACP serves only supported, size-bounded regular single-link
+  files from the checked descriptor and sends mutable bytes with Cache-Control
+  no-store.
 authority:
   repo: agent-control-plane
   surface: /v1/mobile/history, the mobile timeline WebSocket projector, /v1/mobile/sessions/:hostSessionId/images/:hrcSeq, /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index, and the ACP-to-HRCMac/iOS timeline contract
   image_reference: Daedalus approval of T-16267 etag 8 submitted in EN-84480, 2026-12-10
   message_file_reference: Daedalus approval of T-16411 revision 3 (etag 7), submitted in EN-86059, 2026-12-13
+  message_file_checkout_boundary: Daedalus approval of T-16411 revision 4 (etag 20), submitted in EN-86080, 2026-12-13
 source:
   - wrkq:P-00454
   - wrkq:T-07718
@@ -112,6 +119,9 @@ source:
   - wrkq:EN-84480
   - wrkq:T-16411
   - wrkq:EN-86059
+  - wrkq:EN-86074
+  - wrkq:EN-86079
+  - wrkq:EN-86080
 required_tests:
   - just architecture-records
   - bounded first-snapshot, catch-up-or-reset, byte ceiling, oversize, epoch, replay, restart, gap, and ordinal-exhaustion gates
