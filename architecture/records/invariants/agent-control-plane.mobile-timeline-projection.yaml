@@ -73,10 +73,27 @@ predicate: >
   fallback. An incarnation mismatch never retries against a replacement ledger.
   ACP serves the decoded owner bytes under the shared mobile timeline admission
   policy and uses private caching for successful image responses.
+  Assistant-message file references are response overlays. Mutable file
+  metadata never enters stored atoms or advances cursors. ACP re-reads the
+  exact HRC turn.message in the addressed scope, lane, host session, generation,
+  ledger incarnation, and sequence, verifies its explicit assistant role,
+  and selects the link occurrence from that message. File reads require
+  positive local HRC ownership and a strict unscoped paired bearer off
+  loopback, regardless of general mobile bearer enforcement. Remote files
+  are never inspected locally. The task-artifact locator resolves by task ID
+  and artifact name in the fixed Praesidium artifact namespace independently
+  of session placement. Other relative paths are denied. Absolute links are
+  limited to that artifact namespace and the fenced session's canonical
+  project directory when HRC placement agrees. Canonical roots, portable
+  ASCII path components, case-insensitive exclusions, and symlink refusal
+  bound the file open. ACP serves only supported, size-bounded regular
+  single-link files from the checked descriptor and sends mutable bytes with
+  Cache-Control no-store.
 authority:
   repo: agent-control-plane
-  surface: /v1/mobile/history, the mobile timeline WebSocket projector, /v1/mobile/sessions/:hostSessionId/images/:hrcSeq, and the ACP-to-HRCMac/iOS timeline contract
+  surface: /v1/mobile/history, the mobile timeline WebSocket projector, /v1/mobile/sessions/:hostSessionId/images/:hrcSeq, /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index, and the ACP-to-HRCMac/iOS timeline contract
   image_reference: Daedalus approval of T-16267 etag 8 submitted in EN-84480, 2026-12-10
+  message_file_reference: Daedalus approval of T-16411 revision 3 (etag 7), submitted in EN-86059, 2026-12-13
 source:
   - wrkq:P-00454
   - wrkq:T-07718
@@ -93,6 +110,8 @@ source:
   - wrkq:T-08575
   - wrkq:T-16267
   - wrkq:EN-84480
+  - wrkq:T-16411
+  - wrkq:EN-86059
 required_tests:
   - just architecture-records
   - bounded first-snapshot, catch-up-or-reset, byte ceiling, oversize, epoch, replay, restart, gap, and ordinal-exhaustion gates
@@ -108,5 +127,6 @@ reopen_when:
   - mutable wrkq obligation or envelope state enters durable atom identity, content, ordering, or cursor progress
   - clients flatten non-contiguous logical-frame atoms, infer prefix completeness from adjacency, or apply state across projection epochs
   - tool-result image bytes enter timeline presentation, or image read identity, authentication, or cache binding changes
+  - assistant-message file reads change their event fence, local ownership requirement, path containment, authentication, or cache policy
 supersedes: []
 superseded_by: null
