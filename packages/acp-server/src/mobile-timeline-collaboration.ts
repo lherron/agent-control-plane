@@ -43,6 +43,21 @@ export function isCollaborationBeforeLifetime(
   return Date.parse(timestamp) < boundaryAt(timestamp, lifetime.startedAt)
 }
 
+/**
+ * Sent too late to belong to the lifetime or to match a prompt delivered in it.
+ * The final second and the match window after it stay readable, so an envelope
+ * carried by the generation's last prompt still reaches that prompt.
+ */
+export function isCollaborationAfterLifetime(
+  timestamp: string,
+  lifetime: CollaborationLifetime | null | undefined
+): boolean {
+  return (
+    lifetime?.endedAt !== undefined &&
+    Date.parse(timestamp) > Date.parse(lifetime.endedAt) + MOBILE_COLLABORATION_MATCH_WINDOW_MS
+  )
+}
+
 /** Refill an exact participant page over wrkq's broader room membership pages. */
 export async function pageTimelineCollaboration(
   ledger: Pick<CollaborationLedger, 'pageMessagesByMember'>,

@@ -5,6 +5,7 @@
  * whole-second envelopes against HRC rows on live and catch-up admission.
  */
 import { describe, expect, test } from 'bun:test'
+import { MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION } from 'acp-state-store'
 import type { CollaborationMessage } from 'wrkq-lib'
 
 import { MobileTimelineCursorInvalidError } from '../src/mobile-timeline-errors.js'
@@ -132,6 +133,103 @@ describe('mobile timeline collaboration admission', () => {
       expect(short.atoms.map((atom) => atom.sourceSeq)).toEqual([1_061])
       expect(short.hasMoreBefore).toBe(false)
       expect(fx.reads.wrkq - readsBefore).toBe(1)
+    }))
+
+  test('opens an archived generation from its end and keeps its final second', () =>
+    withProjector(
+      async (fx) => {
+        const identity = {
+          ...IDENTITY,
+          collaborationLifetime: {
+            startedAt: '2026-08-30T01:00:00.700Z',
+            endedAt: '2026-08-30T01:10:00.700Z',
+          },
+        }
+        fx.events.push(event(1, 'first reply', '2026-08-30T01:00:05.000Z'), {
+          ...event(2, 'final prompt', '2026-08-30T01:10:00.500Z'),
+          eventKind: 'turn.user_prompt',
+        })
+        for (let seq = 1; seq <= 300; seq += 1) {
+          fx.messages.push(message(seq, 'previous generation', '2026-08-30T00:59:59Z'))
+        }
+        fx.messages.push(
+          message(301, 'inside', '2026-08-30T01:05:00Z'),
+          message(302, 'last whole second inside', '2026-08-30T01:09:59Z'),
+          // The final second: this generation's prompt already carried one of
+          // these, and the successor owns the other.
+          message(303, 'final prompt', '2026-08-30T01:10:00Z'),
+          message(304, 'successor owns this', '2026-08-30T01:10:00Z')
+        )
+        for (let seq = 305; seq <= 1_304; seq += 1) {
+          fx.messages.push(message(seq, 'later generation', '2026-08-30T02:00:00Z'))
+        }
+
+        const limits = { target: 50, maxAtoms: 200 }
+        const opened = await fx.projector.open(identity, limits)
+        expect(
+          opened.atoms.map((atom) => [atom.sourceKind, atom.sourceSeq, atom.payload['matched']])
+        ).toEqual([
+          ['hrc', 1, undefined],
+          ['wrkq', 301, undefined],
+          ['wrkq', 302, undefined],
+          ['hrc', 2, 'EN-00303'],
+        ])
+        expect(opened).toMatchObject({
+          hasMoreBefore: false,
+          highWater: { hrcSeq: 2, messageSeq: 1_304 },
+        })
+        expect(fx.reads.hrc).toBeLessThanOrEqual(3)
+
+        // The heads are stored, so a reopen replays nothing.
+        fx.reads.wrkq = 0
+        const reopened = await fx.projector.open(identity, limits)
+        expect(reopened.projectionEpoch).toBe(opened.projectionEpoch)
+        expect(reopened.atoms).toEqual(opened.atoms)
+        expect(fx.reads.wrkq).toBe(1)
+      },
+      {
+        collaborationMatchesHrc: (hrc, envelope) =>
+          (hrc.payload as { text: string }).text === envelope.body,
+        projectHrc: (item, _incarnation, matched) => ({
+          logicalFrameId: `event:${item.hrcSeq}`,
+          operation: 'append',
+          payload: matched === undefined ? {} : { matched: matched.messageId },
+          prefixState: 'unknown',
+        }),
+      }
+    ))
+
+  test('rebuilds an empty archived epoch whose scan stopped in later mail', () =>
+    withProjector(async (fx) => {
+      const identity = {
+        ...IDENTITY,
+        collaborationLifetime: {
+          startedAt: '2026-08-30T01:00:00.700Z',
+          endedAt: '2026-08-30T01:10:00.700Z',
+        },
+      }
+      fx.events.push(event(1, 'only reply', '2026-08-30T01:00:05.000Z'))
+      for (let seq = 1; seq <= 500; seq += 1) {
+        fx.messages.push(message(seq, 'later generation', '2026-08-30T02:00:00Z'))
+      }
+      const stale = fx.state.mobileTimeline.replaceEpoch({
+        identity,
+        contractVersion: MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
+        hrcLedgerIncarnationId: 'hrc-a',
+        wrkqLedgerIncarnationId: 'wrkq-a',
+        hrcBeforeSeq: 2,
+        messageBeforeSeq: 301,
+        hrcNewestSeq: 1,
+        messageNewestSeq: 500,
+        hrcExhaustedBefore: false,
+        wrkqExhaustedBefore: false,
+        atoms: [],
+      })
+      const opened = await fx.projector.open(identity)
+      expect(opened.atoms.map((atom) => atom.sourceSeq)).toEqual([1])
+      expect(opened.projectionEpoch).not.toBe(stale.projection.projectionEpoch)
+      expect(opened.resetReason).toBe('archived_scan_incomplete')
+      expect((await fx.projector.open(identity)).projectionEpoch).toBe(opened.projectionEpoch)
     }))
 
   test('suppresses predecessor-matched boundary envelopes in open and live admission', () => {

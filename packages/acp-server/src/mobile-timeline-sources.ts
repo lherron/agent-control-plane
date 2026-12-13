@@ -14,6 +14,7 @@ import type { CollaborationLedger, CollaborationMessage, CollaborationMessagePag
 
 import {
   type CollaborationLifetime,
+  isCollaborationAfterLifetime,
   isCollaborationBeforeLifetime,
 } from './mobile-timeline-collaboration.js'
 import {
@@ -155,6 +156,91 @@ export function endAtLifetimeStart(
   return oldest && lifetime && isCollaborationBeforeLifetime(oldest.createdAt, lifetime)
     ? { ...sources, wrkqHasMoreBefore: false }
     : sources
+}
+
+function readWrkqBefore(
+  producers: TimelineProducers,
+  identity: MobileTimelineProjectorIdentity,
+  ledgerIncarnationId: string,
+  beforeMessageSeq: number,
+  limit: number
+): Promise<CollaborationMessagePage> {
+  return producers.collaborationLedger.pageMessagesByMember({
+    memberRef: identity.memberRef,
+    beforeMessageSeq,
+    expectedLedgerIncarnationId: ledgerIncarnationId,
+    limit,
+  })
+}
+
+/**
+ * Starts the WRKQ scan of an ended generation at its end. When the newest page
+ * holds only later mail, bisects `messageSeq`, which rises with `createdAt`, for
+ * the page that reaches back into the lifetime. The producer heads are kept.
+ */
+export async function startAtLifetimeEnd(
+  producers: TimelineProducers,
+  identity: MobileTimelineProjectorIdentity,
+  sources: ClosedSources,
+  limit: number
+): Promise<{ sources: ClosedSources; messageBeforeSeq: number } | undefined> {
+  const isAfter = (message: CollaborationMessage | undefined) =>
+    message !== undefined &&
+    isCollaborationAfterLifetime(message.createdAt, identity.collaborationLifetime)
+  const oldest = sources.wrkq[0]
+  if (oldest === undefined || !isAfter(oldest) || !sources.wrkqHasMoreBefore) return undefined
+  const read = (before: number) =>
+    readWrkqBefore(producers, identity, sources.wrkqIncarnation, before, limit)
+  // Member rows below `low` are not after the end; rows from `high` up all are.
+  let low = 0
+  let high = oldest.messageSeq
+  let page: CollaborationMessagePage | undefined
+  while (low < high) {
+    const before = low + Math.ceil((high - low) / 2)
+    page = await read(before)
+    const first = page.messages[0]
+    if (first !== undefined && isAfter(first)) {
+      high = first.messageSeq
+    } else if (isAfter(page.messages.at(-1)) || before === high) {
+      high = before
+      break
+    } else {
+      low = before
+    }
+    page = undefined
+  }
+  page ??= await read(high)
+  return {
+    sources: { ...sources, wrkq: page.messages, wrkqHasMoreBefore: page.hasMoreBefore },
+    messageBeforeSeq: high,
+  }
+}
+
+/**
+ * Whether an empty stored epoch of an ended generation ran out of scan budget in
+ * mail sent after the end. Scans did so before they started at the lifetime end.
+ */
+export async function stoppedAfterLifetimeEnd(
+  producers: TimelineProducers,
+  identity: MobileTimelineProjectorIdentity,
+  projection: MobileTimelineProjectionRecord
+): Promise<boolean> {
+  if (
+    !identity.collaborationLifetime?.endedAt ||
+    projection.minTimelineOrdinal !== null ||
+    projection.wrkqExhaustedBefore
+  )
+    return false
+  const { messages } = await readWrkqBefore(
+    producers,
+    identity,
+    projection.wrkqLedgerIncarnationId,
+    projection.messageBeforeSeq,
+    1
+  )
+  return messages.some((message) =>
+    isCollaborationAfterLifetime(message.createdAt, identity.collaborationLifetime)
+  )
 }
 
 async function readExactHrcTail(
@@ -301,12 +387,13 @@ export async function readOlderSources(
           hasMoreAfter: false,
           messages: [],
         })
-      : producers.collaborationLedger.pageMessagesByMember({
-          memberRef: identity.memberRef,
-          beforeMessageSeq: frontier.messageBeforeSeq,
-          expectedLedgerIncarnationId: frontier.wrkqLedgerIncarnationId,
-          limit,
-        }),
+      : readWrkqBefore(
+          producers,
+          identity,
+          frontier.wrkqLedgerIncarnationId,
+          frontier.messageBeforeSeq,
+          limit
+        ),
   ])
   return endAtLifetimeStart(closedSources(hrc, wrkq, frontier.contractVersion), identity)
 }

@@ -55,6 +55,8 @@ import {
   readOlderSources,
   readRecentSources,
   readWrkqAfter,
+  startAtLifetimeEnd,
+  stoppedAfterLifetimeEnd,
 } from './mobile-timeline-sources.js'
 
 const DEFAULT_TARGET = 50
@@ -206,18 +208,24 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         !isCollaborationParticipant(message, identity.memberRef) ||
         !isCollaborationInLifetime(message.createdAt, identity.collaborationLifetime)
     )
+    const ended = await startAtLifetimeEnd(
+      deps,
+      identity,
+      sources,
+      Math.min(config.target, config.maxAtoms)
+    )
     let frontier = {
       contractVersion: sources.contractVersion,
       hrcLedgerIncarnationId: sources.hrcIncarnation,
       wrkqLedgerIncarnationId: sources.wrkqIncarnation,
       hrcBeforeSeq: frontierAboveHead(sources.hrcHead, 'hrc'),
-      messageBeforeSeq: frontierAboveHead(sources.wrkqHead, 'wrkq'),
+      messageBeforeSeq: ended?.messageBeforeSeq ?? frontierAboveHead(sources.wrkqHead, 'wrkq'),
       hrcNewestSeq: sources.hrcHead,
       messageNewestSeq: sources.wrkqHead,
       hrcExhaustedBefore: false,
       wrkqExhaustedBefore: false,
     }
-    let batch = endAtLifetimeStart(sources, identity)
+    let batch = endAtLifetimeStart(ended?.sources ?? sources, identity)
     while (true) {
       const selection = await selectOlder(deps, identity, batch, config, atoms.length, budget)
       atoms.unshift(...selection.atoms)
@@ -298,6 +306,9 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       active.wrkqLedgerIncarnationId !== sources.wrkqIncarnation
     ) {
       return replaceFromRecent(identity, config, sources, 'producer_incarnation_changed')
+    }
+    if (await stoppedAfterLifetimeEnd(deps, identity, active)) {
+      return replaceFromRecent(identity, config, sources, 'archived_scan_incomplete')
     }
     const [hrc, wrkq] = await Promise.all([
       readHrcAfter(deps, identity, active, sources.hrcHead, config.maxAtoms),
