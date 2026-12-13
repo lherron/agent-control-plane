@@ -1,9 +1,8 @@
 import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
-import { parseScopeRef } from 'agent-scope'
-import type { HrcSessionRecord } from 'hrc-core'
+import { mapLimit } from './c2/map-limit.js'
 import { matchesMobileImageSignature } from './mobile-image-signature.js'
 import { isRecord, readNonBlankStringField } from './parsers/body.js'
 
@@ -111,40 +110,54 @@ export function messageLinks(payload: unknown, text: string): Link[] {
 
 const root = join(homedir(), 'praesidium')
 const artifacts = join(root, 'var/wrkq-artifacts')
-function allowedPath(target: string, record: HrcSessionRecord): string | undefined {
+
+// Canonicalize registry entries only. A registered alias may point at a
+// checkout under clients/. The message must name the actual checkout path.
+export async function canonicalCheckouts(entries: readonly { root?: string | null | undefined }[]) {
+  const paths = await mapLimit(entries, 8, async (entry) => {
+    const path = entry.root?.replace(/^~(?=\/)/, homedir())
+    if (!path?.startsWith(`${root}/`)) return
+    return realpath(path).catch(() => undefined)
+  })
+  return new Set(paths.filter((path): path is string => !!path && path.startsWith(`${root}/`)))
+}
+
+type Checkouts = () => Promise<ReadonlySet<string>>
+
+function excluded(part: string) {
+  return (
+    !/^[-a-zA-Z0-9_ ()+.@,]+$/.test(part) ||
+    part.startsWith('.') ||
+    /^(?:node_modules|secrets?|private[-_ ]?keys?|keys?|private|releases?|hrc-runtime-releases|under-construction)$/i.test(
+      part
+    ) ||
+    /^(?:credentials|id_rsa|id_ed25519|id_ecdsa)|\.(?:pem|key|p12|pfx|crt|cer)$/i.test(part)
+  )
+}
+
+async function allowedPath(target: string, checkouts: Checkouts): Promise<string | undefined> {
   const path = target.replace(/^file:\/\/(?=\/)/i, '')
-  let parts: string[]
-  let base: string
-  if (path.startsWith(`${artifacts}/`) || /^(?:\.\.?\/)*var\/wrkq-artifacts\//.test(path)) {
-    base = artifacts
-    parts = path
-      .slice(path.indexOf('var/wrkq-artifacts/') + 'var/wrkq-artifacts/'.length)
-      .split('/')
-    if (!/^T-\d+$/.test(parts[0] ?? '') || parts.length < 2) return
-  } else {
-    const scope = parseScopeRef(record.scopeRef)
-    if (
-      !('projectId' in scope) ||
-      !scope.projectId ||
-      !/^[a-z0-9][a-z0-9_-]*$/i.test(scope.projectId) ||
-      /^(var|node_modules|under-construction)$/i.test(scope.projectId)
-    )
-      return
-    base = join(root, scope.projectId)
-    if (record.lastAppliedIntentJson?.placement.cwd !== base || !path.startsWith(`${base}/`)) return
-    parts = path.slice(base.length + 1).split('/')
-  }
+  const relativeArtifact = /^(?:\.\.?\/)*var\/wrkq-artifacts\//.exec(path)
+  const artifact = !!relativeArtifact || path.startsWith(`${artifacts}/`)
+  const base = artifact ? artifacts : root
+  if (!relativeArtifact && !path.startsWith(`${base}/`)) return
+  const parts = path.slice(relativeArtifact?.[0].length ?? base.length + 1).split('/')
+  if (parts.length < 2 || parts.some(excluded)) return
+  const name = parts.at(-1) ?? ''
   if (
-    parts.some(
-      (p) =>
-        !/^[-a-zA-Z0-9_ ()+.@,]+$/.test(p) ||
-        p.startsWith('.') ||
-        /node_modules|credentials?|secrets?|tokens?|password|passwd|private|keys?|auth\b|^config[.]/i.test(
-          p
-        )
+    /\.(?:json|toml|ya?ml|txt|log|md|markdown)$/i.test(name) &&
+    /(?:^|[._ -])(?:credentials?|tokens?|secrets?|passwords?|passwd|private|keys?|auth|config)(?:[._ -]|$)/i.test(
+      name
     )
   )
     return
+
+  if (relativeArtifact && !/^T-\d+$/.test(parts[0] ?? '')) return
+  if (!artifact) {
+    if (/^var$/i.test(parts[0] ?? '')) return
+    const roots = await checkouts()
+    if (![...roots].some((dir) => path.startsWith(`${dir}/`))) return
+  }
   return join(base, ...parts)
 }
 
@@ -206,11 +219,11 @@ const MiB = 1024 * 1024
 const O_NOFOLLOW_ANY = 0x20000000
 export async function inspectFile(
   target: string,
-  record: HrcSessionRecord,
+  checkouts: Checkouts,
   download = false
 ): Promise<{ info: FileInfo; data?: Buffer<ArrayBuffer> }> {
   try {
-    const path = allowedPath(target, record)
+    const path = await allowedPath(target, checkouts)
     if (!path || process.platform !== 'darwin') return { info: { status: 'denied' } }
     const ext = extname(path).toLowerCase()
     const mime = types.get(ext) ?? (plain.test(ext) ? 'text/plain' : undefined)

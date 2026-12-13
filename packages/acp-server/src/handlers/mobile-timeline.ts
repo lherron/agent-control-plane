@@ -679,7 +679,13 @@ export const handleMobileHistory: RouteHandler = async ({ deps, url }) => {
       cursor === null
         ? await projector.open(identity, { target: limit })
         : await projector.page(identity, cursor, { target: limit })
-    const atoms = await withMessageFiles(page.atoms, hrcClient, exact, remoteSource)
+    const atoms = await withMessageFiles(
+      page.atoms,
+      hrcClient,
+      exact,
+      remoteSource,
+      deps.workClient
+    )
     const frames = atoms
       .map((atom) => atom.payload['frame'])
       .filter((frame): frame is MobileTimelineFrame => isRecord(frame))

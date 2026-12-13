@@ -1,18 +1,29 @@
 import type { MobileTimelineAtomRecord, MobileTimelineProjectionIdentity } from 'acp-state-store'
 import { HrcDomainError, HrcErrorCode, type HrcSessionRecord } from 'hrc-core'
-import type { AcpHrcClient } from '../deps.js'
+import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 import { AcpHttpError, notFound } from '../http.js'
 import {
   type MessageFile,
+  canonicalCheckouts,
   inspectFile,
   messageContent,
   messageLinks,
 } from '../mobile-message-files.js'
 import type { RouteHandler } from '../routing/route-context.js'
+import { loadWrkqProjectRegistry } from './agent-inspection.js'
 import { requireHrcClient } from './mobile-hrc.js'
 import { resolveMobileSessionForRead } from './mobile-session-access.js'
 import { sessionRef } from './mobile-session-projection.js'
 import type { MobileTimelineFrame } from './mobile-timeline.js'
+
+// Share one registry read within a response. Artifact-only pages need none.
+function checkoutReader(client: ResolvedAcpServerDeps['workClient']) {
+  let roots: Promise<Set<string>> | undefined
+  return () => {
+    roots ??= loadWrkqProjectRegistry(client).then(canonicalCheckouts)
+    return roots
+  }
+}
 
 function matches(record: HrcSessionRecord, identity: MobileTimelineProjectionIdentity) {
   return (
@@ -28,7 +39,8 @@ export async function withMessageFiles(
   atoms: MobileTimelineAtomRecord[],
   hrc: AcpHrcClient,
   identity: MobileTimelineProjectionIdentity,
-  remote: boolean
+  remote: boolean,
+  client: ResolvedAcpServerDeps['workClient']
 ) {
   const work: { file: MessageFile; target: string }[] = []
   const result = atoms.map((atom) => {
@@ -65,6 +77,7 @@ export async function withMessageFiles(
     }
   })
   if (!work.length || remote) return result
+  const checkouts = checkoutReader(client)
   let stopped = false
   let next = 0
   const enrich = async () => {
@@ -74,7 +87,7 @@ export async function withMessageFiles(
       while (!stopped) {
         const item = work[next++]
         if (!item) return
-        const { info } = await inspectFile(item.target, record)
+        const { info } = await inspectFile(item.target, checkouts)
         if (!stopped) Object.assign(item.file, info)
       }
     }
@@ -170,7 +183,7 @@ export const handleMobileMessageFile: RouteHandler = async ({ deps, params, url 
       notFound(missing)
     const link = messageLinks(event.payload, messageContent(event.payload) ?? '')[index]
     if (!link) notFound(missing)
-    const { data, info } = await inspectFile(link.target, record, true)
+    const { data, info } = await inspectFile(link.target, checkoutReader(deps.workClient), true)
     if (info.status !== 'ready' && info.status !== 'pending')
       return failure(info.status, refusalStatus[info.status])
     if (!data || !info.mime) notFound(missing)

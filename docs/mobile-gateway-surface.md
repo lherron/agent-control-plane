@@ -139,8 +139,10 @@ Skip remote links. Successful responses contain current raw bytes with
 
 ACP recognizes up to 32 local inline links or images per message, with
 percent decoding, `:line` and `#L` fragments. Absolute paths and local
-`file:///` URLs must be under the session's canonical Praesidium project
-directory or a task artifact directory. Relative task artifact locators
+`file:///` URLs must be inside a canonical checkout in the wrkq project
+registry or a child directory of `~/praesidium/var/wrkq-artifacts`.
+Absolute links can cross projects. Only registry roots are canonicalized.
+Worktrees, release trees and other runtime data remain excluded. Relative task artifact locators
 such as `../var/wrkq-artifacts/T-16401/sections.png` name the global task
 directory. Other relative paths are denied because historical working
 directories cannot be verified. The Darwin reader rejects symlinks in all

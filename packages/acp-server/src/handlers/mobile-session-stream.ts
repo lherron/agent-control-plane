@@ -219,7 +219,13 @@ export async function openMobileSessionWebSocket(
       timelineHrcLedgerIncarnationId = activeProjection.hrcLedgerIncarnationId
       timelineContractVersion = activeProjection.contractVersion
       timelineWrkqLedgerIncarnationId = activeProjection.wrkqLedgerIncarnationId
-      const atoms = await withMessageFiles(projected.atoms, hrcClient, identity, remote)
+      const atoms = await withMessageFiles(
+        projected.atoms,
+        hrcClient,
+        identity,
+        remote,
+        deps.workClient
+      )
       if (abortController.signal.aborted) return
       const frames = atoms
         .map((atom) => atom.payload['frame'])
@@ -291,7 +297,9 @@ export async function openMobileSessionWebSocket(
         lastDeliveredOrdinal
       )) {
         const atom =
-          (await withMessageFiles([source], hrcClient, timelineIdentity, remote))[0] ?? source
+          (
+            await withMessageFiles([source], hrcClient, timelineIdentity, remote, deps.workClient)
+          )[0] ?? source
         if (signal.aborted) return
         sendMobileJsonEnvelope(ws, {
           type: 'atom',
