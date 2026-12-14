@@ -1,7 +1,8 @@
+import { spawnSync } from 'node:child_process'
 import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { parseScopeRef } from 'agent-scope'
 import { mapLimit } from './c2/map-limit.js'
 import { matchesMobileImageSignature } from './mobile-image-signature.js'
@@ -112,6 +113,20 @@ export function messageLinks(payload: unknown, text: string): Link[] {
 const root = join(homedir(), 'praesidium')
 const artifacts = join(root, 'var/wrkq-artifacts')
 
+const scratch = join(root, 'var/scratch')
+const worktrees = join(root, 'under-construction')
+
+// launchd may omit TMPDIR. Trust only Darwin's per-user temp directory.
+function darwinTempRoot() {
+  if (process.platform !== 'darwin') return
+  const result = spawnSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' })
+  const dir = result.stdout?.trim().replace(/^\/private\//, '/')
+  if (result.status === 0 && /^\/var\/folders\/[a-z0-9_-]+\/[a-z0-9_-]+\/T\/$/i.test(dir))
+    return `/private${dir.slice(0, -1)}`
+  return
+}
+const tempRoots = ['/private/tmp', darwinTempRoot()]
+
 // Canonicalize registry entries only. A registered alias may point at a
 // checkout under clients/. The message must name the actual checkout path.
 export async function canonicalCheckouts(
@@ -155,14 +170,18 @@ async function allowedPath(
     // Preserve every component for validation before join can normalize it.
     path = `${checkout.dir}/${path.replace(/^\.\//, '')}`
   }
-  const artifact = !!relativeArtifact || path.startsWith(`${artifacts}/`)
-  const base = artifact ? artifacts : root
+  // Expand only the two Darwin aliases. Never normalize a message path before validation.
+  path = path.replace(/^\/(?=tmp\/|var\/folders\/)/, '/private/')
+  const temp = tempRoots.find((dir) => dir && path.startsWith(`${dir}/`))
+  const base = relativeArtifact
+    ? artifacts
+    : (temp ?? [artifacts, scratch, worktrees].find((dir) => path.startsWith(`${dir}/`)) ?? root)
   if (!relativeArtifact && !path.startsWith(`${base}/`)) return
   const parts = path.slice(relativeArtifact?.[0].length ?? base.length + 1).split('/')
-  if (parts.length < 2 || parts.some(excluded)) return
+  if (parts.length < (temp ? 1 : 2) || parts.some(excluded)) return
   const name = parts.at(-1) ?? ''
   if (
-    /\.(?:json|toml|ya?ml|txt|log|md|markdown)$/i.test(name) &&
+    /\.(?:json|toml|ya?ml|txt|log|csv|tsv|jsonl|out|md|markdown)$/i.test(name) &&
     /(?:^|[._ -])(?:credentials?|tokens?|secrets?|passwords?|passwd|private|keys?|auth|config)(?:[._ -]|$)/i.test(
       name
     )
@@ -170,10 +189,15 @@ async function allowedPath(
     return
 
   if (relativeArtifact && !/^T-\d+$/.test(parts[0] ?? '')) return
-  if (!artifact) {
-    if (/^var$/i.test(parts[0] ?? '')) return
+  if (base === root) {
+    if (/^var$/i.test(parts[0] ?? '') && /^(?:state|logs|run)$/i.test(parts[1] ?? '')) return
     const roots = await checkouts()
-    if (!roots.some(({ dir }) => path.startsWith(`${dir}/`))) return
+    if (
+      !roots.some(
+        ({ dir }) => dir.toLowerCase() !== `${root}/var`.toLowerCase() && path.startsWith(`${dir}/`)
+      )
+    )
+      return
   }
   return join(base, ...parts)
 }
@@ -188,8 +212,9 @@ const types = new Map([
   ['.markdown', 'text/markdown'],
   ['.json', 'application/json'],
 ])
+const plainNames = new Set(['justfile', 'Makefile', 'Dockerfile'])
 const plain =
-  /^\.(txt|log|rs|swift|ts|tsx|js|jsx|mjs|cjs|py|go|rb|c|cpp|cc|h|hpp|java|kt|sh|css|html|sql|yaml|yml|toml)$/
+  /^\.(txt|log|csv|tsv|jsonl|out|rs|swift|ts|tsx|js|jsx|mjs|cjs|py|go|rb|c|cpp|cc|h|hpp|java|kt|sh|css|html|sql|yaml|yml|toml)$/
 
 function dimensions(b: Buffer, mime: string): number[] | undefined {
   if (
@@ -244,7 +269,9 @@ export async function inspectFile(
     const path = await allowedPath(target, scopeRef, checkouts)
     if (!path || process.platform !== 'darwin') return { info: { status: 'denied' } }
     const ext = extname(path).toLowerCase()
-    const mime = types.get(ext) ?? (plain.test(ext) ? 'text/plain' : undefined)
+    const mime =
+      types.get(ext) ??
+      (plain.test(ext) || plainNames.has(basename(path)) ? 'text/plain' : undefined)
     if (!mime) return { info: { status: 'unsupported' } }
     const image = mime.startsWith('image/')
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | O_NOFOLLOW_ANY)

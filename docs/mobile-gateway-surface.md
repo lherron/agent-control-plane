@@ -139,23 +139,34 @@ Skip remote links. Successful responses contain current raw bytes with
 
 ACP recognizes up to 32 local inline links or images per message, with
 percent decoding, `:line` and `#L` fragments. Absolute paths and local
-`file:///` URLs must be inside a canonical checkout in the wrkq project
-registry or a child directory of `~/praesidium/var/wrkq-artifacts`.
-Absolute links can cross projects. Only registry roots are canonicalized.
-Worktrees, release trees and other runtime data remain excluded. Relative task artifact locators
+`file:///` URLs can cross projects. ACP accepts files in these locations.
+
+- Canonical wrkq project checkouts under `~/praesidium`, including registered
+  checkouts such as `var/agents`. Other runtime data such as `var/state`,
+  `var/logs` and `var/run` stays excluded.
+- Task directories in `~/praesidium/var/wrkq-artifacts`, project directories
+  in `~/praesidium/var/scratch` and worktrees in `~/praesidium/under-construction`.
+- Darwin's `/tmp` and the current user's `/var/folders/…/T` directory, including
+  both `/private` spellings. ACP expands these aliases lexically. Only registry
+  roots are canonicalized.
+
+Relative task artifact locators
 such as `../var/wrkq-artifacts/T-16401/sections.png` name the global task
 directory. Other relative paths, including those starting with `./`, resolve
 against the canonical wrkq checkout under `~/praesidium` for the exact project
 in the verified HRC session scope. ACP ignores the runtime working directory.
 A missing project or eligible checkout, or any `..` component in a repo link,
-gives `denied`. A supported file present only in a worktree gives `missing`.
+gives `denied`. A relative link to a file present only in a worktree gives
+`missing`, as does an absolute link to a removed scratch file.
 The Darwin reader rejects symlinks in all
 components, special files, multiple hard links, hidden and sensitive names,
 and nonportable path components. Name filters cannot detect secrets embedded
 in otherwise allowed content.
 
 PNG, JPEG, GIF and WebP have a 10 MiB and 40 megapixel limit. UTF-8 Markdown,
-JSON, source and plain text including logs have a 1 MiB limit. Other types,
+JSON, source and plain text have a 1 MiB limit. ACP serves logs, CSV, TSV,
+JSONL, `.out` and files named exactly `justfile`, `Makefile` or `Dockerfile`
+as `text/plain`. Other types,
 including video, are unsupported.
 
 ### Thread note images
