@@ -187,7 +187,7 @@ export const handleMobileMessageFile: RouteHandler = async ({ deps, params, url 
       link.target,
       record.scopeRef,
       checkoutReader(deps.workClient),
-      true
+      'download'
     )
     if (info.status !== 'ready' && info.status !== 'pending')
       return failure(info.status, refusalStatus[info.status])

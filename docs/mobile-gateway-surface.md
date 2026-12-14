@@ -134,7 +134,7 @@ when general enforcement is disabled. ACP rereads the exact assistant event
 and selects the same link occurrence. A stale fence or absent occurrence
 returns 404. File refusals have `{ok:false,code}` with `missing` (404),
 `denied` (403), `too_large` (413), `unsupported` (415) or `remote` (409).
-Skip remote links. Successful responses contain current raw bytes with
+Skip remote links. Successful responses contain current bytes with
 `private, no-store`. Refresh on redisplay.
 
 ACP recognizes up to 32 local inline links or images per message, with
@@ -168,6 +168,19 @@ JSON, source and plain text have a 1 MiB limit. ACP serves logs, CSV, TSV,
 JSONL, `.out` and files named exactly `justfile`, `Makefile` or `Dockerfile`
 as `text/plain`. Other types,
 including video, are unsupported.
+
+ACP serves UTF-8 `.html` and `.htm` as `text/html` up to 10 MiB, rejecting
+NULs. Timeline `bytes` and status describe the source alone. Only a file GET
+embeds static local `<img src>` images as data URLs. The page can name images
+that the message never linked. Absolute paths, local `file:///` URLs and paths
+relative to the page directory must pass the same linked-image checks above.
+Parent components (`..`) are rejected even when percent-encoded.
+
+ACP tries up to 128 local references in document order, including failed
+opens. It budgets 25 MiB for image reads, including invalid images and short
+reads, and separately limits the response to 25 MiB after base64 encoding.
+Skipped attributes stay unchanged. ACP fetches no network resources and
+leaves scripts, stylesheets and other content intact.
 
 ### Thread note images
 

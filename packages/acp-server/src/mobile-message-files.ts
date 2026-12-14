@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process'
 import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { parseScopeRef } from 'agent-scope'
+import { SAXParser } from 'parse5-sax-parser'
 import { mapLimit } from './c2/map-limit.js'
 import { matchesMobileImageSignature } from './mobile-image-signature.js'
 import { isRecord, readNonBlankStringField } from './parsers/body.js'
@@ -208,13 +209,15 @@ const types = new Map([
   ['.png', 'image/png'],
   ['.gif', 'image/gif'],
   ['.webp', 'image/webp'],
+  ['.html', 'text/html'],
+  ['.htm', 'text/html'],
   ['.md', 'text/markdown'],
   ['.markdown', 'text/markdown'],
   ['.json', 'application/json'],
 ])
 const plainNames = new Set(['justfile', 'Makefile', 'Dockerfile'])
 const plain =
-  /^\.(txt|log|csv|tsv|jsonl|out|rs|swift|ts|tsx|js|jsx|mjs|cjs|py|go|rb|c|cpp|cc|h|hpp|java|kt|sh|css|html|sql|yaml|yml|toml)$/
+  /^\.(txt|log|csv|tsv|jsonl|out|rs|swift|ts|tsx|js|jsx|mjs|cjs|py|go|rb|c|cpp|cc|h|hpp|java|kt|sh|css|sql|yaml|yml|toml)$/
 
 function dimensions(b: Buffer, mime: string): number[] | undefined {
   if (
@@ -257,13 +260,95 @@ function dimensions(b: Buffer, mime: string): number[] | undefined {
 }
 
 const MiB = 1024 * 1024
+const htmlLimit = 25 * MiB
+
+type ImageBudget = { readsLeft: number; encodedSpace: number }
+
+function localImagePath(src: string, directory: string) {
+  const value = src.trim()
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^file:\/\/\//i.test(value)) return
+  try {
+    // URL resolution or join would erase parent components before allowedPath sees them.
+    const path = decodeURIComponent(value.split(/[?#]/, 1)[0] ?? '').replace(
+      /^file:\/\/(?=\/)/i,
+      ''
+    )
+    if (!path || path.startsWith('//')) return
+    return path.startsWith('/') ? path : `${directory}/${path.replace(/^\.\//, '')}`
+  } catch {
+    return
+  }
+}
+
+async function embedImages(
+  source: Buffer<ArrayBuffer>,
+  path: string,
+  scopeRef: string,
+  checkouts: Checkouts
+) {
+  // Multi-MiB self-contained pages are common. Avoid materializing their
+  // data URLs as JS parser tokens when no img needs a substitution.
+  if (source.length > MiB) {
+    let candidate = false
+    new HTMLRewriter()
+      .on('img[src]', {
+        element(element) {
+          if (!candidate && !/^data:/i.test(element.getAttribute('src')?.trim() ?? ''))
+            candidate = true
+        },
+      })
+      .transform(source.buffer)
+    if (!candidate) return source
+  }
+
+  // Source offsets let us splice only src, without serializing the rest of the page.
+  const html = source.toString('utf8')
+  const directory = dirname(path)
+  const candidates: { target: string; startOffset: number; endOffset: number }[] = []
+  const parser = new SAXParser({ sourceCodeLocationInfo: true })
+  parser.on('startTag', ({ tagName, attrs, sourceCodeLocation }) => {
+    if (tagName !== 'img') return
+    // SAX types expose the base token location even on start tags.
+    const location = (
+      sourceCodeLocation as {
+        attrs?: { src?: { startOffset: number; endOffset: number } }
+      } | null
+    )?.attrs?.src
+    const src = attrs.find((attr) => attr.name === 'src')?.value
+    if (!location || !src) return
+    const target = localImagePath(src, directory)
+    if (!target) return
+    candidates.push({ target, startOffset: location.startOffset, endOffset: location.endOffset })
+    if (candidates.length === 128) parser.stop()
+  })
+  parser.end(html)
+
+  const budget = { readsLeft: htmlLimit, encodedSpace: 0 }
+  const parts: string[] = []
+  let offset = 0
+  let bytes = source.length
+  for (const { target, startOffset, endOffset } of candidates) {
+    const replaced = Buffer.byteLength(html.slice(startOffset, endOffset))
+    budget.encodedSpace = htmlLimit - bytes + replaced - 'src=""'.length
+    const { data, info } = await inspectFile(target, scopeRef, checkouts, budget)
+    if (!data) continue
+    const attr = `src="data:${info.mime};base64,${data.toString('base64')}"`
+    bytes += attr.length - replaced
+    parts.push(html.slice(offset, startOffset), attr)
+    offset = endOffset
+  }
+  if (!parts.length) return source
+  parts.push(html.slice(offset))
+  return Buffer.from(parts.join(''))
+}
+
 // Darwin sys/fcntl.h. O_NOFOLLOW alone protects only the last component.
 const O_NOFOLLOW_ANY = 0x20000000
 export async function inspectFile(
   target: string,
   scopeRef: string,
   checkouts: Checkouts,
-  download = false
+  mode: 'metadata' | 'download' | ImageBudget = 'metadata'
 ): Promise<{ info: FileInfo; data?: Buffer<ArrayBuffer> }> {
   try {
     const path = await allowedPath(target, scopeRef, checkouts)
@@ -274,12 +359,23 @@ export async function inspectFile(
       (plain.test(ext) || plainNames.has(basename(path)) ? 'text/plain' : undefined)
     if (!mime) return { info: { status: 'unsupported' } }
     const image = mime.startsWith('image/')
+    const html = mime === 'text/html'
+    if (typeof mode === 'object' && !image) return { info: { status: 'unsupported' } }
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | O_NOFOLLOW_ANY)
     try {
       const stat = await handle.stat()
       if (!stat.isFile() || stat.nlink !== 1) return { info: { status: 'denied' } }
-      if (stat.size > (image ? 10 : 1) * MiB) return { info: { status: 'too_large' } }
-      const data = Buffer.alloc(image && !download ? Math.min(stat.size, 256 * 1024) : stat.size)
+      if (stat.size > (image || html ? 10 : 1) * MiB) return { info: { status: 'too_large' } }
+      if (typeof mode === 'object') {
+        const encoded = `data:${mime};base64,`.length + 4 * Math.ceil(stat.size / 3)
+        if (stat.size > mode.readsLeft || encoded > mode.encodedSpace)
+          return { info: { status: 'too_large' } }
+        // Failed validation and short reads still consume the reserved work.
+        mode.readsLeft -= stat.size
+      }
+      const data = Buffer.alloc(
+        image && mode === 'metadata' ? Math.min(stat.size, 256 * 1024) : stat.size
+      )
       let offset = 0
       while (offset < data.length) {
         const { bytesRead } = await handle.read(data, offset, data.length - offset, offset)
@@ -301,7 +397,9 @@ export async function inspectFile(
           return { info: { status: 'unsupported' } }
         }
       }
-      return download ? { info, data } : { info }
+      if (mode === 'metadata') return { info }
+      if (html) return { info, data: await embedImages(data, path, scopeRef, checkouts) }
+      return { info, data }
     } finally {
       await handle.close()
     }
