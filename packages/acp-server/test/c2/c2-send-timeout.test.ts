@@ -55,7 +55,8 @@ test('a steer timeout is unknown_outcome with one attempt, receipt sending and t
       const { entry: now } = await snapshotEntry(acp)
       expect(now.rows[0]?.state).toBe('in_flight')
       const fresh = await acp.postJson<ActionResponse>(ACTIONS, answerRequest(now))
-      expect(fresh.body.outcome).toBe('invalid_action') // no open row to answer
+      // card-contract §6a (c2-core 0.10.5): a row held by another claim is card_not_open.
+      expect(fresh.body.outcome).toBe('card_not_open')
       expect(seatSends(acp)).toHaveLength(1)
     },
     { config: { literalInputTimeoutMs: 250, pollMs: 50 } }
