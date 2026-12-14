@@ -6,6 +6,8 @@ The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads
 
 A thread's Vesta is its working seat when that seat is Vesta in any project, else its companion record, else the c2 default that project-less creation uses. `acp c2 thread rebind` moves a thread's own seat to the same agent in another project: it rewrites the seat record and a companion naming the old scope under their etag fences, refuses a busy old seat, moves the HRC workstream work to the new session once it exists, and starts or archives nothing.
 
+Open rows on the active mobile list (`GET /v1/mobile/c2/threads?v=2`) carry `summaryAvailability` and an optional status and task `summary`. See [the gateway guide](../../../../../docs/mobile-gateway-surface.md).
+
 - Surface: `route:GET /v1/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads/options @ packages/acp-server/src/routing/exact-routes.ts`
@@ -62,7 +64,7 @@ Read a paged workspace with `?v=2&history=paged` on either detail route. The ini
 
 Owner-authorized real-seat acceptance is `~/praesidium/var/wrkq-artifacts/T-13298/run-acceptance.sh`. It uses an isolated ACP router on 18479, real wrkq/HRC, disposable cody seats, and a scratch Vesta/config so it does not become a second production card controller. Read its README before running. It creates real workstreams, starts real providers, sends bookmark mail, writes terminal notes to the project Mable, then retires the seats and archives its rows. The default shortened sweep applies to every recorded thread seat on this node, so run it only with the C2 owner's authority.
 
-Scratch, refusals only (T-13648): a dev-env acp-server has no HRC client for threads (no `ACP_REAL_HRC_LAUNCHER`). There, `GET /v1/c2/threads/options` answers 503 `unknown_outcome` `hrc_unavailable`, a read of an absent W- id answers 400 `refused` `WRKQ_NOT_FOUND` from the scratch ledger, and create/edit/close bodies missing `requestId` or `expectEtag`, or that are not JSON, answer 400 `refused` before any owner call. An empty `thoughts` body is 400, and an `asks` post, `timeline` or thought image for an absent W- id is 404 (T-15954). Never send a valid create, open, close, thought or ask from a scratch probe: it writes a workstream and starts a provider seat.
+Scratch, refusals only (T-13648): a dev-env acp-server has no HRC client for threads (no `ACP_REAL_HRC_LAUNCHER`). There, `GET /v1/c2/threads/options` answers 503 `unknown_outcome` `hrc_unavailable`, a read of an absent W- id answers 400 `refused` `WRKQ_NOT_FOUND` from the scratch ledger, and create/edit/close bodies missing `requestId` or `expectEtag`, or that are not JSON, answer 400 `refused` before any owner call. An empty `thoughts` body is 400, and an `asks` post, `timeline` or thought image for an absent W- id is 404 (T-15954). A `rebind` without `expectEtag`, or with a seat scope that names another thread, is 400, and a well-formed one for an absent W- id is 400 `WRKQ_NOT_FOUND`, as is `acp c2 thread rebind`. The active mobile list answers 200 with no threads, so it proves no summary (T-16558). Never send a valid create, open, close, thought or ask from a scratch probe: it writes a workstream and starts a provider seat.
 
 ## Gotchas
 

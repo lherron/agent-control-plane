@@ -6,6 +6,7 @@ ACP forwards four fixed phone routes to Jobhunt's HTTP service on the same host 
 
 - Admission is the mobile gate's `strict` class: a loopback peer or a valid paired-device bearer token, whether or not mobile auth enforcement is on.
 - ACP sends `X-Principal: user:lance` itself and copies no header from the phone.
+- A decision of `untriaged` with the displayed lead's `seen` returns a decided lead to triage. Jobhunt may refuse it with 409 `lead_changed` or `tailoring_running`, and ACP passes both through.
 - One attempt per request: no retry, no redirect following, no caching.
 - Hop failures use Jobhunt's `{error: {code, message, details}}` envelope with `gateway_` codes: `gateway_jobhunt_unavailable` (connection refused; a POST adds `submitted: false`), `gateway_jobhunt_timeout` and `gateway_jobhunt_bad_response` (GET), `gateway_jobhunt_uncertain` (POST, `submitted: "unknown"`).
 
