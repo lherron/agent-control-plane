@@ -2,6 +2,7 @@ import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
+import { parseScopeRef } from 'agent-scope'
 import { mapLimit } from './c2/map-limit.js'
 import { matchesMobileImageSignature } from './mobile-image-signature.js'
 import { isRecord, readNonBlankStringField } from './parsers/body.js'
@@ -113,16 +114,20 @@ const artifacts = join(root, 'var/wrkq-artifacts')
 
 // Canonicalize registry entries only. A registered alias may point at a
 // checkout under clients/. The message must name the actual checkout path.
-export async function canonicalCheckouts(entries: readonly { root?: string | null | undefined }[]) {
+export async function canonicalCheckouts(
+  entries: readonly { slug?: string | null | undefined; root?: string | null | undefined }[]
+) {
   const paths = await mapLimit(entries, 8, async (entry) => {
     const path = entry.root?.replace(/^~(?=\/)/, homedir())
     if (!path?.startsWith(`${root}/`)) return
-    return realpath(path).catch(() => undefined)
+    const dir = await realpath(path).catch(() => undefined)
+    if (dir?.startsWith(`${root}/`)) return { slug: entry.slug, dir }
+    return
   })
-  return new Set(paths.filter((path): path is string => !!path && path.startsWith(`${root}/`)))
+  return paths.filter((entry) => entry !== undefined)
 }
 
-type Checkouts = () => Promise<ReadonlySet<string>>
+type Checkouts = () => ReturnType<typeof canonicalCheckouts>
 
 function excluded(part: string) {
   return (
@@ -135,9 +140,21 @@ function excluded(part: string) {
   )
 }
 
-async function allowedPath(target: string, checkouts: Checkouts): Promise<string | undefined> {
-  const path = target.replace(/^file:\/\/(?=\/)/i, '')
+async function allowedPath(
+  target: string,
+  scopeRef: string,
+  checkouts: Checkouts
+): Promise<string | undefined> {
+  let path = target.replace(/^file:\/\/(?=\/)/i, '')
   const relativeArtifact = /^(?:\.\.?\/)*var\/wrkq-artifacts\//.exec(path)
+  if (!relativeArtifact && !path.startsWith('/')) {
+    const { projectId } = parseScopeRef(scopeRef)
+    if (!projectId) return
+    const checkout = (await checkouts()).find((entry) => entry.slug === projectId)
+    if (!checkout) return
+    // Preserve every component for validation before join can normalize it.
+    path = `${checkout.dir}/${path.replace(/^\.\//, '')}`
+  }
   const artifact = !!relativeArtifact || path.startsWith(`${artifacts}/`)
   const base = artifact ? artifacts : root
   if (!relativeArtifact && !path.startsWith(`${base}/`)) return
@@ -156,7 +173,7 @@ async function allowedPath(target: string, checkouts: Checkouts): Promise<string
   if (!artifact) {
     if (/^var$/i.test(parts[0] ?? '')) return
     const roots = await checkouts()
-    if (![...roots].some((dir) => path.startsWith(`${dir}/`))) return
+    if (!roots.some(({ dir }) => path.startsWith(`${dir}/`))) return
   }
   return join(base, ...parts)
 }
@@ -219,11 +236,12 @@ const MiB = 1024 * 1024
 const O_NOFOLLOW_ANY = 0x20000000
 export async function inspectFile(
   target: string,
+  scopeRef: string,
   checkouts: Checkouts,
   download = false
 ): Promise<{ info: FileInfo; data?: Buffer<ArrayBuffer> }> {
   try {
-    const path = await allowedPath(target, checkouts)
+    const path = await allowedPath(target, scopeRef, checkouts)
     if (!path || process.platform !== 'darwin') return { info: { status: 'denied' } }
     const ext = extname(path).toLowerCase()
     const mime = types.get(ext) ?? (plain.test(ext) ? 'text/plain' : undefined)

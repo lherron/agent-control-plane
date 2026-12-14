@@ -144,8 +144,12 @@ registry or a child directory of `~/praesidium/var/wrkq-artifacts`.
 Absolute links can cross projects. Only registry roots are canonicalized.
 Worktrees, release trees and other runtime data remain excluded. Relative task artifact locators
 such as `../var/wrkq-artifacts/T-16401/sections.png` name the global task
-directory. Other relative paths are denied because historical working
-directories cannot be verified. The Darwin reader rejects symlinks in all
+directory. Other relative paths, including those starting with `./`, resolve
+against the canonical wrkq checkout under `~/praesidium` for the exact project
+in the verified HRC session scope. ACP ignores the runtime working directory.
+A missing project or eligible checkout, or any `..` component in a repo link,
+gives `denied`. A supported file present only in a worktree gives `missing`.
+The Darwin reader rejects symlinks in all
 components, special files, multiple hard links, hidden and sensitive names,
 and nonportable path components. Name filters cannot detect secrets embedded
 in otherwise allowed content.

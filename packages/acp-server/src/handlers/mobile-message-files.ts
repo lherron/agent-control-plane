@@ -18,7 +18,7 @@ import type { MobileTimelineFrame } from './mobile-timeline.js'
 
 // Share one registry read within a response. Artifact-only pages need none.
 function checkoutReader(client: ResolvedAcpServerDeps['workClient']) {
-  let roots: Promise<Set<string>> | undefined
+  let roots: ReturnType<typeof canonicalCheckouts> | undefined
   return () => {
     roots ??= loadWrkqProjectRegistry(client).then(canonicalCheckouts)
     return roots
@@ -87,7 +87,7 @@ export async function withMessageFiles(
       while (!stopped) {
         const item = work[next++]
         if (!item) return
-        const { info } = await inspectFile(item.target, checkouts)
+        const { info } = await inspectFile(item.target, record.scopeRef, checkouts)
         if (!stopped) Object.assign(item.file, info)
       }
     }
@@ -183,7 +183,12 @@ export const handleMobileMessageFile: RouteHandler = async ({ deps, params, url 
       notFound(missing)
     const link = messageLinks(event.payload, messageContent(event.payload) ?? '')[index]
     if (!link) notFound(missing)
-    const { data, info } = await inspectFile(link.target, checkoutReader(deps.workClient), true)
+    const { data, info } = await inspectFile(
+      link.target,
+      record.scopeRef,
+      checkoutReader(deps.workClient),
+      true
+    )
     if (info.status !== 'ready' && info.status !== 'pending')
       return failure(info.status, refusalStatus[info.status])
     if (!data || !info.mime) notFound(missing)
