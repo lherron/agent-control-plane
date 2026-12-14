@@ -82,9 +82,15 @@ predicate: >
   loopback, regardless of general mobile bearer enforcement. Remote files
   are never inspected locally. The task-artifact locator resolves by task ID
   and artifact name in the fixed Praesidium artifact namespace independently
-  of session placement. Other relative paths are denied. Absolute links may
-  target files under a safe child directory of the artifact namespace or
-  inside a canonical checkout named by the wrkq project registry, regardless
+  of session placement. Other relative links, including links with a leading
+  ./, resolve only beneath the eligible canonical checkout registered in wrkq
+  for the exact project slug in the fenced HRC scopeRef. Timeline overlays
+  and file downloads use the same resolver and path checks. Missing project
+  identity, a missing or ineligible registered root, and parent components
+  in these links are denied. Resolution is independent of the runtime or
+  placement working directory. Absolute links may target files under a safe
+  child directory of the artifact namespace or inside a canonical checkout
+  named by the wrkq project registry, regardless
   of the emitting session's project or placement. Only registered roots are
   canonicalized. The actual file path must lie below an eligible root and
   refuses symlinks throughout. The workspace root, unregistered paths, task
@@ -101,6 +107,7 @@ authority:
   image_reference: Daedalus approval of T-16267 etag 8 submitted in EN-84480, 2026-12-10
   message_file_reference: Daedalus approval of T-16411 revision 3 (etag 7), submitted in EN-86059, 2026-12-13
   message_file_checkout_boundary: Daedalus approval of T-16411 revision 4 (etag 20), submitted in EN-86080, 2026-12-13
+  message_file_relative_checkout: Daedalus approval of T-16457 (etag 3), submitted in EN-87022, 2026-12-13
 source:
   - wrkq:P-00454
   - wrkq:T-07718
@@ -122,6 +129,8 @@ source:
   - wrkq:EN-86074
   - wrkq:EN-86079
   - wrkq:EN-86080
+  - wrkq:T-16457
+  - wrkq:EN-87022
 required_tests:
   - just architecture-records
   - bounded first-snapshot, catch-up-or-reset, byte ceiling, oversize, epoch, replay, restart, gap, and ordinal-exhaustion gates
