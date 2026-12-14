@@ -89,18 +89,24 @@ predicate: >
   identity, a missing or ineligible registered root, and parent components
   in these links are denied. Resolution is independent of the runtime or
   placement working directory. Absolute links may target files under a safe
-  child directory of the artifact namespace or inside a canonical checkout
-  named by the wrkq project registry, regardless
-  of the emitting session's project or placement. Only registered roots are
-  canonicalized. The actual file path must lie below an eligible root and
-  refuses symlinks throughout. The workspace root, unregistered paths, task
-  worktrees, release trees, and var outside the artifact namespace are
-  excluded. Portable ASCII components and case-insensitive exclusions bound
-  the file open, including denial of hidden components, dependency trees,
-  traversal components, and credential and key material identified by name
-  or extension. ACP serves only supported, size-bounded regular single-link
-  files from the checked descriptor and sends mutable bytes with Cache-Control
-  no-store.
+  child directory of the artifact namespace, a project directory under
+  ~/praesidium/var/scratch, a worktree directory under
+  ~/praesidium/under-construction, /private/tmp, ACP's Darwin user temp directory,
+  or an eligible canonical checkout named by the wrkq project registry. These
+  roots are independent of the emitting session's project and placement.
+  A specific registered checkout beneath ~/praesidium/var may qualify. The
+  var directory itself, its state, logs, and run trees, release trees, and paths
+  outside the eligible roots are excluded. Only registered roots are
+  canonicalized. ACP maps the Darwin /tmp and /var/folders aliases lexically
+  and admits the user temp tree only when getconf DARWIN_USER_TEMP_DIR supplies
+  that root. The actual file path must lie below an eligible root and refuses
+  symlinks throughout. Portable ASCII components and case-insensitive exclusions
+  bound the file open, including denial of hidden components, dependency trees,
+  traversal components, and credential and key material identified by name or
+  extension. Component checks include the project and worktree names. The
+  sensitive text name filter covers .csv, .tsv, .jsonl, and .out. ACP serves
+  only supported, size-bounded regular single-link files from the checked
+  descriptor and sends mutable bytes with Cache-Control no-store.
 authority:
   repo: agent-control-plane
   surface: /v1/mobile/history, the mobile timeline WebSocket projector, /v1/mobile/sessions/:hostSessionId/images/:hrcSeq, /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index, and the ACP-to-HRCMac/iOS timeline contract
@@ -108,6 +114,7 @@ authority:
   message_file_reference: Daedalus approval of T-16411 revision 3 (etag 7), submitted in EN-86059, 2026-12-13
   message_file_checkout_boundary: Daedalus approval of T-16411 revision 4 (etag 20), submitted in EN-86080, 2026-12-13
   message_file_relative_checkout: Daedalus approval of T-16457 (etag 3), submitted in EN-87022, 2026-12-13
+  message_file_work_roots: Daedalus approval of T-16465 (etag 3), submitted in EN-87124, 2026-12-13
 source:
   - wrkq:P-00454
   - wrkq:T-07718
@@ -131,6 +138,8 @@ source:
   - wrkq:EN-86080
   - wrkq:T-16457
   - wrkq:EN-87022
+  - wrkq:T-16465
+  - wrkq:EN-87124
 required_tests:
   - just architecture-records
   - bounded first-snapshot, catch-up-or-reset, byte ceiling, oversize, epoch, replay, restart, gap, and ordinal-exhaustion gates
