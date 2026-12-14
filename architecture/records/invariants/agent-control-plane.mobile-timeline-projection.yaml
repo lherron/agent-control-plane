@@ -107,6 +107,21 @@ predicate: >
   sensitive text name filter covers .csv, .tsv, .jsonl, and .out. ACP serves
   only supported, size-bounded regular single-link files from the checked
   descriptor and sends mutable bytes with Cache-Control no-store.
+  Linked HTML and HTM are served as text/html with a 10 MiB UTF-8 source
+  limit and NUL rejection. Timeline metadata describes the source alone.
+  Only an authorized GET after source validation may inline images from
+  static img src attributes in that page. The page may name images without
+  a separate assistant-message link. Only local absolute paths, file:///
+  URLs, and paths relative to the HTML file's directory qualify. ACP decodes
+  them before applying the same filesystem and descriptor checks, preserving
+  parent components for rejection. Inlining reads supported images only
+  and performs no network fetches or recursive HTML processing. Processing
+  is sequential in document order and capped at 128 local attempts,
+  including failed opens, and 25 MiB of image reads per request. ACP charges
+  the checked descriptor size before allocation or reading and retains that
+  charge for invalid images or short reads. The separate 25 MiB response
+  ceiling accounts for base64 size before image reads. Skipped references
+  and bytes outside substitutions are preserved.
 authority:
   repo: agent-control-plane
   surface: /v1/mobile/history, the mobile timeline WebSocket projector, /v1/mobile/sessions/:hostSessionId/images/:hrcSeq, /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index, and the ACP-to-HRCMac/iOS timeline contract
@@ -115,6 +130,7 @@ authority:
   message_file_checkout_boundary: Daedalus approval of T-16411 revision 4 (etag 20), submitted in EN-86080, 2026-12-13
   message_file_relative_checkout: Daedalus approval of T-16457 (etag 3), submitted in EN-87022, 2026-12-13
   message_file_work_roots: Daedalus approval of T-16465 (etag 3), submitted in EN-87124, 2026-12-13
+  message_file_html_images: Daedalus approval of T-16559 (etag 5), submitted in EN-87772 and ruled in EN-87774, 2026-12-14
 source:
   - wrkq:P-00454
   - wrkq:T-07718
@@ -140,6 +156,10 @@ source:
   - wrkq:EN-87022
   - wrkq:T-16465
   - wrkq:EN-87124
+  - wrkq:T-16559
+  - wrkq:EN-87770
+  - wrkq:EN-87772
+  - wrkq:EN-87774
 required_tests:
   - just architecture-records
   - bounded first-snapshot, catch-up-or-reset, byte ceiling, oversize, epoch, replay, restart, gap, and ordinal-exhaustion gates
@@ -156,5 +176,6 @@ reopen_when:
   - clients flatten non-contiguous logical-frame atoms, infer prefix completeness from adjacency, or apply state across projection epochs
   - tool-result image bytes enter timeline presentation, or image read identity, authentication, or cache binding changes
   - assistant-message file reads change their event fence, local ownership requirement, path containment, authentication, or cache policy
+  - HTML file reads change their image selection authority or per-request work or response bounds
 supersedes: []
 superseded_by: null
