@@ -49,7 +49,12 @@ import {
 } from '../handlers/mobile-auth-admin.js'
 import { handleMobileDashboard } from '../handlers/mobile-dashboard.js'
 import { handleMobileFoundryJobs } from '../handlers/mobile-foundry-jobs.js'
-import { handleJobhuntTriage } from '../handlers/mobile-jobhunt.js'
+import {
+  handleJobhuntResumes,
+  handleJobhuntSummary,
+  handleJobhuntTriage,
+  handleJobhuntWordings,
+} from '../handlers/mobile-jobhunt.js'
 import {
   handleMobileDmTargets,
   handleMobileMessagesQuery,
@@ -107,6 +112,9 @@ function maybeWrapMutatingRoute(
 export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRouteHandlers {
   return {
     [exactRouteKey('GET', '/v1/mobile/jobhunt/triage')]: handleJobhuntTriage,
+    [exactRouteKey('GET', '/v1/mobile/jobhunt/summary')]: handleJobhuntSummary,
+    [exactRouteKey('GET', '/v1/mobile/jobhunt/wordings')]: handleJobhuntWordings,
+    [exactRouteKey('GET', '/v1/mobile/jobhunt/resumes')]: handleJobhuntResumes,
     [exactRouteKey('GET', '/v1/mobile/plugins')]: handleMobilePluginCatalog,
     [exactRouteKey('GET', '/v2/mobile/fitkit/measurements')]: handleMeasurementsIndex,
     [exactRouteKey('GET', '/v2/mobile/fitkit/measurements/activity')]: handleMeasurementsActivity,

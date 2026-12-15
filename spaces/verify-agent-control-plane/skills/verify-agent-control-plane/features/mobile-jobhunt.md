@@ -2,11 +2,13 @@
 
 ## Sub-features
 
-ACP forwards four fixed phone routes to Jobhunt's HTTP service on the same host and returns Jobhunt's status and JSON body unchanged (architecture record `agent-control-plane.mobile-jobhunt-forwarding`). ACP owns admission, the route allowlist, the caller header and the answer when the hop itself fails. Jobhunt owns every lead schema, fence, decision and tailoring outcome; ACP reads none of them.
+ACP forwards eleven fixed phone routes to Jobhunt's HTTP service on the same host and returns Jobhunt's status and JSON body unchanged (architecture record `agent-control-plane.mobile-jobhunt-forwarding`). ACP owns admission, the route allowlist, the caller header and the answer when the hop itself fails. Jobhunt owns every lead, wording and resume schema, fence, decision and tailoring outcome; ACP reads none of them.
 
 - Admission is the mobile gate's `strict` class: a loopback peer or a valid paired-device bearer token, whether or not mobile auth enforcement is on.
 - ACP sends `X-Principal: user:lance` itself and copies no header from the phone.
 - A decision of `untriaged` with the displayed lead's `seen` returns a decided lead to triage. Jobhunt may refuse it with 409 `lead_changed` or `tailoring_running`, and ACP passes both through.
+- Wording and job ids must be hex UUIDs; lead ids keep their own pattern. A bad id is 400 before any hop.
+- The resume PDF route alone passes a 200 `application/pdf` body as bytes, copying `Content-Type` and `X-Resume-Source`. Its JSON errors (409 `render_blocked`) pass through. Any upstream body over 10 MiB is 502.
 - One attempt per request: no retry, no redirect following, no caching.
 - Hop failures use Jobhunt's `{error: {code, message, details}}` envelope with `gateway_` codes: `gateway_jobhunt_unavailable` (connection refused; a POST adds `submitted: false`), `gateway_jobhunt_timeout` and `gateway_jobhunt_bad_response` (GET), `gateway_jobhunt_uncertain` (POST, `submitted: "unknown"`).
 
@@ -16,14 +18,23 @@ Source anchors (repo-relative): packages/acp-server/src/handlers/mobile-jobhunt.
 - Surface: `route:GET /v1/mobile/jobhunt/triage @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/jobhunt/leads/:id/ask @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/jobhunt/leads/:id/decision @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/jobhunt/summary @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/jobhunt/wordings @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/jobhunt/wordings/:id @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/jobhunt/wordings/:id/decision @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/jobhunt/resumes @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/jobhunt/resumes/:jobId @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/jobhunt/resumes/:jobId/pdf @ packages/acp-server/src/routing/param-routes.ts`
 
 ## How to get to it
 
-Call the routes on ACP's listener. The upstream base is `ACP_JOBHUNT_URL` (default `http://127.0.0.1:18455`); a base that is not a loopback HTTP host disables forwarding and every route answers `gateway_jobhunt_unavailable`. Jobhunt's tracker binds `127.0.0.1` only, IPv4, so the base must say `127.0.0.1` and not `localhost`. The upstream paths are constants: `/api/hunt/mobile/triage`, `/api/hunt/mobile/leads/:id`, `/api/hunt/mobile/leads/:id/decision` and `/api/hunt/leads/:id/ask`.
+Call the routes on ACP's listener. The upstream base is `ACP_JOBHUNT_URL` (default `http://127.0.0.1:18455`); a base that is not a loopback HTTP host disables forwarding and every route answers `gateway_jobhunt_unavailable`. Jobhunt's tracker binds `127.0.0.1` only, IPv4, so the base must say `127.0.0.1` and not `localhost`. The upstream paths are constants: `/api/hunt/leads/:id/ask` and the `/api/hunt/mobile/` path matching each phone route after `/v1/mobile/jobhunt/`.
 
 ## Driving it
 
 Source behaviour: `bun test packages/acp-server/test/jobhunt` runs the real ACP router against a fake Jobhunt over HTTP, in both enforcement states.
+
+Installed, all seven wording and resume routes (T-16588): `~/praesidium/var/wrkq-artifacts/T-16588/live-acceptance.sh`. It makes one wording decision and its repeat as Lance; run it only on a card Jobhunt's owner names.
 
 Installed, read-only: `~/praesidium/var/wrkq-artifacts/T-13506/live-acceptance.sh [lead-id]`. It checks 401 for a tokenless request on ACP's tailnet address, 404 outside the four paths, and that triage and one lead come back byte-identical to Jobhunt's direct answer. It makes no decision and sends no ask. A decision or an ask is a real write as Lance: drive those only on a disposable lead, with Jobhunt's owner. `~/praesidium/var/wrkq-artifacts/T-13506/live-write-acceptance.py <pass-lead> <maybe-lead>` does that for a stale refusal, a Pass, its identical repeat and a spoofed caller header; it needs two undecided disposable leads and never sends pursue or ask.
 

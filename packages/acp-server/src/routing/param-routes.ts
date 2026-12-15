@@ -74,6 +74,10 @@ import {
   handleJobhuntAsk,
   handleJobhuntDecision,
   handleJobhuntLead,
+  handleJobhuntResume,
+  handleJobhuntResumePdf,
+  handleJobhuntWording,
+  handleJobhuntWordingDecision,
 } from '../handlers/mobile-jobhunt.js'
 import { handleMobileMessageFile } from '../handlers/mobile-message-files.js'
 import {
@@ -208,6 +212,14 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/mobile/jobhunt/leads/:id', handleJobhuntLead),
     createParamRoute('POST', '/v1/mobile/jobhunt/leads/:id/decision', handleJobhuntDecision),
     createParamRoute('POST', '/v1/mobile/jobhunt/leads/:id/ask', handleJobhuntAsk),
+    createParamRoute('GET', '/v1/mobile/jobhunt/wordings/:id', handleJobhuntWording),
+    createParamRoute(
+      'POST',
+      '/v1/mobile/jobhunt/wordings/:id/decision',
+      handleJobhuntWordingDecision
+    ),
+    createParamRoute('GET', '/v1/mobile/jobhunt/resumes/:jobId', handleJobhuntResume),
+    createParamRoute('GET', '/v1/mobile/jobhunt/resumes/:jobId/pdf', handleJobhuntResumePdf),
     createParamRoute('GET', '/v1/mobile/plugins/:plugin/pages/:page', handleMobilePluginPage),
     createParamRoute('POST', '/v1/mobile/plugins/:plugin/pages/:page/call', handleMobilePluginCall),
     createParamRoute(

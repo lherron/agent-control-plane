@@ -1,21 +1,47 @@
 import { writeLogLine } from 'acp-core'
 
 import { AcpHttpError } from '../http.js'
-import { loopbackUpstreamRefusal, upstreamHop } from '../loopback-upstream.js'
+import {
+  type UpstreamResponse,
+  UpstreamTooLargeError,
+  loopbackUpstreamRefusal,
+  upstreamHop,
+} from '../loopback-upstream.js'
 import { isRecord } from '../parsers/body.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 
-const UPSTREAM_PATHS = {
-  triage: '/api/hunt/mobile/triage',
-  lead: '/api/hunt/mobile/leads/',
-  decision: '/api/hunt/mobile/leads/',
-  ask: '/api/hunt/leads/',
-} as const
 const MAX_BODY_BYTES = 64 * 1024
+const MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 const LEAD_ID = /^[A-Za-z0-9_.:-]{1,128}$/
+// Jobhunt's wording and job ids are UUIDs; some seeded ones are not random, so check shape only.
+const UUID = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$/
 const NO_STORE = { 'cache-control': 'no-store' }
 
-type Route = keyof typeof UPSTREAM_PATHS
+type RouteSpec = {
+  /** Upstream path; `:id` is replaced with the validated route parameter. */
+  upstream: string
+  id?: { pattern: RegExp; label: string }
+  /** Pass a 200 `application/pdf` reply through as bytes. */
+  pdf?: true
+}
+const leadId = { pattern: LEAD_ID, label: 'lead id' }
+const wordingId = { pattern: UUID, label: 'wording id' }
+const jobId = { pattern: UUID, label: 'job id' }
+const ROUTES = {
+  triage: { upstream: '/api/hunt/mobile/triage' },
+  lead: { upstream: '/api/hunt/mobile/leads/:id', id: leadId },
+  decision: { upstream: '/api/hunt/mobile/leads/:id/decision', id: leadId },
+  ask: { upstream: '/api/hunt/leads/:id/ask', id: leadId },
+  summary: { upstream: '/api/hunt/mobile/summary' },
+  wordings: { upstream: '/api/hunt/mobile/wordings' },
+  wording: { upstream: '/api/hunt/mobile/wordings/:id', id: wordingId },
+  wordingDecision: { upstream: '/api/hunt/mobile/wordings/:id/decision', id: wordingId },
+  resumes: { upstream: '/api/hunt/mobile/resumes' },
+  resume: { upstream: '/api/hunt/mobile/resumes/:id', id: jobId },
+  resumePdf: { upstream: '/api/hunt/mobile/resumes/:id/pdf', id: jobId, pdf: true },
+} as const satisfies Record<string, RouteSpec>
+
+type Route = keyof typeof ROUTES
 export type JobhuntOptions = {
   baseUrl?: string | undefined
   /** Dependency injection for tests; production deadlines are not environment knobs. */
@@ -105,9 +131,10 @@ function handler(route: Route): RouteHandler {
       return Response.json({ error: { code, message, details } }, { status, headers: NO_STORE })
     }
     try {
-      const id = context.params['id']
-      if (route !== 'triage' && (id === undefined || !LEAD_ID.test(id))) {
-        return fail(400, 'invalid_request', 'Invalid lead id')
+      const spec: RouteSpec = ROUTES[route]
+      const id = context.params['id'] ?? context.params['jobId']
+      if (spec.id !== undefined && (id === undefined || !spec.id.pattern.test(id))) {
+        return fail(400, 'invalid_request', `Invalid ${spec.id.label}`)
       }
       const body = post ? await postBody(context.request) : undefined
       const config = context.deps.jobhuntConfig
@@ -119,21 +146,30 @@ function handler(route: Route): RouteHandler {
           post ? { submitted: false } : {}
         )
       }
-      const path =
-        UPSTREAM_PATHS[route] +
-        (route === 'triage' ? '' : `${id}${route === 'lead' ? '' : `/${route}`}`) +
-        context.url.search
-      let upstream: { status: number; body: Buffer }
+      const path = spec.upstream.replace(':id', id ?? '') + context.url.search
+      let upstream: UpstreamResponse
       try {
         upstream = await upstreamHop({
           base: config.baseUrl,
           path,
           method: context.request.method,
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: spec.pdf ? 'application/pdf, application/json' : 'application/json',
+          },
           body,
           deadlineMs: post ? config.postDeadlineMs : config.getDeadlineMs,
+          maxResponseBytes: MAX_RESPONSE_BYTES,
         })
       } catch (error) {
+        if (error instanceof UpstreamTooLargeError) {
+          return fail(
+            502,
+            post ? 'gateway_jobhunt_uncertain' : 'gateway_jobhunt_bad_response',
+            'Jobhunt returned a response over 10 MiB',
+            post ? { submitted: 'unknown' } : {}
+          )
+        }
         // ECONNREFUSED means no connection was established, hence no bytes sent.
         // Every other transport failure is conservative about a possibly applied write.
         if ((error as NodeJS.ErrnoException).code === 'ECONNREFUSED') {
@@ -150,6 +186,23 @@ function handler(route: Route): RouteHandler {
           'Jobhunt did not complete its response',
           post ? { submitted: 'unknown' } : {}
         )
+      }
+      const contentType = upstream.headers['content-type']
+      if (
+        spec.pdf &&
+        upstream.status === 200 &&
+        contentType?.split(';')[0]?.trim().toLowerCase() === 'application/pdf'
+      ) {
+        outcome = upstream.status
+        const source = upstream.headers['x-resume-source']
+        return new Response(upstream.body, {
+          status: 200,
+          headers: {
+            ...NO_STORE,
+            'content-type': contentType,
+            ...(typeof source === 'string' ? { 'x-resume-source': source } : {}),
+          },
+        })
       }
       try {
         JSON.parse(upstream.body.toString('utf8'))
@@ -184,3 +237,10 @@ export const handleJobhuntTriage = handler('triage')
 export const handleJobhuntLead = handler('lead')
 export const handleJobhuntDecision = handler('decision')
 export const handleJobhuntAsk = handler('ask')
+export const handleJobhuntSummary = handler('summary')
+export const handleJobhuntWordings = handler('wordings')
+export const handleJobhuntWording = handler('wording')
+export const handleJobhuntWordingDecision = handler('wordingDecision')
+export const handleJobhuntResumes = handler('resumes')
+export const handleJobhuntResume = handler('resume')
+export const handleJobhuntResumePdf = handler('resumePdf')

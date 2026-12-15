@@ -35,6 +35,13 @@ Routes:
 | `GET /v1/mobile/jobhunt/leads/:id` | http | Forward to Jobhunt `GET /api/hunt/mobile/leads/:id`. |
 | `POST /v1/mobile/jobhunt/leads/:id/decision` | http | Forward to Jobhunt `POST /api/hunt/mobile/leads/:id/decision`. |
 | `POST /v1/mobile/jobhunt/leads/:id/ask` | http | Forward to Jobhunt `POST /api/hunt/leads/:id/ask`. |
+| `GET /v1/mobile/jobhunt/summary` | http | Forward to Jobhunt `GET /api/hunt/mobile/summary`. |
+| `GET /v1/mobile/jobhunt/wordings` | http | Forward to Jobhunt `GET /api/hunt/mobile/wordings`. |
+| `GET /v1/mobile/jobhunt/wordings/:id` | http | Forward to Jobhunt `GET /api/hunt/mobile/wordings/:id`. |
+| `POST /v1/mobile/jobhunt/wordings/:id/decision` | http | Forward to Jobhunt `POST /api/hunt/mobile/wordings/:id/decision`. |
+| `GET /v1/mobile/jobhunt/resumes` | http | Forward to Jobhunt `GET /api/hunt/mobile/resumes`. |
+| `GET /v1/mobile/jobhunt/resumes/:jobId` | http | Forward to Jobhunt `GET /api/hunt/mobile/resumes/:jobId`. |
+| `GET /v1/mobile/jobhunt/resumes/:jobId/pdf` | http | Forward to Jobhunt `GET /api/hunt/mobile/resumes/:jobId/pdf`. A 200 `application/pdf` passes as bytes. |
 | `GET /v1/mobile/dashboard` | websocket | Session dashboard snapshot + live updates (`dashboard_snapshot` envelope) — this is what gateway-discord itself polls to detect steerable active runs. |
 | `GET /v1/mobile/history` | http | Progressive history / timeline paging. |
 | `GET /v1/mobile/dm/targets` | http | DM target discovery. |
@@ -448,7 +455,9 @@ forwarder (`handlers/mobile-jobhunt.ts`) supplies `X-Principal: user:lance` and
 copies no phone headers. `ACP_JOBHUNT_URL` defaults to
 `http://127.0.0.1:18455`; a non-loopback host disables forwarding with 503
 `gateway_jobhunt_unavailable` and a logged reason. Lead IDs match
-`^[A-Za-z0-9_.:-]{1,128}$`; POSTs accept only JSON objects up to 64 KiB.
+`^[A-Za-z0-9_.:-]{1,128}$`; wording IDs and job IDs are hex UUIDs
+(8-4-4-4-12, any version). Other IDs are 400 before any hop. POSTs accept only
+JSON objects up to 64 KiB. Upstream bodies over 10 MiB are 502.
 Queries, body bytes, upstream status and JSON response bytes pass through
 unchanged, with `Cache-Control: no-store`. There is one attempt, no redirect
 following, and a complete-response deadline of 10 s for GET, 30 s for POST.
@@ -457,7 +466,11 @@ Refused connections return 503 `gateway_jobhunt_unavailable` (POST:
 `gateway_jobhunt_timeout` for GET or `gateway_jobhunt_uncertain` for POST
 (`details.submitted: "unknown"`). Non-JSON upstream responses return 502
 `gateway_jobhunt_bad_response` for GET or `gateway_jobhunt_uncertain` for POST
-(with `details.submitted: "unknown"` and `details.status`). The phone must read
+(with `details.submitted: "unknown"` and `details.status`). The one exception
+is `GET /v1/mobile/jobhunt/resumes/:jobId/pdf`: a 200 `application/pdf` reply
+passes through as bytes with its `Content-Type` and `X-Resume-Source`
+(`working` or `version`). Its JSON errors, such as 409 `render_blocked` with
+`details.blockers`, pass through like any other route. The phone must read
 the lead again after an uncertain write. These errors use
 `{error: {code, message, details}}`. Jobhunt owns lead semantics and fences.
 

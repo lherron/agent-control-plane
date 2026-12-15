@@ -66,11 +66,14 @@ export type UpstreamRequest = {
   headers: Record<string, string>
   body?: Buffer | undefined
   deadlineMs: number
+  /** Refuse a response body larger than this many bytes (UpstreamTooLargeError). */
+  maxResponseBytes?: number | undefined
 }
 
 export type UpstreamResponse = { status: number; headers: IncomingHttpHeaders; body: Buffer }
 
 export class UpstreamDeadlineError extends Error {}
+export class UpstreamTooLargeError extends Error {}
 
 function send(
   input: UpstreamRequest,
@@ -116,7 +119,17 @@ export async function upstreamHop(input: UpstreamRequest): Promise<UpstreamRespo
   let response: UpstreamResponse | undefined
   await send(input, (res, settle) => {
     const chunks: Buffer[] = []
-    res.on('data', (chunk: Buffer) => chunks.push(chunk))
+    let size = 0
+    res.on('data', (chunk: Buffer) => {
+      size += chunk.byteLength
+      if (input.maxResponseBytes !== undefined && size > input.maxResponseBytes) {
+        const error = new UpstreamTooLargeError('upstream response exceeds the size bound')
+        settle(error)
+        res.destroy(error)
+        return
+      }
+      chunks.push(chunk)
+    })
     res.on('end', () => {
       response = {
         status: res.statusCode ?? 502,
