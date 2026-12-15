@@ -63,6 +63,7 @@ type Calls = {
 
 function remoteHomeClient(input: {
   capability: boolean
+  fencedSteer?: boolean
   homeHostSessionId?: string
   follow?: unknown[]
   plainFollow?: unknown[]
@@ -101,6 +102,7 @@ function remoteHomeClient(input: {
           createdAt: '2026-10-06T17:13:05.382Z',
         },
         home: { state: 'local', nodeId: 'svc' },
+        ...(input.fencedSteer ? { capabilities: { fencedSteer: true } } : {}),
         facts: {
           effectiveStatus: 'active',
           executionMode: 'interactive',
@@ -335,6 +337,16 @@ describe('T-10418 remote timeline', () => {
       expect.objectContaining({ code: 'session_home_unreachable', retryable: true }),
     ])
     expect(closes.at(-1)?.code).toBe(1013)
+  })
+
+  test('T-16600: the snapshot accepts text only when the home serves a fenced steer', async () => {
+    for (const fencedSteer of [true, false]) {
+      const { client } = remoteHomeClient({ capability: true, fencedSteer })
+      const { sent } = await openTimeline(client, REMOTE_QUERY)
+      expect(sent.find((e) => e['type'] === 'snapshot')?.['session']).toMatchObject({
+        capabilities: { literalInput: fencedSteer, interrupt: false, queueInput: false },
+      })
+    }
   })
 
   test('F23: remote timeline whose home rolled to a newer generation closes 1008 with session_not_found', async () => {

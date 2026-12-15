@@ -101,12 +101,15 @@ export type StoredMobileInput = {
   ownerRunId: string | null
   encoded: string
   queue?: { processId?: string; attemptEndedAt?: number }
+  remote?: RemoteInputAttempts
 }
+/** `unsettled`: an earlier attempt may have reached the seat and has no answer yet. */
+export type RemoteInputAttempts = { firstAttemptAt: number; unsettled: boolean }
 
 export const INPUT_UNCERTAIN: MobileInputFailure = {
   status: 409,
   code: 'input_uncertain',
-  message: 'Delivery could not be confirmed. Use a new input ID to send again.',
+  message: 'Delivery could not be confirmed. Check the timeline before sending this again.',
 }
 
 const MARK_PENDING_UNCERTAIN = `
@@ -126,8 +129,9 @@ function uploadMetadata(row: UploadRow): Upload {
 }
 
 function inputRecord(row: InputRow): StoredMobileInput {
-  const { _queue, ...outcome } = JSON.parse(row.outcome_json) as MobileInputOutcome & {
+  const { _queue, _remote, ...outcome } = JSON.parse(row.outcome_json) as MobileInputOutcome & {
     _queue?: NonNullable<StoredMobileInput['queue']>
+    _remote?: RemoteInputAttempts
   }
   return {
     id: row.id,
@@ -136,6 +140,7 @@ function inputRecord(row: InputRow): StoredMobileInput {
     ownerRunId: row.owner_run_id,
     encoded: row.outcome_json,
     ...(_queue === undefined ? {} : { queue: _queue }),
+    ...(_remote === undefined ? {} : { remote: _remote }),
   }
 }
 
@@ -588,6 +593,56 @@ export class MobileImageInputStore {
     queue = record.queue,
     runId = record.ownerRunId
   ): StoredMobileInput {
+    return (
+      this.replaceInput(record, { ...outcome, _queue: queue }, status, runId) ??
+      this.readInputById(record.id)
+    )
+  }
+
+  /** Begin one attempt to a remote seat; undefined when another request holds the input. */
+  claimRemoteAttempt(record: StoredMobileInput, generation: number): StoredMobileInput | undefined {
+    const { code, message, reason, final, ...outcome } = record.outcome
+    const remote: RemoteInputAttempts = {
+      firstAttemptAt: record.remote?.firstAttemptAt ?? Date.now(),
+      unsettled: record.remote?.unsettled === true || outcome.state === 'uncertain',
+    }
+    return this.replaceInput(
+      record,
+      {
+        ...outcome,
+        state: 'delivering',
+        deliveredText: outcome.text,
+        generation,
+        _remote: remote,
+      },
+      null,
+      null
+    )
+  }
+
+  storeRemoteOutcome(
+    record: StoredMobileInput,
+    outcome: MobileInputOutcome,
+    status: number,
+    runId?: string
+  ): StoredMobileInput {
+    const remote = {
+      ...record.remote,
+      unsettled: outcome.state === 'uncertain',
+    }
+    return (
+      this.replaceInput(record, { ...outcome, _remote: remote }, status, runId ?? null) ??
+      this.readInputById(record.id)
+    )
+  }
+
+  /** Write only if nobody changed the input since `record` was read. */
+  private replaceInput(
+    record: StoredMobileInput,
+    outcome: object,
+    status: number | null,
+    runId: string | null
+  ): StoredMobileInput | undefined {
     const row = this.db
       .query<
         InputRow,
@@ -597,7 +652,7 @@ export class MobileImageInputStore {
       WHERE id = ? AND outcome_json = ? AND status IS ? AND owner_run_id IS ? RETURNING *
     `)
       .get(
-        JSON.stringify({ ...outcome, _queue: queue }),
+        JSON.stringify(outcome),
         status,
         runId,
         record.id,
@@ -605,7 +660,7 @@ export class MobileImageInputStore {
         record.status,
         record.ownerRunId
       )
-    return row === null ? this.readInputById(record.id) : inputRecord(row)
+    return row === null ? undefined : inputRecord(row)
   }
 
   private readInputById(id: number): StoredMobileInput {

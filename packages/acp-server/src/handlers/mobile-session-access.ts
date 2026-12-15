@@ -28,13 +28,24 @@ import {
 import type { RouteHandler } from '../routing/route-context.js'
 import { federatedSessionReadFromStatus, requireHrcClient } from './mobile-hrc.js'
 import {
+  INPUT_CONFLICT,
   INPUT_UNAVAILABLE,
+  INVALID_IMAGE_FENCE,
+  INVALID_INPUT,
+  STALE_CONTEXT,
+  canonicalRequest,
+  exactInputFence,
   findMobileTimelineIdentity,
   inputError,
+  malformedMobileText,
+  mobileInputKey,
   mobileQueueKey,
   queueUncertainOutcome,
   reconcileMobileQueueInput,
+  savedInputResponse,
+  steerReceipt,
 } from './mobile-input-outcomes.js'
+import { deliverRemoteMobileInput } from './mobile-remote-input.js'
 import {
   isMobileDesktopRuntime,
   latestRuntimeForSession,
@@ -43,8 +54,7 @@ import {
   supportsMobileQueueInput,
 } from './mobile-session-projection.js'
 
-export const REMOTE_CONTROL_UNAVAILABLE_MESSAGE =
-  'Remote timeline, history, literal input, and interrupt are unavailable in mobile federation Phase 1.'
+export const REMOTE_CONTROL_UNAVAILABLE_MESSAGE = 'This is unavailable for a seat on another node.'
 
 export function isRemoteProjectionSource(value: unknown): boolean {
   return value === 'remote_runtime_projection'
@@ -221,6 +231,7 @@ export async function resolveMobileSessionForRead(
       executionMode: (canonical.facts.executionMode ??
         'nonInteractive') as SessionPageItem['executionMode'],
       lastActivityAt,
+      capabilities: canonical.capabilities,
       disposition: canonical.disposition,
       dispositionAt: canonical.dispositionAt,
     },
@@ -236,21 +247,6 @@ export function requireHostSessionIdParam(params: Record<string, string>): strin
   return value
 }
 
-const INVALID_INPUT: MobileInputFailure = {
-  status: 400,
-  code: 'invalid_input',
-  message: 'Invalid text, enter flag, or image attachment references.',
-}
-const INVALID_IMAGE_FENCE: MobileInputFailure = {
-  status: 400,
-  code: 'invalid_fence',
-  message: 'Image input requires an exact host session and generation fence.',
-}
-const STALE_CONTEXT: MobileInputFailure = {
-  status: 409,
-  code: 'stale_context',
-  message: 'The host session or generation fence is stale.',
-}
 const INELIGIBLE_TERMINAL: MobileInputFailure = {
   status: 422,
   code: 'session_not_interactive',
@@ -262,60 +258,6 @@ const QUEUE_UNSUPPORTED: MobileInputFailure = {
   message: 'The target has no serving Codex Desktop queue.',
   reason: 'desktop_queue_unavailable',
 }
-const INPUT_CONFLICT: MobileInputFailure = {
-  status: 409,
-  code: 'input_conflict',
-  message: 'Input ID was used for a different request.',
-}
-const REMOTE_INPUT: MobileInputFailure = {
-  status: 422,
-  code: 'remote_control_unavailable',
-  message: REMOTE_CONTROL_UNAVAILABLE_MESSAGE,
-}
-
-function malformedMobileText(): Response {
-  return json(
-    {
-      error: {
-        code: 'malformed_request',
-        message: 'text must be a non-empty string',
-        details: { field: 'text' },
-      },
-    },
-    400
-  )
-}
-
-function canonicalRequest(body: Record<string, unknown>): string {
-  return JSON.stringify(body, (_key: string, value: unknown) =>
-    isRecord(value)
-      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : value
-  )
-}
-
-function savedInputResponse(record: StoredMobileInput): Response {
-  const { outcome, status } = record
-  const { clientInputId, state, acceptedAt } = outcome
-  if (state === 'recording' || state === 'delivering') {
-    return json({ ok: false, clientInputId, state }, 202)
-  }
-  if (state === 'queued') {
-    return json({ ok: true, clientInputId, state, queuedAt: outcome.queuedAt }, 202)
-  }
-  if (state === 'accepted') return json({ ok: true, clientInputId, acceptedAt })
-  if (outcome.code === 'malformed_request') return malformedMobileText()
-  return inputError(
-    {
-      status: status ?? INPUT_UNCERTAIN.status,
-      code: outcome.code ?? INPUT_UNCERTAIN.code,
-      message: outcome.message ?? INPUT_UNCERTAIN.message,
-      ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
-    },
-    clientInputId
-  )
-}
-
 type ImageRequest = { uploadIds: string[]; fences: HrcFence } | MobileInputFailure
 
 function imageRequest(body: Record<string, unknown>): ImageRequest {
@@ -338,23 +280,6 @@ function imageRequest(body: Record<string, unknown>): ImageRequest {
   const fences = exactInputFence(body['fences'])
   if (fences === undefined) return INVALID_IMAGE_FENCE
   return { uploadIds, fences }
-}
-
-function exactInputFence(rawFence: unknown): HrcFence | undefined {
-  if (!isRecord(rawFence)) return undefined
-  const expectedHostSessionId = rawFence['expectedHostSessionId']
-  const expectedGeneration = rawFence['expectedGeneration']
-  if (
-    typeof expectedHostSessionId !== 'string' ||
-    expectedHostSessionId.length === 0 ||
-    typeof expectedGeneration !== 'number' ||
-    !Number.isSafeInteger(expectedGeneration) ||
-    expectedGeneration < 0 ||
-    (rawFence['followLatest'] !== undefined && rawFence['followLatest'] !== false)
-  ) {
-    return undefined
-  }
-  return { expectedHostSessionId, expectedGeneration }
 }
 
 function desktopInputFence(
@@ -493,7 +418,7 @@ async function deliverMobileTerminalInput(
 ): Promise<{ runId?: string; inputApplicationId?: string } | MobileInputFailure> {
   const { hostSessionId, generation, scopeRef, laneRef } = session
   const target = sessionRef(scopeRef, laneRef.replace(/^lane:/, ''))
-  const idempotencyKey = `mobile-input:${hostSessionId}:${clientInputId}`
+  const idempotencyKey = mobileInputKey(hostSessionId, clientInputId)
   const rawFence = body['fences']
   const fences =
     typeof rawFence === 'object' && rawFence !== null ? (rawFence as HrcFence) : undefined
@@ -531,41 +456,7 @@ async function deliverMobileTerminalInput(
       origin: { principalRef: 'agent:lance' },
       idempotencyKey,
     })
-    const disposition = reply.disposition
-    const type = disposition?.type
-    const reason =
-      reply.reason ??
-      (disposition?.type === 'rejected' || disposition?.type === 'lost'
-        ? disposition.reason
-        : type === 'expired' || type === 'cancelled'
-          ? type
-          : undefined)
-    if (
-      reply.admission === 'rejected' ||
-      type === 'rejected' ||
-      type === 'lost' ||
-      type === 'expired' ||
-      type === 'cancelled'
-    ) {
-      return {
-        status: 422,
-        code: 'input_refused',
-        message: reason ?? 'HRC refused this input.',
-        ...(reason === undefined ? {} : { reason }),
-      }
-    }
-    if (reply.admission !== 'admitted') return INPUT_UNCERTAIN
-    // The fence pre-check can race with rotation. The receipt still acknowledges
-    // delivery, but a successor's run cannot identify a frame on the requested host.
-    if (
-      'runId' in reply &&
-      reply.hostSessionId === hostSessionId &&
-      reply.generation === generation &&
-      typeof reply.runId === 'string'
-    ) {
-      return { runId: reply.runId }
-    }
-    return {}
+    return steerReceipt(reply, hostSessionId, generation)
   } catch (error) {
     return terminalInputRefusal(error) ?? INPUT_UNCERTAIN
   }
@@ -618,6 +509,10 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
       requireTrimmedStringField(body, 'text')
     )
   }
+  if (remote) {
+    if (hasAttachments) return remoteControlUnavailable(clientInputId)
+    return deliverRemoteMobileInput(hrc, store, host, body, clientInputId)
+  }
   const rawText = body['text']
   const text = typeof rawText === 'string' ? rawText.trim() : ''
   let outcome: MobileInputOutcome
@@ -662,7 +557,6 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
       return inputError(failure, clientInputId)
     }
 
-    if (remote) return finish(REMOTE_INPUT)
     const image = hasAttachments ? imageRequest(body) : undefined
     if (image !== undefined && 'code' in image) return finish(image)
     if (image === undefined && text.length === 0) {

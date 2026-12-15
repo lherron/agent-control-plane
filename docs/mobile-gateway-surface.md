@@ -48,7 +48,7 @@ Routes:
 | `POST /v1/mobile/messages/query`, `POST /v1/mobile/messages/dm` | http | Collaboration-ledger query and room-envelope send. |
 | `GET /v1/mobile/messages/watch` | http/ws | Message watch stream. |
 | `POST /v1/mobile/sessions` | http | Provision a new session — a suffix-roster slot for the quick-pick lanes, or the one exact scope the operator named. The client supplies a stable `requestId` per button press; transport retries reuse it. |
-| `POST /v1/mobile/sessions/:hostSessionId/input` | http | Submit input to a session. |
+| `POST /v1/mobile/sessions/:hostSessionId/input` | http | Submit input to a session. With `sourceKind: remote_runtime_projection`, text goes to the seat's home node and needs `sessionRef` and both fences; the row's `capabilities.literalInput` says whether that home supports it. After `input_not_admitted` or `input_uncertain`, sending the same body again is safe until an outcome carries `final: true`. |
 | `POST /v1/mobile/sessions/:hostSessionId/interrupt` | http | Interrupt a session. |
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
 | `POST /v2/mobile/sessions/:hostSessionId/restart` | http | Fenced session restart, including a model and effort change. |

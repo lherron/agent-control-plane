@@ -176,8 +176,12 @@ export function projectRemoteSession(
   source: { peer: SessionPeerStatus | undefined; federatedRead: boolean }
 ): MobileSessionSummary {
   const { peer } = source
+  const thin = projectThinSession(item, { isLocal: false, readable: source.federatedRead })
+  // The home says whether it runs a steer forwarded from this node (T-16600).
+  const input = item.effectiveStatus === 'active' && item.capabilities?.fencedSteer === true
   return {
-    ...projectThinSession(item, { isLocal: false, readable: source.federatedRead }),
+    ...thin,
+    capabilities: { ...thin.capabilities, input, literalInput: input },
     projectionState: peerProjectionState(peer),
     ...(peer?.checkedAt !== undefined ? { projectionCheckedAt: peer.checkedAt } : {}),
     ...(peer?.state === 'healthy' && peer.checkedAt !== undefined

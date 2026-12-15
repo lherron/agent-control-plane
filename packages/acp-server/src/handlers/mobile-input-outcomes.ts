@@ -1,4 +1,4 @@
-import type { HrcRunRecord } from 'hrc-core'
+import type { HrcFence, HrcRunRecord, HrcSubmissionResponse } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
 import { json } from '../http.js'
 import type {
@@ -16,7 +16,48 @@ export const INPUT_UNAVAILABLE: MobileInputFailure = {
   message: 'Mobile input storage or its local HRC connection is unavailable.',
 }
 
+export const INVALID_INPUT: MobileInputFailure = {
+  status: 400,
+  code: 'invalid_input',
+  message: 'Invalid text, enter flag, or image attachment references.',
+}
+export const INVALID_IMAGE_FENCE: MobileInputFailure = {
+  status: 400,
+  code: 'invalid_fence',
+  message: 'Image input requires an exact host session and generation fence.',
+}
+export const STALE_CONTEXT: MobileInputFailure = {
+  status: 409,
+  code: 'stale_context',
+  message: 'The host session or generation fence is stale.',
+}
+export const INPUT_CONFLICT: MobileInputFailure = {
+  status: 409,
+  code: 'input_conflict',
+  message: 'Input ID was used for a different request.',
+}
+
 const QUEUE_RETRY_MARGIN_MS = 30_000
+// The home keeps a key for at least 14 days after its runtime last changed.
+const REMOTE_RETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+
+export function mobileInputKey(host: string, clientInputId: string): string {
+  return `mobile-input:${host}:${clientInputId}`
+}
+
+/** The home may have forgotten this key, so the same input could now be delivered twice. */
+export function remoteRetryExpired(record: StoredMobileInput): boolean {
+  return (
+    record.remote !== undefined &&
+    Date.now() > record.remote.firstAttemptAt + REMOTE_RETRY_WINDOW_MS
+  )
+}
+
+function withRemoteFinality(record: StoredMobileInput): StoredMobileInput['outcome'] {
+  return record.outcome.state === 'uncertain' && remoteRetryExpired(record)
+    ? { ...record.outcome, final: true }
+    : record.outcome
+}
 
 export function mobileQueueKey(host: string, clientInputId: string): string {
   return `mobile-desktop:${host}:${clientInputId}`
@@ -206,7 +247,10 @@ export async function reconcileMobileQueueInput(
   }
 }
 
-export function inputError(failure: MobileInputFailure, clientInputId?: string): Response {
+export function inputError(
+  failure: MobileInputFailure & { final?: boolean },
+  clientInputId?: string
+): Response {
   return json(
     {
       ok: false,
@@ -214,9 +258,115 @@ export function inputError(failure: MobileInputFailure, clientInputId?: string):
       code: failure.code,
       message: failure.message,
       ...(failure.reason === undefined ? {} : { reason: failure.reason }),
+      ...(failure.final === true ? { final: true } : {}),
     },
     failure.status
   )
+}
+
+export function malformedMobileText(): Response {
+  return json(
+    {
+      error: {
+        code: 'malformed_request',
+        message: 'text must be a non-empty string',
+        details: { field: 'text' },
+      },
+    },
+    400
+  )
+}
+
+export function canonicalRequest(body: Record<string, unknown>): string {
+  return JSON.stringify(body, (_key: string, value: unknown) =>
+    isRecord(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : value
+  )
+}
+
+export function savedInputResponse(record: StoredMobileInput): Response {
+  const { status } = record
+  const outcome = withRemoteFinality(record)
+  const { clientInputId, state, acceptedAt } = outcome
+  if (state === 'recording' || state === 'delivering') {
+    return json({ ok: false, clientInputId, state }, 202)
+  }
+  if (state === 'queued') {
+    return json({ ok: true, clientInputId, state, queuedAt: outcome.queuedAt }, 202)
+  }
+  if (state === 'accepted') return json({ ok: true, clientInputId, acceptedAt })
+  if (outcome.code === 'malformed_request') return malformedMobileText()
+  return inputError(
+    {
+      status: status ?? INPUT_UNCERTAIN.status,
+      code: outcome.code ?? INPUT_UNCERTAIN.code,
+      message: outcome.message ?? INPUT_UNCERTAIN.message,
+      ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+      ...(outcome.final === true ? { final: true } : {}),
+    },
+    clientInputId
+  )
+}
+
+export function exactInputFence(rawFence: unknown): HrcFence | undefined {
+  if (!isRecord(rawFence)) return undefined
+  const expectedHostSessionId = rawFence['expectedHostSessionId']
+  const expectedGeneration = rawFence['expectedGeneration']
+  if (
+    typeof expectedHostSessionId !== 'string' ||
+    expectedHostSessionId.length === 0 ||
+    typeof expectedGeneration !== 'number' ||
+    !Number.isSafeInteger(expectedGeneration) ||
+    expectedGeneration < 0 ||
+    (rawFence['followLatest'] !== undefined && rawFence['followLatest'] !== false)
+  ) {
+    return undefined
+  }
+  return { expectedHostSessionId, expectedGeneration }
+}
+
+/** What a steer reply means for the input that asked for it. */
+export function steerReceipt(
+  reply: HrcSubmissionResponse,
+  hostSessionId: string,
+  generation: number
+): { runId?: string } | MobileInputFailure {
+  const disposition = reply.disposition
+  const type = disposition?.type
+  const reason =
+    reply.reason ??
+    (disposition?.type === 'rejected' || disposition?.type === 'lost'
+      ? disposition.reason
+      : type === 'expired' || type === 'cancelled'
+        ? type
+        : undefined)
+  if (
+    reply.admission === 'rejected' ||
+    type === 'rejected' ||
+    type === 'lost' ||
+    type === 'expired' ||
+    type === 'cancelled'
+  ) {
+    return {
+      status: 422,
+      code: 'input_refused',
+      message: reason ?? 'HRC refused this input.',
+      ...(reason === undefined ? {} : { reason }),
+    }
+  }
+  if (reply.admission !== 'admitted') return INPUT_UNCERTAIN
+  // The fence pre-check can race with rotation. The receipt still acknowledges
+  // delivery, but a successor's run cannot identify a frame on the requested host.
+  if (
+    'runId' in reply &&
+    reply.hostSessionId === hostSessionId &&
+    reply.generation === generation &&
+    typeof reply.runId === 'string'
+  ) {
+    return { runId: reply.runId }
+  }
+  return {}
 }
 
 export async function findMobileTimelineIdentity(
@@ -273,8 +423,10 @@ async function readOutcome(
   if (record.queue !== undefined) {
     return (await reconcileMobileQueueInput(store, record, hostSessionId, hrc)).outcome
   }
-  const { outcome, ownerRunId } = record
+  const { ownerRunId } = record
+  const outcome = withRemoteFinality(record)
   if (
+    record.remote !== undefined ||
     outcome.state !== 'accepted' ||
     outcome.timelineIdentity !== undefined ||
     hrc === undefined ||
