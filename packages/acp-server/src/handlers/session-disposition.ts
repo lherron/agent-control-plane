@@ -16,7 +16,9 @@ export type SessionDisposition = {
 const NO_DISPOSITION: SessionDisposition = { disposition: null, dispositionAt: null }
 
 /** A session page item already carries the disposition; older peers omit it. */
-export function pageItemDisposition(item: SessionPageItem): SessionDisposition {
+export function pageItemDisposition(
+  item: Pick<SessionPageItem, 'disposition' | 'dispositionAt'>
+): SessionDisposition {
   return { disposition: item.disposition ?? null, dispositionAt: item.dispositionAt ?? null }
 }
 

@@ -100,7 +100,12 @@ function remoteHomeClient(input: {
           status: 'active',
           createdAt: '2026-10-06T17:13:05.382Z',
         },
-        facts: { effectiveStatus: 'active', lastActivityAt: '2026-10-06T17:20:00.000Z' },
+        home: { state: 'local', nodeId: 'svc' },
+        facts: {
+          effectiveStatus: 'active',
+          executionMode: 'interactive',
+          lastActivityAt: '2026-10-06T17:20:00.000Z',
+        },
         metadata: {},
         metadataSources: {},
       }
@@ -287,7 +292,20 @@ describe('T-10418 remote timeline', () => {
       { scopeRef: SCOPE_REF, laneRef: 'main' },
     ])
     const snapshot = sent.find((e) => e['type'] === 'snapshot')
-    expect(snapshot).toBeDefined()
+    // The snapshot replaces the app's list row, so it must describe the same
+    // remote seat; a local, inactive one sends the app to a revival check.
+    expect(snapshot?.['session']).toMatchObject({
+      sourceKind: 'remote_runtime_projection',
+      nodeId: 'svc',
+      projectionState: 'answered',
+      status: 'active',
+      summaryStatus: 'active',
+      executionMode: 'interactive',
+      mode: 'interactive',
+      hostSessionId: HOST_SESSION_ID,
+      generation: 1,
+      capabilities: { timeline: true, history: true, literalInput: false, answerPrompt: false },
+    })
     // Snapshot reads use the exact home filters.
     expect(calls.tail).toContainEqual({
       scopeRef: SCOPE_REF,

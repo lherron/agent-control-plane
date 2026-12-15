@@ -4,6 +4,7 @@ import {
   type HrcFence,
   type HrcRuntimeSnapshot,
   type HrcSessionRecord,
+  type SessionPageItem,
   parseFence,
   splitSessionRef,
 } from 'hrc-core'
@@ -133,11 +134,23 @@ async function resolveMobileSessionByHostSessionId(
   return resolved
 }
 
+/** The home's own facts about a seat; an older home may not name its node. */
+export type RemoteSessionItem = Omit<SessionPageItem, 'nodeId'> & { nodeId?: string | undefined }
+
 export type MobileReadSession = {
   record: HrcSessionRecord
   runtime?: HrcRuntimeSnapshot | undefined
+} & (
+  | { remote: false }
   /** Answered by the scope's home through HRC's federated read, not this node. */
-  remote: boolean
+  | { remote: true; item: RemoteSessionItem }
+)
+
+/** HRC answers `home` on the single-session get; the pinned hrc-core type lacks it. */
+function homeNodeId(session: object): string | undefined {
+  const home = (session as { home?: unknown }).home
+  const nodeId = isRecord(home) ? home['nodeId'] : undefined
+  return typeof nodeId === 'string' && nodeId.length > 0 ? nodeId : undefined
 }
 
 /**
@@ -182,18 +195,35 @@ export async function resolveMobileSessionForRead(
       currentHostSessionId: canonical.generation.hostSessionId,
     })
   }
+  const { hostSessionId, generation, createdAt } = canonical.generation
+  const lastActivityAt = canonical.facts.lastActivityAt ?? createdAt
   return {
     record: {
-      hostSessionId: canonical.generation.hostSessionId,
+      hostSessionId,
       scopeRef,
       laneRef,
-      generation: canonical.generation.generation,
+      generation,
       status: canonical.generation.status,
-      createdAt: canonical.generation.createdAt,
-      updatedAt: canonical.facts.lastActivityAt ?? canonical.generation.createdAt,
+      createdAt,
+      updatedAt: lastActivityAt,
       ...(canonical.identity !== undefined ? { identity: canonical.identity } : {}),
     } as HrcSessionRecord,
     remote: true,
+    item: {
+      nodeId: homeNodeId(canonical),
+      hostSessionId,
+      scopeRef,
+      laneRef,
+      generation,
+      agentId: canonical.identity?.agentId ?? scopeRef,
+      createdAt,
+      effectiveStatus: canonical.facts.effectiveStatus as SessionPageItem['effectiveStatus'],
+      executionMode: (canonical.facts.executionMode ??
+        'nonInteractive') as SessionPageItem['executionMode'],
+      lastActivityAt,
+      disposition: canonical.disposition,
+      dispositionAt: canonical.dispositionAt,
+    },
   }
 }
 

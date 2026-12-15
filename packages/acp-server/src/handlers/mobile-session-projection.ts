@@ -326,7 +326,6 @@ export function projectSession(input: {
   lastEvent?: HrcLifecycleEvent | undefined
   raw?: boolean | undefined
   includeSessionDetails?: boolean | undefined
-  remote?: boolean | undefined
 }): MobileSessionSummary {
   const execution = projectRuntimeExecution(input.runtime)
   const modeForSession = executionMode(input.record, input.runtime)
@@ -341,7 +340,7 @@ export function projectSession(input: {
     (input.runtime?.transport === 'tmux' || input.runtime?.transport === 'hrcpty') &&
     input.runtime.supportsInflightInput === true &&
     !isMobileDesktopRuntime(input.runtime)
-  const queueInput = input.remote !== true && supportsMobileQueueInput(input.runtime)
+  const queueInput = supportsMobileQueueInput(input.runtime)
   const projectedRuntime =
     input.runtime === undefined
       ? undefined

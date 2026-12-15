@@ -10,6 +10,7 @@ import type {
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 import { badRequest } from '../http.js'
 import { federatedSessionReadFromStatus, requireHrcClient } from './mobile-hrc.js'
+import type { RemoteSessionItem } from './mobile-session-access.js'
 import {
   type MobileEventMessage,
   type MobileSessionMode,
@@ -122,29 +123,15 @@ function peerProjectionState(
   return status.state === 'invalid-response' ? 'invalid_response' : status.state
 }
 
-function projectThinIndexedSession(input: {
-  item: SessionPageItem
-  localNodeId: string
-  peerStatus: Record<string, SessionPeerStatus>
-  federatedRead: boolean
-}): MobileSessionSummary {
-  const { item } = input
-  const isLocal = item.nodeId === input.localNodeId
-  const readable = isLocal || input.federatedRead
-  const peer = input.peerStatus[item.nodeId]
+function projectThinSession(
+  item: RemoteSessionItem,
+  source: { isLocal: boolean; readable: boolean }
+): MobileSessionSummary {
+  const { isLocal, readable } = source
   const mode: MobileSessionMode = modeForExecution(item.executionMode)
   return {
-    nodeId: item.nodeId,
+    ...(item.nodeId !== undefined ? { nodeId: item.nodeId } : {}),
     sourceKind: isLocal ? 'local_session' : 'remote_runtime_projection',
-    ...(!isLocal
-      ? {
-          projectionState: peerProjectionState(peer),
-          ...(peer?.checkedAt !== undefined ? { projectionCheckedAt: peer.checkedAt } : {}),
-          ...(peer?.state === 'healthy' && peer.checkedAt !== undefined
-            ? { projectionAnsweredAt: peer.checkedAt }
-            : {}),
-        }
-      : {}),
     sessionRef: sessionRef(item.scopeRef, item.laneRef),
     displayRef: sessionRef(item.scopeRef, item.laneRef),
     title: item.agentId,
@@ -176,6 +163,26 @@ function projectThinIndexedSession(input: {
       createdAt: item.createdAt,
       updatedAt: item.lastActivityAt,
     },
+  }
+}
+
+/**
+ * A seat homed on another node, as every mobile surface describes it. The list
+ * row and the timeline snapshot share this: the app replaces its row with the
+ * snapshot's session, so a difference between them changes what the app offers.
+ */
+export function projectRemoteSession(
+  item: RemoteSessionItem,
+  source: { peer: SessionPeerStatus | undefined; federatedRead: boolean }
+): MobileSessionSummary {
+  const { peer } = source
+  return {
+    ...projectThinSession(item, { isLocal: false, readable: source.federatedRead }),
+    projectionState: peerProjectionState(peer),
+    ...(peer?.checkedAt !== undefined ? { projectionCheckedAt: peer.checkedAt } : {}),
+    ...(peer?.state === 'healthy' && peer.checkedAt !== undefined
+      ? { projectionAnsweredAt: peer.checkedAt }
+      : {}),
   }
 }
 
@@ -232,8 +239,15 @@ function projectIndexedSession(input: {
   federatedRead: boolean
   local: LocalSessionInputs | undefined
 }): MobileSessionSummary {
-  const thin = projectThinIndexedSession(input)
-  if (input.item.nodeId !== input.localNodeId || input.local === undefined) return thin
+  if (input.item.nodeId !== input.localNodeId) {
+    return projectRemoteSession(input.item, {
+      peer: input.peerStatus[input.item.nodeId],
+      federatedRead: input.federatedRead,
+    })
+  }
+  if (input.local === undefined) {
+    return projectThinSession(input.item, { isLocal: true, readable: true })
+  }
 
   const { record } = input.local
   const runtime = latestRuntimeForSession(record, input.local.runtimes)

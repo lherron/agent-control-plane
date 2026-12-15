@@ -32,6 +32,7 @@ import {
   sessionHomeRefusal,
 } from './mobile-session-access.js'
 import { readHistoryLifetime, remoteCurrentLifetime } from './mobile-session-generations.js'
+import { projectRemoteSession } from './mobile-session-page.js'
 import { projectEvent, projectSession, sessionRef } from './mobile-session-projection.js'
 import {
   type MobileTimelineFrame,
@@ -165,15 +166,23 @@ export async function openMobileSessionWebSocket(
       lastEvent,
       raw,
       includeSessionDetails,
-      remote: resolved.remote,
     })
-    const session = {
-      ...projectedSession,
-      // HRC's continuity get answers for this node; a remote record carries null.
-      ...(resolved.remote
-        ? { disposition: null, dispositionAt: null }
-        : await recordDisposition(hrcClient, record, projectedSession, runtime)),
-    }
+    const session = resolved.remote
+      ? {
+          ...projectedSession,
+          // The home just answered, and only a declared federated read gets here.
+          ...projectRemoteSession(resolved.item, {
+            peer: { state: 'healthy', checkedAt: new Date().toISOString() },
+            federatedRead: true,
+          }),
+          // This stream's frames and cursors are in the home's ledger.
+          lastHrcSeq: projectedSession.lastHrcSeq,
+          lastActivityAt: projectedSession.lastActivityAt,
+        }
+      : {
+          ...projectedSession,
+          ...(await recordDisposition(hrcClient, record, projectedSession, runtime)),
+        }
     if (deps.stateStore === undefined || deps.collaborationLedger === undefined) {
       sendMobileErrorEnvelope(ws, 'timeline_unavailable', 'timeline projection is not configured')
       ws.close(1011, 'timeline unavailable')
