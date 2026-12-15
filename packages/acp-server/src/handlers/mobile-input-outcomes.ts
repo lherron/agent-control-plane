@@ -331,20 +331,24 @@ export function steerReceipt(
   reply: HrcSubmissionResponse,
   hostSessionId: string,
   generation: number
-): { runId?: string } | MobileInputFailure {
+): { runId?: string } | (MobileInputFailure & { final?: boolean }) {
   const disposition = reply.disposition
   const type = disposition?.type
   const reason =
     reply.reason ??
-    (disposition?.type === 'rejected' || disposition?.type === 'lost'
+    (disposition?.type === 'rejected'
       ? disposition.reason
       : type === 'expired' || type === 'cancelled'
         ? type
         : undefined)
+  // The broker went away before it confirmed, so the text may have landed. The
+  // receipt is recorded, so asking again gives the same answer.
+  if (disposition?.type === 'lost') {
+    return { ...INPUT_UNCERTAIN, reason: disposition.reason, final: true }
+  }
   if (
     reply.admission === 'rejected' ||
     type === 'rejected' ||
-    type === 'lost' ||
     type === 'expired' ||
     type === 'cancelled'
   ) {

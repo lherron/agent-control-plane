@@ -140,6 +140,17 @@ describe('remote mobile input', () => {
     expect(steers).toHaveLength(2)
   })
 
+  test('a lost submission may have landed, so it is uncertain and final, not refused', async () => {
+    answers = [{ admission: 'admitted', disposition: { type: 'lost', reason: 'broker_gone' } }]
+    expect((await send()).body).toMatchObject({
+      code: 'input_uncertain',
+      reason: 'broker_gone',
+      final: true,
+    })
+    answers = [{ admission: 'rejected', reason: 'seat_closed' }]
+    expect((await send({ clientInputId: 'cli-2' })).body['code']).toBe('input_refused')
+  })
+
   test('a gateway restart during delivery leaves an input the same id can settle', async () => {
     const { promise, resolve: release } = Promise.withResolvers<unknown>()
     answers = [promise]
