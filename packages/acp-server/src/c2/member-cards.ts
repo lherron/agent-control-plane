@@ -5,6 +5,7 @@ import {
   projectMemberCards,
   projectThreadCards,
   sessionRefOf,
+  type toWire,
   wireEntry,
   wireItem,
 } from '@praesidium/c2-core'
@@ -22,6 +23,30 @@ type MemberCardsBatch = {
   feed: MarkedFeedItem[]
 }
 type MarkedFeedItem = ReturnType<typeof wireItem> & { ordinaryThreadAsk?: { threadId: string } }
+
+type WireSnapshot = Pick<ReturnType<typeof toWire>, 'entries' | 'feed'>
+
+/**
+ * Card contract §4 (rev 5.17): every question takes Other, except a thread's Ready to complete row.
+ * A row with that id keeps Other only when the origin proofs show it is an ordinary question.
+ */
+export function withoutReadyOther<T extends WireSnapshot>(body: T, input?: ThreadCardsInput): T {
+  const isQuestion = (ref: string, rowId: string | undefined) =>
+    rowId !== READY_ROW_ID ||
+    Boolean(input?.originRows?.some((proof) => proof.sessionRef === ref && proof.rowId === rowId))
+  return {
+    ...body,
+    entries: body.entries.map((entry) => ({
+      ...entry,
+      rows: entry.rows.map((row) =>
+        isQuestion(entry.key.sessionRef, row.id) ? row : { ...row, other: undefined }
+      ),
+    })),
+    feed: body.feed.map((item) =>
+      isQuestion(item.seat.sessionRef, item.rowId) ? item : { ...item, other: undefined }
+    ),
+  }
+}
 
 export function projectOrdinaryFeedItem(
   item: ReturnType<typeof wireItem>,

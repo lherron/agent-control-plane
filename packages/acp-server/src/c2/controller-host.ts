@@ -32,7 +32,11 @@ import { mintArtifactId, serveArtifact } from './artifacts.js'
 import { READY_ROW_ID, canonicalCardOrigin, splitSessionRef } from './card-origins.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
 import { type C2HrcHost, createC2HrcHost } from './hrc-adapter.js'
-import { createMemberCardsPager, projectOrdinaryFeedItem } from './member-cards.js'
+import {
+  createMemberCardsPager,
+  projectOrdinaryFeedItem,
+  withoutReadyOther,
+} from './member-cards.js'
 import { createSnapshotCache } from './snapshot-cache.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
@@ -384,7 +388,7 @@ function createC2Service(
       host.node(),
     ])
     const view = input ? project(input, new Date().toISOString()) : await controller.read()
-    const ordinary = toWire(view, mintArtifactId)
+    const ordinary = withoutReadyOther(toWire(view, mintArtifactId), input)
     const body = input
       ? { ...ordinary, feed: ordinary.feed.map((item) => projectOrdinaryFeedItem(item, input)) }
       : ordinary

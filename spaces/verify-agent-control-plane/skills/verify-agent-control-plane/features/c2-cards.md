@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.10.5, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md`, wire law §12 "Mobile wire", version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
+ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.11.0, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md`, wire law §12 "Mobile wire", version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
 - runs the turn-end backstop (one `[c2]` line to a seat that ended a lit turn with no open row, on a `c2.ping`);
 - wakes Vesta to review rows. In rev 5.13, review wakes and acted lines include an `open=N` trailer listing remaining questions from the Waiting on me feed when entries remain;
 - sends the rotated line, which a fresh HRC seat handoff for that same seat suppresses (T-12715), as does the seat ending because its own thread closed (rev 5.16, T-15898). HRC is the only handoff store; ACP stopped reading wrkq handoffs in 542d138;
