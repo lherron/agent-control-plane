@@ -50,6 +50,11 @@ async function withServer(
   )
 }
 
+type CatalogSummary = {
+  pages: Pick<PluginPage, 'id'>[]
+  revision: string
+}
+
 const callPath = '/v1/mobile/plugins/jobhunt/pages/pipeline/call'
 const post = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
@@ -110,10 +115,7 @@ describe('plugin catalog', () => {
       )
       writeFileSync(join(rootB, 'sp', 'mac', 'mobile', 'pages', 'read-aloud', 'index.html'), 'x')
       fx.setRoots([fx.root, rootB])
-      const second = (await (await request('GET', '/v1/mobile/plugins')).json()) as {
-        pages: Pick<PluginPage, 'id'>[]
-        revision: string
-      }
+      const second = (await (await request('GET', '/v1/mobile/plugins')).json()) as CatalogSummary
       expect(second.pages.map((page) => page.id)).toEqual(['jobhunt:pipeline', 'sp:read-aloud'])
       expect(second.revision).not.toBe(first.revision)
     })
@@ -149,8 +151,8 @@ describe('plugin catalog', () => {
       join(fx.pluginDir('jobhunt'), 'mac', 'mobile', 'pages', 'escape', 'outside')
     )
     await withServer(async (request) => {
-      const catalog = (await (await request('GET', '/v1/mobile/plugins')).json()) as any
-      expect(catalog.pages.map((p: any) => p.id)).toEqual(['jobhunt:ok'])
+      const catalog = (await (await request('GET', '/v1/mobile/plugins')).json()) as CatalogSummary
+      expect(catalog.pages.map((page) => page.id)).toEqual(['jobhunt:ok'])
       for (const name of ['noindex', 'badschema', 'big', 'escape']) {
         expect((await request('GET', `/v1/mobile/plugins/jobhunt/pages/${name}`)).status).toBe(404)
       }
