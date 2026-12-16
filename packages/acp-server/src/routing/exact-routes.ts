@@ -10,6 +10,7 @@ import {
   handleC2V1Gone,
   handleMemberCards,
 } from '../c2/routes.js'
+import { handleRoutePick, handleRouteSend } from '../c2/semantic-router.js'
 import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
 import { handleDesktopThreads } from '../c2/thread-workspace-routes.js'
 import { handleMeasurementsActivity, handleMeasurementsIndex } from '../fitkit/measurements-wire.js'
@@ -195,6 +196,10 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/c2/threads/options')]: handleThreadOptions,
     [exactRouteKey('GET', '/v1/c2/threads')]: handleDesktopThreads,
     [exactRouteKey('GET', '/v1/c2/cards/members')]: handleMemberCards,
+    [exactRouteKey('POST', '/v1/c2/route/pick')]: handleRoutePick,
+    [exactRouteKey('POST', '/v1/c2/route/send')]: handleRouteSend,
+    [exactRouteKey('POST', '/v1/mobile/c2/route/pick')]: handleRoutePick,
+    [exactRouteKey('POST', '/v1/mobile/c2/route/send')]: handleRouteSend,
     [exactRouteKey('POST', '/v1/c2/threads')]: handleThreadCreate,
     [exactRouteKey('GET', '/v1/mobile/c2/threads')]: handleMobileThreadList,
     [exactRouteKey('GET', '/v1/mobile/c2/threads/options')]: handleMobileThreadOptions,

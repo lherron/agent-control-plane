@@ -166,6 +166,15 @@ export class MobileImageInputStore {
       PRAGMA synchronous = FULL;
       PRAGMA busy_timeout = 2000;
 
+      CREATE TABLE IF NOT EXISTS route_picks (
+        ref TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, pick TEXT NOT NULL, expires INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS route_pick_expiry ON route_picks(expires);
+      CREATE TABLE IF NOT EXISTS route_sends (
+        request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, decision TEXT NOT NULL,
+        target TEXT, receipt TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE TABLE IF NOT EXISTS mobile_uploads (
         upload_id TEXT PRIMARY KEY,
         host_session_id TEXT NOT NULL,
@@ -357,6 +366,60 @@ export class MobileImageInputStore {
       SELECT * FROM mobile_uploads WHERE host_session_id = ? AND upload_id = ? AND expires_at > ?
     `)
       .get(host, uploadId, now)
+  }
+
+  saveRoutePick(fingerprint: string, pick: object) {
+    const ref = randomUUID()
+    this.db.run('DELETE FROM route_picks WHERE expires < ?', [Date.now()])
+    this.db.run('INSERT INTO route_picks VALUES(?,?,?,?)', [
+      ref,
+      fingerprint,
+      JSON.stringify(pick),
+      Date.now() + IMAGE_TTL_SECONDS * 1000,
+    ])
+    return ref
+  }
+
+  routePick(ref: string, fingerprint: string) {
+    const row = this.db
+      .query<{ pick: string }, [string, string]>(
+        'SELECT pick FROM route_picks WHERE ref=? AND fingerprint=?'
+      )
+      .get(ref, fingerprint)
+    return row ? (JSON.parse(row.pick) as object) : undefined
+  }
+
+  routeSend(id: string) {
+    return this.db
+      .query<{ fingerprint: string; target: string | null; receipt: string | null }, [string]>(
+        'SELECT fingerprint,target,receipt FROM route_sends WHERE request_id=?'
+      )
+      .get(id)
+  }
+
+  reserveRoute(id: string, fingerprint: string, decision: object, target?: object) {
+    this.db.run(
+      'INSERT OR IGNORE INTO route_sends(request_id,fingerprint,decision,target) VALUES(?,?,?,?)',
+      [id, fingerprint, JSON.stringify(decision), target ? JSON.stringify(target) : null]
+    )
+    return this.routeSend(id)
+  }
+
+  finishRoute(id: string, receipt: object) {
+    this.db.run('UPDATE route_sends SET receipt=? WHERE request_id=? AND receipt IS NULL', [
+      JSON.stringify(receipt),
+      id,
+    ])
+  }
+
+  routeImagePath(scope: string, id: string) {
+    const row = this.findUpload(scope, id, Date.now())
+    if (!row) return undefined
+    this.db.run('UPDATE mobile_uploads SET retain_until=max(retain_until,?) WHERE upload_id=?', [
+      Date.now() + POST_SEND_RETENTION_MS,
+      id,
+    ])
+    return this.path(uploadMetadata(row))
   }
 
   readUpload(

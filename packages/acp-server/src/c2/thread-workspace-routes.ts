@@ -399,7 +399,15 @@ function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'):
 export const handleWorkspaceThoughtImageUpload = thoughtImageRoute('thought-image-upload')
 export const handleWorkspaceThoughtImage = thoughtImageRoute('thought-image')
 
-export const handleThreadCreateImageUpload: RouteHandler = async ({ deps, params, request }) => {
+export const handleThreadCreateImageUpload: RouteHandler = async ({
+  deps,
+  params,
+  request,
+  peer,
+  url,
+}) => {
+  if (!url.pathname.startsWith('/v1/mobile/') && !isLoopbackPeer(peer))
+    return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
   try {
     const requestId = params['requestId']
     if (!validThreadRequestId(requestId)) throw new ThreadRequestError('requestId_required')

@@ -146,6 +146,7 @@ export async function createMobileThread(
     requestId,
     title,
     note,
+    routedProject,
     selectors,
     fixture,
     uploadIds = [],
@@ -154,6 +155,7 @@ export async function createMobileThread(
     requestId: string
     title: string
     note: string
+    routedProject?: string
     selectors?: { project: string; agent: string }
     fixture?: { purpose: string }
     uploadIds?: string[]
@@ -181,7 +183,12 @@ export async function createMobileThread(
     )
     .digest('hex')
     .slice(0, 32)
+  const covered = routedProject
+    ? (await work.wrkq.project.listView({ limit: 500 })).items.find((p) => p.slug === routedProject)
+    : undefined
+  if (routedProject && !covered) throw new ThreadRequestError('project_unknown')
   const input = {
+    ...(covered ? { covers: { container: covered.id } } : {}),
     title,
     kind: 'workstream' as const,
     state: 'open' as const,
@@ -191,7 +198,7 @@ export async function createMobileThread(
     idempotencyKey: key,
   }
   let thread: Thread
-  let project = 'c2'
+  let project = routedProject ?? 'c2'
   let agent = 'vesta'
   let coverageFromOwner = true
   if (uploadIds.length) {
@@ -205,10 +212,17 @@ export async function createMobileThread(
       }
     )
     return sequenceThread(ctx.hrc ?? work, thread.id, () =>
-      finishOwnedCreate(ctx, work, thread, `agent:vesta:project:c2:task:${thread.id}`, key, {
-        mobileInitial: true,
-        coverageFromOwner: true,
-      })
+      finishOwnedCreate(
+        ctx,
+        work,
+        thread,
+        `agent:vesta:project:${project}:task:${thread.id}`,
+        key,
+        {
+          mobileInitial: true,
+          coverageFromOwner: true,
+        }
+      )
     )
   }
   try {

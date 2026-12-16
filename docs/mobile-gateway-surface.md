@@ -61,6 +61,8 @@ Routes:
 | `GET /v2/mobile/sessions/:hostSessionId/revival/requests/:requestId?generation=N` | http | Read the receipt for an exact revival attempt. |
 | `GET /v2/mobile/dashboard` | websocket | Dashboard snapshot over the paginated, federation-aware session index. |
 | `/v1/mobile/c2/v2/*` (`snapshot`, `actions`, `actions/:requestId`, `artifacts/:id`) | http | C2 mobile cards host (`packages/acp-server/src/c2/`). The v1 C2 paths (`/v1/mobile/c2/cards`, `actions`, `artifacts`) answer `410 wire_version_unsupported`. |
+| `POST /v1/mobile/c2/route/pick` | NDJSON | Stream ranked destinations as a draft changes. |
+| `POST /v1/mobile/c2/route/send` | http | Deliver the accepted destination once per draft id. |
 | `GET /v1/mobile/c2/threads`, `GET /v1/mobile/c2/threads/:id` | http | C2 thread rows and thread detail. |
 | `GET /v1/mobile/c2/threads/options`, `POST /v1/mobile/c2/threads`, `POST /v1/mobile/c2/threads/:id/open` | http | C2 composer options, dedicated-seat creation and session navigation. |
 | `POST /v1/mobile/c2/threads/create-image-uploads/:requestId` | http | Stage a PNG or JPEG for a new thread's note. |
@@ -77,6 +79,27 @@ Routes:
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
 | `POST /v1/mobile/auth/devices/revoke` | http | Loopback-only. Revoke one device's bearer token. |
 | `POST /v1/mobile/auth/enforce` | http | Loopback-only. Arm/disarm bearer enforcement. |
+
+### Semantic router
+
+Both requests take `{requestId, text, imageUploadIds?, context?}`. Stage images on
+`threads/create-image-uploads/:requestId`. The optional context fields are
+`app`, `screen`, `project`, `seat` and `thread`. The loopback Mac routes omit
+`/mobile` from all three paths.
+
+Keep the id across edits. A new pick supersedes the previous pick for that id.
+Read each `{ok:true,result}` line as it arrives. The first may be provisional
+(`final:false`) with zero to three destinations. The settled line has
+`final:true`. Keep provisional choices if the slow step fails.
+
+Send the same body with the displayed result's `pickRef` and the accepted
+`destination` id. A manual choice without a pick can omit `pickRef`. Ids are
+`thread:W-12345`, `new:project`, `new:`, `main:project` or `seat:agent@project:task`.
+Main-seat agent overrides live in `prae ext get P-00918 route policy main`.
+A new thread runs Vesta in the chosen project or defaults to c2 without coverage.
+Retry Send unchanged. A changed payload conflicts. On `uncertain`, show “may
+have arrived” and open the seat. The mobile input ledger's `route_sends` row
+links the decision to the thread, comment or exact host input receipt.
 
 ### Subscription quota
 

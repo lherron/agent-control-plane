@@ -176,8 +176,8 @@ async function requireUnusedCommentKey(work: WorkClient, idempotencyKey: string)
   throw new ThreadRequestError('thought_receipt_unconfirmed', 503)
 }
 
-function upload(store: MobileImageInputStore, thread: Thread, id: string): ImageInput {
-  const staged = store.readUpload(thoughtUploadScope(thread), id)
+function upload(store: MobileImageInputStore, scope: string, id: string): ImageInput {
+  const staged = store.readUpload(scope, id)
   if (!staged) throw new ThreadRequestError('thought_image_upload_not_found', 404)
   return staged
 }
@@ -246,7 +246,8 @@ async function prepareThoughtImages(
   body: string,
   uploadIds: string[],
   store: MobileImageInputStore,
-  feedback: boolean
+  feedback: boolean,
+  scope = thoughtUploadScope(thread)
 ): Promise<ThoughtImageMetadata> {
   let reservation = store.readThoughtRequest(idempotencyKey)
   const fingerprint = sha256(
@@ -256,7 +257,7 @@ async function prepareThoughtImages(
   if (!reservation) {
     await requireUnusedCommentKey(work, idempotencyKey)
     for (const [index, uploadId] of uploadIds.entries()) {
-      const staged = upload(store, thread, uploadId)
+      const staged = upload(store, scope, uploadId)
       fitted.set(index, await fitThoughtImage(staged.bytes, staged.contentType))
     }
     reservation = store.reserveThoughtRequest(idempotencyKey, {
@@ -275,7 +276,7 @@ async function prepareThoughtImages(
     await requireUnusedCommentKey(work, idempotencyKey)
     for (const [index, uploadId] of uploadIds.entries()) {
       if (pending[index]?.saved) continue
-      const staged = upload(store, thread, uploadId)
+      const staged = upload(store, scope, uploadId)
       fitted.set(index, await fitThoughtImage(staged.bytes, staged.contentType))
     }
   }
@@ -316,7 +317,8 @@ export async function commitThoughtComment(
   uploadIds: string[],
   store: MobileImageInputStore | undefined,
   timings: ThoughtSaveTimings,
-  feedbackProjectId?: string
+  feedbackProjectId?: string,
+  uploadScope?: string
 ): Promise<Comment> {
   // Across a feedback remap the owner sees the same key with a different task.
   const idempotencyKey = feedbackProjectId
@@ -334,7 +336,8 @@ export async function commitThoughtComment(
         body,
         uploadIds,
         store,
-        feedbackProjectId !== undefined
+        feedbackProjectId !== undefined,
+        uploadScope
       )
     } finally {
       timings.attachmentsMs = Math.round(performance.now() - startedAt)

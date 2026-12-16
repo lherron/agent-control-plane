@@ -2,12 +2,19 @@
 
 ## Sub-features
 
+The phone and Mac composers stream kernel picks as NDJSON. A Send records the chosen pick and context in the mobile input ledger and returns a thread, comment or fenced seat receipt. Main seats use the project default with overrides in `prae ext get P-00918 route policy main`. Routed new threads bind Vesta in the chosen project and cover it. With no project they use the mobile c2 default.
+
 The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads`, read bodies and etags, edit with fences, open with continuation resume, and close with outcomes. A thread's own seat is named by its `acp/thread/seat` extension and has a W-id scope. Bookmarks use the independent HRC work register. The sweep discovers live dedicated runtimes and applies the idle and attention policy to open and completed threads. Both gateways share a per-thread sequence for Open, Close, Reopen and sweep cleanup. Completed history pages on owner completion time. Reopen keeps the same workstream and can resume a dedicated seat's saved continuation.
 
 A thread's Vesta is its working seat when that seat is Vesta in any project, else its companion record, else the c2 default that project-less creation uses. `acp c2 thread rebind` moves a thread's own seat to the same agent in another project: it rewrites the seat record and a companion naming the old scope under their etag fences, refuses a busy old seat, moves the HRC workstream work to the new session once it exists, and starts or archives nothing.
 
 Open rows on the active mobile list (`GET /v1/mobile/c2/threads?v=2`) carry `summaryAvailability` and an optional status and task `summary`. See [the gateway guide](../../../../../docs/mobile-gateway-surface.md).
 
+- Surface: `route:POST /v1/c2/route/pick @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/c2/route/send @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/route/pick @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/mobile/c2/route/send @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/c2/threads/create-image-uploads/:requestId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/c2/threads/options @ packages/acp-server/src/routing/exact-routes.ts`

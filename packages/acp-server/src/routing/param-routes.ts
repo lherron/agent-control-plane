@@ -332,6 +332,11 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/mobile/c2/threads/:id', handleMobileThreadRead),
     createParamRoute(
       'POST',
+      '/v1/c2/threads/create-image-uploads/:requestId',
+      handleThreadCreateImageUpload
+    ),
+    createParamRoute(
+      'POST',
       '/v1/mobile/c2/threads/create-image-uploads/:requestId',
       handleThreadCreateImageUpload
     ),

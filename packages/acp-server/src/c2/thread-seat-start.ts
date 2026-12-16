@@ -34,10 +34,12 @@ export function scopeProject(scope: string): string {
 function threadLine(id: string, project: string): string {
   return `This seat is Lance's thread ${id}. Read it with prae workstream get ${id}. Once you know what it is about, retitle it with prae workstream update. When Lance rules something here that binds the project, mail mable@${project}:primary yourself, reply-required, at the time.`
 }
-function vestaThreadPrompt(thread: Thread): string {
+function vestaThreadPrompt(thread: Thread, project: string): string {
   return [
     `This seat is Lance's thread ${thread.id}. Read it with prae workstream get ${thread.id}.`,
-    'C2 is the execution home. Use the thread and its owner task links to determine which projects the work covers. Leave coverage unset until the work calls for it.',
+    thread.covers
+      ? `The execution home is ${project}. Read the thread for its project coverage.`
+      : 'C2 is the execution home. Use the thread and its owner task links to determine which projects the work covers. Leave coverage unset until the work calls for it.',
     '',
     thread.title,
     ...(thread.description ? ['', thread.description] : []),
@@ -118,7 +120,7 @@ export async function startThreadSeat(
         (companion
           ? companionPrompt(thread)
           : coverageFromOwner
-            ? vestaThreadPrompt(thread)
+            ? vestaThreadPrompt(thread, scopeProject(scope))
             : `${threadLine(thread.id, scopeProject(scope))}\n\n${thread.description}`)
       // The owner-coverage binding identifies a dedicated Vesta from mobile create.
       const imagePrompt = thread.labels.includes(THREAD_NOTE_IMAGE_LABEL)
