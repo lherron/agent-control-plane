@@ -84,6 +84,28 @@ type KernelReply =
 export const callSeatRestart: SeatRestartCall = (op, args) =>
   kernelCall(op, args) as Promise<SeatRestartResult>
 
+/** Match the kernel route command's progress protocol. Only the first call starts a pick. */
+export async function* routeAnswers(args: Record<string, unknown>, signal: AbortSignal) {
+  const deadline = Date.now() + 35000
+  const first = (await kernelCall('route.pick', args, 35000)) as Record<string, unknown>
+  yield first
+  if (first['final'] !== false) return
+  while (!signal.aborted) {
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    if (signal.aborted) return
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) throw new KernelRequestTimeout('route pick timed out')
+    const result = (await kernelCall('route.result', { pick: first['pick'] }, remaining)) as Record<
+      string,
+      unknown
+    >
+    if (result['final'] === true) {
+      yield result
+      return
+    }
+  }
+}
+
 export function callScheduleStatus(): Promise<unknown> {
   return kernelCall('schedule.status', {}, 3_000)
 }

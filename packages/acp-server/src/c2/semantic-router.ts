@@ -1,11 +1,10 @@
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createInterface } from 'node:readline'
 import { canonicalRequest } from '../handlers/mobile-input-outcomes.js'
 import { deliverRemoteMobileInput } from '../handlers/mobile-remote-input.js'
 import type { MobileImageInputStore } from '../mobile-image-input-store.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
+import { SeatRestartRefusal, routeAnswers } from '../seat-restart-client.js'
 import { threadCreateUploadScope } from './thread-note-images.js'
 import { deferVestaWake } from './thread-open.js'
 import { ThreadRequestError, readThread, unlessMissing } from './thread-records.js'
@@ -123,29 +122,22 @@ function imagePaths({ store, draft }: Input) {
 }
 function pick(input: Input) {
   const { deps, draft, store, hash } = input
-  const args = ['route', '-', '--json', '--progress', '--draft', draft.requestId]
-  for (const [key, value] of Object.entries(draft.context)) args.push(`--${key}=${value}`)
-  for (const path of imagePaths(input)) args.push('--image', path)
-  const child = spawn('prae', args, { stdio: ['pipe', 'pipe', 'ignore'], timeout: 60000 })
-  child.stdin.on('error', () => {})
-  child.stdin.end(draft.text)
-  const lines = createInterface({ input: child.stdout })
-  child.on('error', () => lines.close())
-  let cancelled = false
+  const args = {
+    text: draft.text,
+    images: imagePaths(input),
+    draft: draft.requestId,
+    ...draft.context,
+  }
+  const abort = new AbortController()
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const emit = (value: unknown) => {
-        if (!cancelled) controller.enqueue(new TextEncoder().encode(`${JSON.stringify(value)}\n`))
+        if (!abort.signal.aborted)
+          controller.enqueue(new TextEncoder().encode(`${JSON.stringify(value)}\n`))
       }
       try {
-        for await (const line of lines) {
-          const envelope = object(JSON.parse(line))
-          if (!envelope['ok']) {
-            const error = object(envelope['error'] ?? envelope)
-            emit({ ok: false, reason: error['code'] ?? 'pick_failed' })
-            return
-          }
-          const result = object(envelope['result'])
+        for await (const result of routeAnswers(args, abort.signal)) {
+          if (abort.signal.aborted) return
           const destinations = result['destinations']
           if (!Array.isArray(destinations)) break
           const agents = destinations.some((d) => object(d)['type'] === 'main_seat')
@@ -165,15 +157,18 @@ function pick(input: Input) {
           if (result['final'] === true) return
         }
         emit({ ok: false, reason: 'pick_failed' })
-      } catch {
-        emit({ ok: false, reason: 'pick_failed' })
+      } catch (error) {
+        emit(
+          error instanceof SeatRestartRefusal
+            ? { ok: false, reason: error.code, detail: error.detail['reason'] }
+            : { ok: false, reason: 'pick_failed' }
+        )
       } finally {
-        if (!cancelled) controller.close()
+        if (!abort.signal.aborted) controller.close()
       }
     },
     cancel() {
-      cancelled = true
-      child.kill()
+      abort.abort()
     },
   })
   return new Response(stream, {
