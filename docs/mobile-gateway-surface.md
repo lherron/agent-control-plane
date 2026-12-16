@@ -97,6 +97,9 @@ Send the same body with the displayed result's `pickRef` and the accepted
 `thread:W-12345`, `new:project`, `new:`, `main:project` or `seat:agent@project:task`.
 Main-seat agent overrides live in `prae ext get P-00918 route policy main`.
 A new thread runs Vesta in the chosen project or defaults to c2 without coverage.
+Seat images require a local seat because its runtime reads local upload paths.
+For a remote seat, ACP returns 422 with `remote_seat_images_unsupported`.
+A pre-delivery refusal has `outcome: refused` with a reason.
 Retry Send unchanged. A changed payload conflicts. On `uncertain`, show “may
 have arrived” and open the seat. The mobile input ledger's `route_sends` row
 links the decision to the thread, comment or exact host input receipt.

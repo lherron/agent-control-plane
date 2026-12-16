@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { HrcDomainError } from 'hrc-core'
 import { canonicalRequest } from '../handlers/mobile-input-outcomes.js'
 import { deliverRemoteMobileInput } from '../handlers/mobile-remote-input.js'
 import type { MobileImageInputStore } from '../mobile-image-input-store.js'
@@ -177,10 +178,17 @@ function pick(input: Input) {
 }
 
 type Target = { sessionRef: string; hostSessionId: string; generation: number }
-async function resolveTarget(deps: RouteContext['deps'], sessionRef: string): Promise<Target> {
+async function resolveTarget(
+  deps: RouteContext['deps'],
+  sessionRef: string,
+  hasImages: boolean
+): Promise<Target> {
   const hrc = deps.hrcClient
   if (!hrc) throw new ThreadRequestError('hrc_unavailable', 503)
   const current = await hrc.resolveSession({ sessionRef })
+  // Seat image references are paths in this ACP's local upload spool.
+  if (hasImages && current.found && current.homeNodeId)
+    throw new ThreadRequestError('remote_seat_images_unsupported', 422)
   const prior = current.session?.lastAppliedIntentJson
   if (current.found && current.session.status === 'active' && prior) {
     return { sessionRef, hostSessionId: current.hostSessionId, generation: current.generation }
@@ -218,7 +226,31 @@ async function deliver(input: Input, raw: Fields) {
   if (!row) {
     const pick = typeof pickRef === 'string' ? store.routePick(pickRef, hash) : null
     if (pickRef !== null && !pick) throw new ThreadRequestError('pick_mismatch', 409)
-    const target = accepted.sessionRef ? await resolveTarget(deps, accepted.sessionRef) : undefined
+    let target: Target | undefined
+    if (accepted.sessionRef) {
+      try {
+        target = await resolveTarget(deps, accepted.sessionRef, uploadIds.length > 0)
+      } catch (error) {
+        // No message has been attempted or reserved yet.
+        const reason =
+          error instanceof HrcDomainError
+            ? error.code
+            : error instanceof ThreadRequestError
+              ? error.message
+              : 'seat_unavailable'
+        return Response.json(
+          { ok: false, outcome: 'refused', destination: accepted.id, reason },
+          {
+            status:
+              error instanceof ThreadRequestError
+                ? error.status
+                : error instanceof HrcDomainError
+                  ? 422
+                  : 503,
+          }
+        )
+      }
+    }
     row = store.reserveRoute(
       requestId,
       signature,
