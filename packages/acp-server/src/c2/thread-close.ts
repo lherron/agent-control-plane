@@ -7,6 +7,7 @@ import { resolveThreadVestaScope, seatRecord, vestaCompanionRecord } from './thr
 import { mailThreadSeat } from './thread-bookmarks.js'
 import { type ThreadContext, type ThreadsDeps, threadContext } from './thread-context.js'
 import { openExchangeProposals, readExchanges, vestaScope } from './thread-exchanges.js'
+import { THREAD_FIXTURE_LABEL } from './thread-extensions.js'
 import {
   type ThreadSeat,
   archiveThreadSeat,
@@ -299,7 +300,13 @@ async function outstandingTasks(work: WorkClient, committed: Thread, errors: str
   return tasks.filter((task) => task !== null)
 }
 
-type CloseBody = { requestId: string; expectEtag: number; outcome?: string | undefined }
+type CloseBody = {
+  requestId: string
+  expectEtag: number
+  outcome?: string | undefined
+  /** Wake Vesta for a fixture thread too; every other W-thread close wakes Vesta anyway. */
+  wakeVesta?: boolean | undefined
+}
 type CloseResponse = Awaited<ReturnType<typeof prepareClose>>['response']
 
 const pendingCloseResponses = new WeakMap<object, Map<string, CloseResponse>>()
@@ -423,7 +430,7 @@ async function prepareClose(
   const effects = (committed: Thread, response: CleanupReceipt['response']) => {
     const currentClose = async () => isCurrentClose(await readThread(work, id), committed)
     // The exact Vesta seat documents the closure before the idle sweep retires it.
-    const wake = /^W-\d+$/.test(id)
+    const wake = response.vestaWake
       ? () => wakeVestaForClose(ctx, work, committed, body.requestId, surface, currentClose)
       : undefined
     const cleanup = receipt?.status === 'pending' ? { key: cleanupKey, receipt } : undefined
@@ -470,7 +477,10 @@ async function prepareClose(
   }
 
   const workspaceStarted = performance.now()
-  const response = await buildCloseResponse(ctx, work, committed, scope, workspace)
+  const wakesVesta =
+    /^W-\d+$/.test(id) &&
+    (body.wakeVesta === true || !committed.labels.includes(THREAD_FIXTURE_LABEL))
+  const response = await buildCloseResponse(ctx, work, committed, scope, workspace, wakesVesta)
   phases.workspaceMs = elapsed(workspaceStarted)
   if (!receipt) {
     receipt = {
@@ -496,7 +506,8 @@ async function buildCloseResponse(
   work: WorkClient,
   committed: Thread,
   scope: string | null,
-  workspace: boolean
+  workspace: boolean,
+  wakesVesta: boolean
 ) {
   const errors: string[] = []
   const [outstanding, openProposals] = workspace
@@ -511,7 +522,7 @@ async function buildCloseResponse(
     outcome: errors.length ? 'seat_refused' : 'closed',
     reasons: errors,
     thread: { ...committed, note: committed.description, seatScopeRef: scope },
-    ...(/^W-\d+$/.test(committed.id) && { vestaWake: pendingVestaWake }),
+    ...(wakesVesta && { vestaWake: pendingVestaWake }),
     ...(workspace ? { cleanup: pendingCleanup, outstandingTasks: outstanding, openProposals } : {}),
   }
 }

@@ -42,6 +42,8 @@ function route(
         (!Number.isSafeInteger(b['expectEtag']) || Number(b['expectEtag']) < 1)
       )
         throw new ThreadRequestError('expectEtag_required')
+      if (b['wakeVesta'] !== undefined && typeof b['wakeVesta'] !== 'boolean')
+        throw new ThreadRequestError('wakeVesta_must_be_boolean')
       const input = b as {
         requestId: string
         expectEtag: number
@@ -52,6 +54,7 @@ function route(
         agent?: string
         prompt?: string
         outcome?: string
+        wakeVesta?: boolean
       }
       const fixture = operation === 'create' ? parseFixture(b['fixture']) : undefined
       if (operation === 'rebind') {

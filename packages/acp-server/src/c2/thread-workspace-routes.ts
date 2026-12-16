@@ -163,9 +163,12 @@ export function workspaceRoute(
           const outcome = raw['outcome']
           if (outcome !== undefined && typeof outcome !== 'string')
             throw new ThreadRequestError('outcome_must_be_string')
+          const wakeVesta = raw['wakeVesta']
+          if (wakeVesta !== undefined && typeof wakeVesta !== 'boolean')
+            throw new ThreadRequestError('wakeVesta_must_be_boolean')
           const result = await service.close(
             id,
-            { requestId, expectEtag, outcome },
+            { requestId, expectEtag, outcome, wakeVesta },
             { workspace: true, surface: 'mobile' }
           )
           return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })

@@ -124,3 +124,34 @@ test('recover a close whose journaled cleanup could not finish', async () => {
     w.state().rooms.filter((row) => row['idempotencyKey'] === `recover-close:closed:${scope}`)
   ).toHaveLength(1)
 })
+
+test('closing a fixture thread wakes Vesta only when the close asks', async () => {
+  const w = createWorld()
+  const home = w.deps.hrcClient
+  if (!home) throw new Error('the close test requires its HRC home')
+  const closeFixture = async (id: string, wakeVesta?: boolean) => {
+    w.thread({ id, title: 'Acceptance fixture', labels: ['acp-thread-fixture'] })
+    w.putExt(id, 'fixture', { v: 1, purpose: 'probe', by: 'agent:lance' })
+    const body = { requestId: `close-${id}`, expectEtag: 1, outcome: 'Done', wakeVesta }
+    const first = await w.service().close(id, body, { workspace: true })
+    const settle = async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      await sequenceThread(home, id, async () => {})
+    }
+    await settle()
+    // A replay of the same request must reach the same decision.
+    expect(await w.service().close(id, body, { workspace: true })).toEqual(first)
+    await settle()
+    const vesta = `agent:vesta:project:c2:task:${id}`
+    return { first, runs: w.state().runs.filter((run) => run.scopeRef === vesta).length }
+  }
+
+  const quiet = await closeFixture('W-00011')
+  expect(quiet.first).toMatchObject({ ok: true, closed: true, cleanup: { status: 'pending' } })
+  expect(quiet.first).not.toHaveProperty('vestaWake')
+  expect(quiet.runs).toBe(0)
+
+  const asked = await closeFixture('W-00012', true)
+  expect(asked.first).toMatchObject({ ok: true, closed: true, vestaWake: { status: 'pending' } })
+  expect(asked.runs).toBe(1)
+})

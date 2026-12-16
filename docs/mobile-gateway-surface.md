@@ -413,6 +413,8 @@ W-thread closes return `vestaWake: {status:"pending",ok:false,reason:"pending"}`
 with the committed result. ACP schedules Vesta admission after returning
 the response. Replaying the same request preserves the one-wake key.
 `thread.vesta_wake` logs the admission outcome and duration.
+Closing an acceptance fixture wakes no Vesta seat and returns no `vestaWake`.
+To test the wake itself on a fixture, close it with `wakeVesta: true`.
 `thread.thought.save` logs the attachment preparation and write time,
 the comment commit time, and the total save time. Both lines use the
 write's replay key as `requestId`. To correlate an HTTP attempt, send
