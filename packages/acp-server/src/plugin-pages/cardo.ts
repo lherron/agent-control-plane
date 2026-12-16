@@ -15,6 +15,11 @@ export type CardoRequestOutcome =
   | { kind: 'unavailable' }
   | { kind: 'failed'; exitCode: number | null; stderr: string }
 
+/** The CLI sends PRAESIDIUM_CALLER to the kernel, which logs it as the request's caller. */
+function cardoEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, PRAESIDIUM_CALLER: 'acp-server:plugin-pages' }
+}
+
 /** `<mount>[@<owner>][/<graph>]`, the CLI's address form. */
 export function cardoTarget(address: CardoAddress): string {
   return `${address.mount}${address.owner !== undefined ? `@${address.owner}` : ''}${
@@ -42,6 +47,7 @@ export function cardoRequest(input: {
   return new Promise((resolve) => {
     const child = spawn(input.bin, [cardoTarget(input.address), 'request', '-'], {
       stdio: ['pipe', 'pipe', 'pipe'],
+      env: cardoEnv(),
     })
     const stdout: Buffer[] = []
     const stderr: Buffer[] = []
@@ -104,7 +110,7 @@ export function cardoWatch(input: {
       '--for',
       String(input.forSeconds),
     ],
-    { stdio: ['pipe', 'pipe', 'pipe'] }
+    { stdio: ['pipe', 'pipe', 'pipe'], env: cardoEnv() }
   )
   let pending = ''
   const stderr: Buffer[] = []
