@@ -178,9 +178,30 @@ function pick(input: Input) {
 
 type Target = { sessionRef: string; hostSessionId: string; generation: number }
 async function resolveTarget(deps: RouteContext['deps'], sessionRef: string): Promise<Target> {
-  const resolved = await deps.hrcClient?.resolveSession({ sessionRef, create: true })
-  if (!resolved?.found) throw new ThreadRequestError('seat_unavailable', 503)
-  return { sessionRef, hostSessionId: resolved.hostSessionId, generation: resolved.generation }
+  const hrc = deps.hrcClient
+  if (!hrc) throw new ThreadRequestError('hrc_unavailable', 503)
+  const current = await hrc.resolveSession({ sessionRef })
+  const prior = current.session?.lastAppliedIntentJson
+  if (current.found && current.session.status === 'active' && prior) {
+    return { sessionRef, hostSessionId: current.hostSessionId, generation: current.generation }
+  }
+  // A bare session has no launch intent. HRC also selects the successor of an
+  // archived conversation here, before we persist the first delivery fence.
+  if (!hrc.ensureTarget) throw new ThreadRequestError('seat_unavailable', 503)
+  const runtimeIntent =
+    prior ??
+    (
+      await hrc.resolveRuntimeIntent({
+        scopeRef: sessionRef.split('/lane:')[0] as string,
+        runMode: 'task',
+        interactive: true,
+        preferredMode: 'headless',
+      })
+    ).intent
+  const target = await hrc.ensureTarget({ sessionRef, runtimeIntent })
+  if (!target.activeHostSessionId || !target.generation)
+    throw new ThreadRequestError('seat_unavailable', 503)
+  return { sessionRef, hostSessionId: target.activeHostSessionId, generation: target.generation }
 }
 
 async function deliver(input: Input, raw: Fields) {
