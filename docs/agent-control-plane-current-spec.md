@@ -1,6 +1,6 @@
 # Agent Control Plane Current Spec
 
-Updated: 2026-12-01
+Updated: 2026-12-16
 
 Status: current implementation spec for this repository. This document describes
 what is present in `agent-control-plane` now, not the final target of the
@@ -52,8 +52,10 @@ the canonical event stream. ACP reads them through HRC's client surfaces.
 - `gateway-ios`: mobile gateway surface.
 - `hrc-viewer`: HRC-facing presentation sidecar owned and published by ACP.
 - `acp-ops-projection`, `acp-ops-reducer`, `acp-viewer`: dashboard/viewer
-  contracts and apps. Older docs mention `acp-ops-web`, but no tracked
-  `packages/acp-ops-web/package.json` is present in this checkout.
+  contracts and apps.
+- `acp-capability-host`: production host wiring for the capability catalog and
+  router.
+- `acp-e2e`: end-to-end tests against an owned ephemeral environment.
 - `coordination-substrate`: coordination ledger.
 - `wrkq-lib`: maps the ACP kernel's store ports to typed wrkq/wrkf RPCs
   over a shared `@wrkq/client`. wrkq/wrkf own transactions, actor resolution,
@@ -77,6 +79,10 @@ The Foundry app reads `GET /v1/mobile/fitkit/grid` with a paired
 and its age, the latest observation status, check adoption and finding
 coverage, and current recipe and hook p90 values in milliseconds. Its
 requests read the service snapshot without contacting owner services.
+
+The same bearer reads the Measurements projections under
+`/v2/mobile/fitkit/measurements`. `POST` to its `dispatch` and `waive` paths
+sends the request to Foundry, which owns the finding records.
 
 ## Runtime And Config
 
@@ -187,8 +193,9 @@ Current route behavior:
 
 The wrkf boundary lives in `packages/acp-server/src/wrkf/`:
 
-- `client-lifecycle.ts`: starts one long-lived `@wrkf/client` process and
-  initializes JSON-RPC over stdio.
+- `client-lifecycle.ts`: starts the shared `@wrkq/client` connection that serves both
+  wrkf and wrkq, with separate connections for other principals and for the
+  commit waiter.
 - `port.ts`: ACP-local TypeScript surface for wrkf methods.
 - `errors.ts`: maps wrkf domain errors to HTTP statuses.
 - `participant-launch.ts`: wrkf run start/replay, ACP run-store correlation,
@@ -207,8 +214,8 @@ fencing, outbound messages, attachments, active-run contribution reconciliation,
 and wrkf launch correlation. This state is execution metadata, not workflow
 truth.
 
-Inputs enter through `/v1/inputs`, interface messages, mobile messages, job
-dispatch steps, or gateway bindings. The input admission path records attempts,
+Inputs enter through `/v1/inputs`, interface messages, mobile messages, or
+gateway bindings. The input admission path records attempts,
 queue/apply state, session admission sequence, and stale/lease behavior in the
 ACP state store.
 
@@ -219,6 +226,7 @@ runtime in the same generation.
 
 The mobile session input route takes session-scoped image references from
 the sibling `uploads` route. Local terminal sessions use literal input.
+A session on another node takes text only, delivered by its home node.
 A registered local Codex Desktop
 binding advertises `queueInput` and takes text and images through its queue,
 with host-session and generation fences. For queued input, admission and
@@ -281,9 +289,11 @@ current installed task commands are:
 - `acp task run`
 - `acp task run-complete`
 
-Other current command families include admin/interface binding management,
-agents, projects, memberships, runtime/session/run inspection, `send`, `tail`,
-`render`, coordination messages, delivery retries, and server lifecycle.
+Other current command families include governed task actions, admin/interface
+binding management, agents, projects, memberships, system events,
+runtime/session/run inspection, `send`, `agent-pulpit`, `tail`, `render`,
+mobile pairing and auth, the C2 cards host, coordination messages, delivery
+retries, and server lifecycle.
 
 ## Persistence And Concurrency
 

@@ -645,10 +645,11 @@ headless session therefore never conjures a tmux lease as a side effect.
 (`FederationNodeRuntimeProjection`, `FederationPeerHealthObservation`, ...)
 imported from `hrc-core`, meaning this surface is federation-aware — it can
 represent remote-node session/runtime projections (`remote_runtime_projection`
-source kind), not just this node's local sessions. A constant string
-(`REMOTE_CONTROL_UNAVAILABLE_MESSAGE`) documents that remote timeline,
-history, literal input, and interrupt are **not yet available** in "mobile
-federation Phase 1" — only local-session control is live today.
+source kind), not just this node's local sessions. For a session on another
+node, timeline and history reads work when the local HRC declares federated
+session reads, and text input works when the session row's
+`capabilities.literalInput` is true. Image input, interrupt and the
+diagnostics stream are local only. Refusals use the code `remote_control_unavailable`.
 
 ## 2. `packages/gateway-ios` — standalone dev binary (exploratory surface)
 
