@@ -92,6 +92,14 @@ A provider failure stays in its account in the HTTP 200 body. When the kernel
 has retained a good reading, the original `readAt` accompanies `errorAt`.
 A failed kernel call returns HTTP 503 with `quota_unavailable`.
 
+`?cached=1` returns the readings the kernel already holds, at any age, in the
+same shape. It never contacts a provider or waits for a read in progress, so
+check each account's `readAt` for its age. A provider not read since the kernel
+module started is named in `notChecked`, and `accounts` can be empty. Any other
+`cached` value, a repeated `cached`, or `cached` with `maxAge` returns HTTP 400.
+A kernel too old for cached reads returns the 503 above; ACP does not fall back
+to a normal read.
+
 ### Session timeline coverage
 
 If HRC reports partial input presentation, ACP uses its classic timeline

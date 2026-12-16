@@ -90,8 +90,11 @@ export function callScheduleStatus(): Promise<unknown> {
 
 type QuotaResult = { accounts: unknown[]; notChecked: unknown[] }
 
-export async function callQuota(maxAge?: number): Promise<QuotaResult> {
-  const args = maxAge === undefined ? {} : { maxAge }
+/** `cached` reads only what the kernel already holds. A kernel without it refuses
+ * the call; never retry without it, since a normal read can contact the labs. */
+export async function callQuota(
+  args: { maxAge?: number } | { cached: true }
+): Promise<QuotaResult> {
   const result = (await kernelCall('quota.get', args, 10_000)) as QuotaResult | null
   if (!Array.isArray(result?.accounts) || !Array.isArray(result.notChecked)) {
     throw new KernelProtocolError('invalid quota.get result')
