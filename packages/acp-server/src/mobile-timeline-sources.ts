@@ -12,6 +12,7 @@ import type { HrcInputPresentationCoverage, HrcLifecycleEvent } from 'hrc-core'
 import type { HrcClient, HrcEventTail } from 'hrc-sdk'
 import type { CollaborationLedger, CollaborationMessage, CollaborationMessagePage } from 'wrkq-lib'
 
+import { isRecoveredPrompt } from './hrc-evidence-origin.js'
 import {
   type CollaborationLifetime,
   isCollaborationAfterLifetime,
@@ -475,9 +476,17 @@ export async function readPredecessorPrompts(
       beforeHrcSeq,
       ledgerIncarnationId,
     })
-    prompts.unshift(...tail.events.filter((event) => Date.parse(event.ts) >= earliestMs))
+    // A recovered prompt's time says nothing about the rows below its sequence.
+    const inOrder = tail.events.filter((event) => !isRecoveredPrompt(event))
+    prompts.unshift(...inOrder.filter((event) => Date.parse(event.ts) >= earliestMs))
     const oldest = tail.events[0]
-    if (!tail.truncated || oldest === undefined || Date.parse(oldest.ts) < earliestMs) break
+    const oldestInOrder = inOrder[0]
+    if (
+      !tail.truncated ||
+      oldest === undefined ||
+      (oldestInOrder !== undefined && Date.parse(oldestInOrder.ts) < earliestMs)
+    )
+      break
     beforeHrcSeq = oldest.hrcSeq
     ledgerIncarnationId = tail.ledgerIncarnationId
   }

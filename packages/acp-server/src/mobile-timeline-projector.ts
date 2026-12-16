@@ -15,6 +15,7 @@ import {
 import type { HrcLifecycleEvent } from 'hrc-core'
 import type { CollaborationMessage } from 'wrkq-lib'
 
+import { isRecoveredPrompt } from './hrc-evidence-origin.js'
 import {
   isCollaborationInLifetime,
   isCollaborationParticipant,
@@ -203,11 +204,13 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
   ): Promise<MobileTimelinePage> {
     const budget = { records: 0, bytes: 0 }
     const atoms: MobileTimelineAtomInput[] = []
-    const refill = sources.wrkq.some(
-      (message) =>
-        !isCollaborationParticipant(message, identity.memberRef) ||
-        !isCollaborationInLifetime(message.createdAt, identity.collaborationLifetime)
-    )
+    const refill =
+      sources.hrc.some(isRecoveredPrompt) ||
+      sources.wrkq.some(
+        (message) =>
+          !isCollaborationParticipant(message, identity.memberRef) ||
+          !isCollaborationInLifetime(message.createdAt, identity.collaborationLifetime)
+      )
     const ended = await startAtLifetimeEnd(
       deps,
       identity,

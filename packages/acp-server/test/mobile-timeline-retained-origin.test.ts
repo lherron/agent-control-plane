@@ -116,7 +116,11 @@ function emptyLedger(): CollaborationLedger {
 
 async function openTimeline(
   events: HrcLifecycleEvent[],
-  options: { keepOpen?: boolean; closes?: Array<{ code?: number; reason?: string }> } = {}
+  options: {
+    keepOpen?: boolean
+    closes?: Array<{ code?: number; reason?: string }>
+    live?: HrcLifecycleEvent[]
+  } = {}
 ) {
   const stateStore = openAcpStateStore({ dbPath: ':memory:' })
   const hrcClient = {
@@ -137,13 +141,29 @@ async function openTimeline(
         truncated: matching.length > selected.length,
       }
     },
-    watchBoundedEvents: () => (async function* () {})(),
+    watchBoundedEvents: () =>
+      (async function* () {
+        if (options.live === undefined) return
+        const ledgerIncarnationId = 'hrc-retained-timeline'
+        yield { type: 'ready', ledgerIncarnationId, acceptedAfterHrcSeq: 0, replayHeadHrcSeq: 0 }
+        for (const event of options.live) yield { type: 'event', ledgerIncarnationId, event }
+        // End the stream only after the last row has reached the client.
+        const last = options.live.at(-1)?.hrcSeq
+        const delivered = () =>
+          sent.some((frame) => (frame['atom'] as { sourceSeq?: number })?.sourceSeq === last)
+        while (!delivered()) await Bun.sleep(1)
+      })(),
   } as unknown as AcpHrcClient
   const deps = {
     hrcClient,
     stateStore,
     collaborationLedger: emptyLedger(),
-  } as ResolvedAcpServerDeps
+    commitWaker: {
+      token: async () => 0,
+      wait: (_token: unknown, { signal }: { signal: AbortSignal }) =>
+        new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve())),
+    },
+  } as unknown as ResolvedAcpServerDeps
   const sent: Array<Record<string, unknown>> = []
   const ws: MobileWebSocketLike = {
     data: {
@@ -275,5 +295,46 @@ describe('mobile timeline HRC stream end', () => {
       code: 'timeline_stream_ended',
       retryable: true,
     })
+  })
+})
+
+// T-16739: HRC adds prompts it once lost with their original time and a fresh
+// sequence. The timeline orders by sequence, so showing one would put an old
+// message at the live end.
+describe('T-16739 recovered prompts stay out of the mobile timeline', () => {
+  const prompt = (hrcSeq: number, text: string, recovered: boolean) =>
+    lifecycleEvent(hrcSeq, 'turn.user_prompt', {
+      evidenceOrigin: 'retained',
+      payload: {
+        type: 'message_end',
+        message: { role: 'user', content: text },
+        ...(recovered ? { recovered: { rowUuid: `row-${hrcSeq}`, text } } : {}),
+      },
+    })
+  const reply = (hrcSeq: number) => lifecycleEvent(hrcSeq, 'turn.message', { runId: 'run-live' })
+
+  test('the snapshot omits a recovered prompt and keeps one from a retained turn', async () => {
+    const { history } = await openTimeline([
+      reply(1),
+      prompt(2, 'retained turn', false),
+      prompt(3, 'recovered', true),
+    ])
+    expect(history.atoms.map((atom) => atom.sourceSeq)).toEqual([1, 2])
+  })
+
+  test('a live recovered prompt is not pushed and later rows still are', async () => {
+    const { sent } = (await openTimeline([reply(1)], {
+      keepOpen: true,
+      live: [prompt(2, 'recovered', true), reply(3)],
+    })) as unknown as { sent: Array<{ type: string; atom?: { sourceSeq: number } }> }
+    expect(
+      sent.filter((frame) => frame.type === 'atom').map((frame) => frame.atom?.sourceSeq)
+    ).toEqual([3])
+  })
+
+  test('a newest page of recovered prompts still opens on the conversation', async () => {
+    const recovered = Array.from({ length: 60 }, (_, index) => prompt(index + 3, 'old', true))
+    const { history } = await openTimeline([reply(1), reply(2), ...recovered])
+    expect(history.atoms.map((atom) => atom.sourceSeq)).toEqual([1, 2])
   })
 })

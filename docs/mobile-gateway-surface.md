@@ -107,6 +107,11 @@ snapshot on the same WebSocket and continues from that snapshot's high-water.
 Older cursors from the replaced epoch require a fresh snapshot. Healthy
 epochs omit the notice.
 
+User prompts that HRC lost and added back later carry a `recovered` object in
+their payload and a newer sequence than their time. The timeline orders by
+sequence, so it leaves them out of snapshots, history and live updates.
+`prae seat find` and `prae seat history` return them.
+
 ### Session timeline images
 
 A tool-result block in `atom.payload.frame.blocks` can include

@@ -3,7 +3,7 @@ import { formatScopeHandle, parseScopeRef } from 'agent-scope'
 import { type HrcInputPresentationContext, type HrcLifecycleEvent, splitSessionRef } from 'hrc-core'
 import { type CollaborationMessage, formatCollaborationMessage } from 'wrkq-lib'
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
-import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
+import { hasHrcEvidenceOrigin, isRecoveredPrompt } from '../hrc-evidence-origin.js'
 import { AcpHttpError, badRequest, json, unprocessable } from '../http.js'
 import { type MessageFile, messageContent } from '../mobile-message-files.js'
 import {
@@ -366,6 +366,7 @@ export function projectTimelineEvent(
   event: HrcLifecycleEvent,
   ledgerIncarnationId?: string
 ): MobileTimelineFrame | undefined {
+  if (isRecoveredPrompt(event)) return undefined
   const primary = projectPrimaryEvent(event, 'interactive', ledgerIncarnationId)
   const presentation = event.inputPresentation
   if (presentation === undefined) return primary

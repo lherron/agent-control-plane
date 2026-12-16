@@ -1,5 +1,6 @@
 import type { HrcFence, HrcRunRecord, HrcSubmissionResponse } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
+import { isRecoveredPrompt } from '../hrc-evidence-origin.js'
 import { json } from '../http.js'
 import type {
   MobileImageInputStore,
@@ -399,7 +400,8 @@ export async function findMobileTimelineIdentity(
           event.hostSessionId === hostSessionId &&
           event.generation === generation &&
           event.runId === runId &&
-          event.eventKind === 'turn.user_prompt'
+          event.eventKind === 'turn.user_prompt' &&
+          !isRecoveredPrompt(event)
         ) {
           firstSeq = Math.min(firstSeq ?? event.hrcSeq, event.hrcSeq)
         }

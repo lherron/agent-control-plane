@@ -267,6 +267,36 @@ describe('mobile timeline collaboration admission', () => {
     )
   })
 
+  test('recovered prompts neither match an envelope nor end the predecessor scan', () => {
+    const predecessor = { hostSessionId: 'hsid-t07718-previous', generation: 3 }
+    const identity = {
+      ...IDENTITY,
+      collaborationLifetime: { startedAt: '2026-08-30T01:00:00.700Z', predecessor },
+    }
+    const prompt = (seq: number, text: string, ts: string) => ({
+      ...event(seq, text, ts),
+      ...predecessor,
+      eventKind: 'turn.user_prompt',
+    })
+    return withProjector(
+      async (fx) => {
+        fx.events.push(prompt(1, 'delivered before restart', '2026-08-30T01:00:00.400Z'))
+        // A full producer page of older messages, recovered later at newer sequences.
+        for (let seq = 2; seq <= 501; seq += 1) {
+          const row = prompt(seq, 'boundary for successor', '2026-08-20T01:00:00.000Z')
+          fx.events.push({ ...row, payload: { ...(row.payload as object), recovered: {} } })
+        }
+        fx.messages.push(message(1, 'delivered before restart', '2026-08-30T01:00:00Z'))
+        const opened = await fx.projector.open(identity, { target: 10 })
+        expect(opened.atoms).toEqual([])
+      },
+      {
+        collaborationMatchesHrc: (hrc, envelope) =>
+          (hrc.payload as { text: string }).text === envelope.body,
+      }
+    )
+  })
+
   test('orders whole-second envelopes before later fractional HRC timestamps on catch-up', () =>
     withProjector(async (fx) => {
       fx.events.push(event(1, 'seed', '2026-08-30T01:00:00.000Z'))
