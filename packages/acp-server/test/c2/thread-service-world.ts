@@ -194,6 +194,16 @@ export function createWorld() {
         items: rooms.filter((r) => r['room'] === room),
       }),
       say: (input: Row) => {
+        const idempotencyKey = input['idempotencyKey']
+        const agents = (row: Row) =>
+          (row['to'] as string[]).map((to) => to.split(/:(?=project:)|@/)[0])
+        const prior = rooms.find(
+          (row) =>
+            idempotencyKey !== undefined &&
+            row['idempotencyKey'] === idempotencyKey &&
+            agents(row as Row).some((agent) => agents(input).includes(agent))
+        )
+        if (prior) throw wrkqError('WRKQ_CONFLICT', 'wrkq.room.say', { idempotencyKey })
         rooms.push({ room: input['ref'], ...input })
         return { id: next('EN') }
       },

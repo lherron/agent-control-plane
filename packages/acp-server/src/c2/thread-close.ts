@@ -74,29 +74,6 @@ function predatesClose(seat: ThreadSeat, beforeMs: number) {
   return Number.isFinite(createdAt) && createdAt < beforeMs
 }
 
-async function sendClosureNote(
-  work: WorkClient,
-  id: string,
-  scope: string,
-  text: string,
-  key: string,
-  note = false
-) {
-  try {
-    await mailThreadSeat(work, id, scope, text, key, note)
-  } catch (error) {
-    // A retry can collide with a note older than the recent log, or in the campaign room.
-    const log = await work.wrkq.room.logView({ room: id, task: id })
-    if (log.items.some((item) => item.idempotencyKey === key)) return
-    const campaign = log.room.links.find((link) => link.relation === 'coalesced_into')
-    if (campaign) {
-      const linked = await work.wrkq.room.logView({ room: campaign.key, task: id })
-      if (linked.items.some((item) => item.idempotencyKey === key)) return
-    }
-    throw error
-  }
-}
-
 async function cleanClosedThread(
   ctx: ThreadContext,
   receipt: CleanupReceipt,
@@ -151,7 +128,7 @@ async function cleanClosedThread(
   const errors: unknown[] = []
   if (scope && (await stillClosed())) {
     const noteStarted = performance.now()
-    await sendClosureNote(
+    await mailThreadSeat(
       work,
       id,
       `mable@${scopeProject(scope)}:primary`,
@@ -180,7 +157,7 @@ async function cleanClosedThread(
         )
           continue
         const noteStarted = performance.now()
-        await sendClosureNote(
+        await mailThreadSeat(
           work,
           id,
           seat.scopeRef,

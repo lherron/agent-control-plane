@@ -1,18 +1,11 @@
 /** Bookmarks: standing seats Lance points at a thread through HRC's work register, told by room mail. */
-import type { WorkClient } from '@wrkq/client'
+import { type WorkClient, WorkRpcError } from '@wrkq/client'
 import { isTerminalRuntimeStatus } from 'hrc-core'
 import { mapLimit } from './map-limit.js'
 import type { ThreadContext } from './thread-context.js'
 import { threadSeats, writeThreadWork } from './thread-hrc.js'
 import { standingThreadSeat } from './thread-projection.js'
-import {
-  LANCE,
-  TERMINAL,
-  ThreadRequestError,
-  knownRefusal,
-  missingThreadRecord,
-  readThread,
-} from './thread-records.js'
+import { LANCE, TERMINAL, ThreadRequestError, knownRefusal, readThread } from './thread-records.js'
 
 /** Running standing seats a composer may offer, minus those on another open thread. */
 export async function bookmarkSeats(ctx: ThreadContext) {
@@ -73,6 +66,11 @@ export async function preflightSeat(ctx: ThreadContext, scope: string, id?: stri
   return { seat }
 }
 
+/**
+ * Mail a seat once per key. wrkq refuses a used key and sends nothing, so that refusal means an
+ * earlier attempt already sent this note. It checks the key per agent, not per seat: notes to
+ * several seats in one request need the seat in the key.
+ */
 export async function mailThreadSeat(
   work: WorkClient,
   id: string,
@@ -81,21 +79,24 @@ export async function mailThreadSeat(
   key: string,
   note = false
 ) {
-  // room.say has a collision guard, not replay. Read the durable log before retrying mail.
   try {
-    const log = await work.wrkq.room.logView({ room: id, limit: 200 })
-    if (log.items.some((item) => item.idempotencyKey === key)) return
+    await work.wrkq.room.say({
+      ref: id,
+      to: [scope],
+      body: text,
+      ...(note ? { note: true } : { fyi: true }),
+      principalRef: LANCE,
+      idempotencyKey: key,
+    })
   } catch (error) {
-    if (!missingThreadRecord(error)) throw error
+    if (
+      error instanceof WorkRpcError &&
+      error.domainCode === 'WRKQ_CONFLICT' &&
+      error.data?.['idempotencyKey'] === key
+    )
+      return
+    throw error
   }
-  await work.wrkq.room.say({
-    ref: id,
-    to: [scope],
-    body: text,
-    ...(note ? { note: true } : { fyi: true }),
-    principalRef: LANCE,
-    idempotencyKey: key,
-  })
 }
 
 /** Put a standing seat on the thread, then tell it. */

@@ -95,7 +95,6 @@
         "hrc.putSessionWork([{\"scopeRef\":\"agent:cody:project:acp:task:primary\",\"work\":{\"kind\":\"workstream\",\"workstreamId\":\"W-00008\"},\"ifMatch\":1},\"agent:lance\"]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.room.logView([{\"room\":\"W-00008\",\"limit\":200}]) -> ok",
         "wrkq.room.say([{\"ref\":\"W-00008\",\"to\":[\"agent:cody:project:acp:task:primary\"],\"body\":\"Lance put this seat on thread W-00008.\",\"fyi\":true,\"principalRef\":\"agent:lance\",\"idempotencyKey\":\"edit-3:bind\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00008\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00008\"}]) -> ok",
@@ -144,7 +143,6 @@
         "hrc.putSessionWork([{\"scopeRef\":\"agent:cody:project:acp:task:primary\",\"work\":{\"kind\":\"none\"},\"ifMatch\":2},\"agent:lance\"]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.room.logView([{\"room\":\"W-00008\",\"limit\":200}]) -> ok",
         "wrkq.room.say([{\"ref\":\"W-00008\",\"to\":[\"agent:cody:project:acp:task:primary\"],\"body\":\"Lance took this seat off thread W-00008.\",\"fyi\":true,\"principalRef\":\"agent:lance\",\"idempotencyKey\":\"edit-4:unbind:agent:cody:project:acp:task:primary\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00008\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00008\"}]) -> ok",
@@ -272,7 +270,6 @@
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:primary\"}]) -> ok",
         "hrc.putSessionWork([{\"scopeRef\":\"agent:cody:project:acp:task:primary\",\"work\":{\"kind\":\"workstream\",\"workstreamId\":\"W-00101\"},\"ifMatch\":3},\"agent:lance\"]) -> ok",
         "wrkq.project.listView([{\"limit\":500}]) -> ok",
-        "wrkq.room.logView([{\"room\":\"W-00101\",\"limit\":200}]) -> ok",
         "wrkq.room.say([{\"ref\":\"W-00101\",\"to\":[\"agent:cody:project:acp:task:primary\"],\"body\":\"Lance put this seat on thread W-00101: Bookmark free.\",\"fyi\":true,\"principalRef\":\"agent:lance\",\"idempotencyKey\":\"req-bm-2:bind\"}]) -> ok",
         "wrkq.task.create([{\"path\":\"c2/threads/bookmark-free-1qml1uzoqrrci\",\"title\":\"Bookmark free\",\"description\":\"\",\"kind\":\"workstream\",\"state\":\"open\",\"assigneePrincipalRef\":\"agent:lance\",\"covers\":{\"container\":\"P-00001\"},\"principalRef\":\"agent:lance\",\"idempotencyKey\":\"req-bm-2\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"c2/threads/bookmark-free-1qml1uzoqrrci\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}"
