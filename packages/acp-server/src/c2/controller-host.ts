@@ -24,10 +24,6 @@ import {
 import { writeLogLine } from 'acp-core'
 
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
-import {
-  expireInputOnGenerationBump,
-  reconcileQueuedInputContexts,
-} from '../input-admission/expire-queued-input.js'
 import { mintArtifactId, serveArtifact } from './artifacts.js'
 import { READY_ROW_ID, canonicalCardOrigin, splitSessionRef } from './card-origins.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
@@ -110,12 +106,11 @@ function createC2Service(
   openThreadSeat?:
     | ((scopeRef: string, requestId: string) => Promise<StartedSeat | Refusal>)
     | undefined,
-  queueDeps?: Parameters<typeof expireInputOnGenerationBump>[0] &
-    Pick<ResolvedAcpServerDeps, 'workClientForPrincipal'>
+  deps?: Pick<ResolvedAcpServerDeps, 'workClientForPrincipal'>
 ): C2Service {
   const pollMs = config.pollMs ?? C2_DEFAULTS.pollMs
   const roots = config.artifactRoots ?? defaultArtifactRoots()
-  const workClient = queueDeps?.workClientForPrincipal
+  const workClient = deps?.workClientForPrincipal
   const host: C2HrcHost = createC2HrcHost({
     client: hrcClient,
     openThreadSeat,
@@ -145,12 +140,6 @@ function createC2Service(
       },
     }),
     handoffSince: hrcHandoffSince(hrcClient),
-    ...(queueDeps !== undefined
-      ? {
-          onFollowReady: (signal) => reconcileQueuedInputContexts(queueDeps, hrcClient, signal),
-          onLifecycleEvent: (event) => expireInputOnGenerationBump(queueDeps, event),
-        }
-      : {}),
     log: (line) => log('c2.host', { line }),
   })
   const canJoin = workClient !== undefined && hrcClient.readMemberContinuities !== undefined
@@ -562,15 +551,13 @@ export function existingC2Service(deps: { c2?: AcpC2Config | undefined }) {
 }
 
 /** One always-on service per instance config; created on server construction. */
-export function ensureC2Service(
-  deps: Parameters<typeof expireInputOnGenerationBump>[0] & {
-    c2?: AcpC2Config | undefined
-    hrcClient?: AcpHrcClient | undefined
-    agentInspectionAuthority?: ResolvedAcpServerDeps['agentInspectionAuthority'] | undefined
-    adminStore?: ResolvedAcpServerDeps['adminStore'] | undefined
-    workClientForPrincipal?: ResolvedAcpServerDeps['workClientForPrincipal'] | undefined
-  }
-): C2Service | undefined {
+export function ensureC2Service(deps: {
+  c2?: AcpC2Config | undefined
+  hrcClient?: AcpHrcClient | undefined
+  agentInspectionAuthority?: ResolvedAcpServerDeps['agentInspectionAuthority'] | undefined
+  adminStore?: ResolvedAcpServerDeps['adminStore'] | undefined
+  workClientForPrincipal?: ResolvedAcpServerDeps['workClientForPrincipal'] | undefined
+}): C2Service | undefined {
   if (deps.c2 === undefined || deps.hrcClient === undefined) return undefined
   let service = services.get(deps.c2)
   if (service === undefined) {

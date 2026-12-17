@@ -1,6 +1,7 @@
 import { ensureC2Service, stopC2Service } from './c2/controller-host.js'
 import { startThreadSweep } from './c2/thread-sweep.js'
 import { type AcpServerDeps, type ResolvedAcpServerDeps, resolveAcpServerDeps } from './deps.js'
+import { startInputExpiry } from './input-admission/expire-queued-input.js'
 import { buildExactRouteHandlers, exactRouteKey } from './routing/exact-routes.js'
 import { type AcpServer, type MatchedRoute, createHttpRouter } from './routing/http-router.js'
 import { buildParamRoutes, matchParamRoute } from './routing/param-routes.js'
@@ -13,6 +14,7 @@ export function createAcpServer(deps: AcpServerDeps): AcpServer {
   const paramRoutes = buildParamRoutes()
   // T-12207: the C2 controller is always on wherever C2 config and HRC exist.
   ensureC2Service(resolvedDeps)
+  const stopExpiry = startInputExpiry(resolvedDeps)
   const stopThreadSweep = startThreadSweep(resolvedDeps)
 
   function matchRoute(
@@ -29,6 +31,7 @@ export function createAcpServer(deps: AcpServerDeps): AcpServer {
   return {
     ...createHttpRouter(resolvedDeps, matchRoute),
     async close(): Promise<void> {
+      stopExpiry()
       stopThreadSweep()
       stopC2Service(resolvedDeps)
     },

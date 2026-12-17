@@ -398,6 +398,8 @@ describe('T-10418 remote history, health and control isolation', () => {
     const { client, calls } = remoteHomeClient({ capability: true })
     await withWiredServer(
       async ({ request, json }) => {
+        // Count only the route reads, after the input expiry follower seeded its cursor.
+        calls.tail.length = 0
         const response = await request({
           method: 'GET',
           path: `/v1/mobile/history?${REMOTE_QUERY}&hostSessionId=${HOST_SESSION_ID}&generation=1&limit=20`,

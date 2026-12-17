@@ -1,5 +1,7 @@
+import { writeLogLine } from 'acp-core'
 import type { InputQueueItem } from 'acp-core'
 import type { HrcLifecycleEvent, HrcSessionRecord } from 'hrc-core'
+import { followLifecycle } from '../follow-lifecycle.js'
 
 import type { ResolvedAcpServerDeps } from '../deps.js'
 import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
@@ -115,4 +117,23 @@ export async function reconcileQueuedInputContexts(
       }
     }
   }
+}
+
+export function startInputExpiry(deps: ResolvedAcpServerDeps) {
+  const client = deps.hrcClient
+  const abort = new AbortController()
+  if (typeof client?.watchBoundedEvents === 'function' && typeof client.tailEvents === 'function') {
+    void followLifecycle(client, abort.signal, {
+      ready: () => reconcileQueuedInputContexts(deps, client, abort.signal),
+      event: (event) => expireInputOnGenerationBump(deps, event),
+      down: (error) =>
+        writeLogLine({
+          level: 'warn',
+          component: 'acp-server',
+          event: 'input.expiry.disconnected',
+          data: { error: String(error) },
+        }),
+    })
+  }
+  return () => abort.abort()
 }

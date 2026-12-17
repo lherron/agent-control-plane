@@ -5,6 +5,7 @@
  * Action freshen and literal-input fences remain authoritative fresh reads.
  */
 import { HrcDomainError, type HrcLifecycleEvent } from 'hrc-core'
+import { followLifecycle } from '../follow-lifecycle.js'
 
 import type { AnnotationRow, Attention, C2Host, SeatRow } from '@praesidium/c2-core'
 import { scopePredicate } from '@praesidium/c2-core'
@@ -47,8 +48,6 @@ type C2HrcHostOptions = C2HrcCommandOptions & {
   }
   /** Handoff lookup (T-12233 §4); absent means the rotated wake reads `handoff=unknown`. */
   handoffSince?: ((scopeRef: string, sinceIso: string) => Promise<boolean | null>) | undefined
-  onFollowReady?(signal: AbortSignal): Promise<void>
-  onLifecycleEvent?(event: HrcLifecycleEvent): void
   log(line: string): void
 }
 
@@ -71,8 +70,6 @@ export type C2HrcHost = C2Host & {
 
 const SCAN_CONCURRENCY = 8
 const TASK_SEAT = /:task:T-/
-const FOLLOW_BACKOFF_MIN_MS = 500
-const FOLLOW_BACKOFF_MAX_MS = 30_000
 
 type Observation = {
   seats: SeatRow[]
@@ -140,12 +137,9 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   /** Bumped by every write and `freshen`; an observation started under an older epoch is not joined. */
   let epoch = 0
   /** Last fully consumed row and its ledger fence. */
-  let lastSeq: number | undefined
-  let incarnation: string | undefined
   let hasConnected = false
   let following = false
   let nodeRead: Promise<string> | undefined
-  let closed = false
   const followAbort = new AbortController()
   const runtimeEnds = createRuntimeEnds(client, log)
 
@@ -375,14 +369,6 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
     epoch += 1
   }
 
-  function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => {
-      const timer = setTimeout(resolve, ms)
-      ;(timer as { unref?: () => void }).unref?.()
-      followAbort.signal.addEventListener('abort', () => resolve(), { once: true })
-    })
-  }
-
   function wake(): void {
     for (const listener of dirtyListeners) {
       try {
@@ -428,7 +414,6 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
   }
 
   function invalidate(event: HrcLifecycleEvent): void {
-    lastSeq = event.hrcSeq
     dirty.add(event.scopeRef)
     const payload = event.payload as { ns?: unknown; status?: unknown } | null
     if (
@@ -469,65 +454,31 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       wake()
   }
 
-  async function follow(initialSeed: ReturnType<C2HrcClient['tailEvents']>): Promise<void> {
-    let seed = initialSeed
-    let backoff = FOLLOW_BACKOFF_MIN_MS
-    while (!closed) {
-      try {
-        const tail = await seed
-        if (incarnation !== tail.ledgerIncarnationId) {
-          if (incarnation !== undefined) runtimeEnds.clear()
-          incarnation = tail.ledgerIncarnationId
-          lastSeq = tail.headHrcSeq
-        }
-        const afterSeq = lastSeq ?? tail.headHrcSeq
-        for await (const record of client.watchBoundedEvents({
-          ledgerIncarnationId: incarnation,
-          afterSeq,
-          signal: followAbort.signal,
-        })) {
-          if (record.type === 'ready') {
-            following = true
-            if (hasConnected) resync()
-            hasConnected = true
-            log(`c2.follow.connected fromSeq=${afterSeq + 1}`)
-            backoff = FOLLOW_BACKOFF_MIN_MS
-            await options.onFollowReady?.(followAbort.signal)
-          } else if (record.type === 'gap' || record.type === 'ledger_replaced') {
-            // Reopen from a current, incarnation-fenced head and resync once at ready.
-            if (record.type === 'ledger_replaced') {
-              incarnation = undefined
-              runtimeEnds.clear()
-            }
-            lastSeq = undefined
-            break
-          } else if (record.type === 'home_unreachable') {
-            break
-          } else {
-            invalidate(record.event)
-            options.onLifecycleEvent?.(record.event)
-          }
-        }
-        if (closed) return
-        throw new Error('event stream ended')
-      } catch (error) {
-        if (closed) return
-        following = false
-        wake()
-        log(`c2.follow.down ${String(error)}: retaining last observation until reconnect`)
-        await sleep(backoff)
-        if (closed) return
-        backoff = Math.min(backoff * 2, FOLLOW_BACKOFF_MAX_MS)
-        seed = client.tailEvents({ limit: 1 })
-      }
-    }
-  }
   let seed: ReturnType<C2HrcClient['tailEvents']> | undefined
 
   async function observe(): Promise<Observation> {
     if (seed === undefined) {
       seed = client.tailEvents({ limit: 1 })
-      void follow(seed)
+      void followLifecycle(
+        client,
+        followAbort.signal,
+        {
+          ready(afterSeq) {
+            following = true
+            if (hasConnected) resync()
+            hasConnected = true
+            log(`c2.follow.connected fromSeq=${afterSeq + 1}`)
+          },
+          event: invalidate,
+          replaced: () => runtimeEnds.clear(),
+          down(error) {
+            following = false
+            wake()
+            log(`c2.follow.down ${String(error)}: retaining last observation until reconnect`)
+          },
+        },
+        seed
+      )
     }
     // Establish the replay cursor before discovery, so concurrent writes are not lost.
     await seed.catch((error) => {
@@ -680,7 +631,6 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       return observeThreadSeat(scopeRef, true)
     },
     close() {
-      closed = true
       followAbort.abort()
     },
     runtimeEnd: runtimeEnds.runtimeEnd,
