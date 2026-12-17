@@ -211,7 +211,8 @@ describe('GET /v1/mobile/c2/v2/snapshot', () => {
       await settle(300)
       const { status, body } = await acp.getJson<Snapshot>(SNAPSHOT)
       expect(status).toBe(200)
-      expect(body.home).toMatchObject({ node: NODE, reachable: false, stale: true })
+      // The kernel still answers; its own HRC feed is what stopped.
+      expect(body.home).toMatchObject({ node: NODE, reachable: true, stale: true })
       expect(body.revision).toBe(snapshot.revision)
       const action = await acp.post(ACTIONS, answerRequest(entry))
       expect([200, 503]).toContain(action.status)

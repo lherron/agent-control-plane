@@ -16,6 +16,7 @@ import type { MobileAuthStore } from '../../src/mobile-auth/store.js'
 
 import { type WiredServerFixture, withWiredServer } from '../fixtures/wired-server.js'
 import { type FakeAnnotation, type FakeHrc, type FakeSeat, startFakeHrc } from './fake-hrc.js'
+import { type FakeKernel, startFakeKernel } from './fake-kernel.js'
 
 export const NODE = 'max3'
 export const VESTA = 'agent:vesta:project:c2:task:primary'
@@ -50,6 +51,7 @@ export type C2Roots = { wrkqArtifacts: string; scratchC2: string; outside: strin
 export type C2Acp = {
   base: string
   fake: FakeHrc
+  kernel: FakeKernel
   wired: WiredServerFixture
   roots: C2Roots
   htmlPath: string
@@ -213,6 +215,9 @@ export async function withC2Acp<T>(
 
   options.beforeBoot?.(fake)
   if (options.hrcDownAtBoot === true) await fake.stop()
+  const kernel = await startFakeKernel(fake, vestaSeat, NODE)
+  const ambientKernel = process.env['PRAESIDIUM_KERNEL_SOCKET']
+  process.env['PRAESIDIUM_KERNEL_SOCKET'] = kernel.socketPath
   const hrcClient: AcpHrcClient = new AcpHrcSdkClient({
     socketPath: fake.socketPath,
     userAgent: 'acp-c2-reds',
@@ -255,6 +260,7 @@ export async function withC2Acp<T>(
       const acp: C2Acp = {
         base,
         fake,
+        kernel,
         wired,
         roots,
         htmlPath,
@@ -286,6 +292,9 @@ export async function withC2Acp<T>(
       }
     }, overrides)
   } finally {
+    kernel.stop()
+    if (ambientKernel === undefined) Reflect.deleteProperty(process.env, 'PRAESIDIUM_KERNEL_SOCKET')
+    else process.env['PRAESIDIUM_KERNEL_SOCKET'] = ambientKernel
     await fake.stop()
     rmSync(tmp, { recursive: true, force: true })
   }

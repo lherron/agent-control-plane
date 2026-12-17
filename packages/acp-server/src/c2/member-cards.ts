@@ -1,142 +1,81 @@
-import {
-  type ThreadCards,
-  compareItems,
-  project,
-  projectMemberCards,
-  projectThreadCards,
-  sessionRefOf,
-  type toWire,
-  wireEntry,
-  wireItem,
-} from '@praesidium/c2-core'
+import { compareItems } from '@praesidium/c2-core'
 
-import { mintArtifactId } from './artifacts.js'
-import { READY_ROW_ID, isAskRecord } from './card-origins.js'
-import { type ThreadCardsInput, readyOriginKey } from './thread-card-owners.js'
+import { READY_ROW_ID } from './card-origins.js'
+import {
+  type ModuleItem,
+  type ModuleThread,
+  type ModuleView,
+  type WireEntry,
+  type WireItem,
+  outgoingEntry,
+  outgoingItem,
+} from './card-wire.js'
 import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
 
 type MemberCardsBatch = {
   wire: 2
-  status: ThreadCards['status']
+  status: 'ready' | 'partial' | 'unavailable'
   revision: string
-  entries: ReturnType<typeof wireEntry>[]
-  feed: MarkedFeedItem[]
+  entries: WireEntry[]
+  feed: WireItem[]
 }
-// The marker only tells the client which thread to open. It grants nothing: the answer is checked again on send.
-type MarkedFeedItem = ReturnType<typeof wireItem> & { ordinaryThreadAsk?: { threadId: string } }
+type MemberRead = { view: ModuleView; threads: Record<string, ModuleThread> }
 
-type WireSnapshot = Pick<ReturnType<typeof toWire>, 'entries' | 'feed'>
+/** The thread whose Ready to complete row this member item may be. */
+const readyThread = (item: ModuleItem) =>
+  item.member && item.rowId === READY_ROW_ID && /^W-\d+$/.test(item.task ?? '')
+    ? item.task
+    : undefined
 
-/**
- * Card contract §4 (rev 5.17): every question takes Other, except a thread's Ready to complete row.
- * A row with that id keeps Other only when the origin proofs show it is an ordinary question.
- */
-export function withoutReadyOther<T extends WireSnapshot>(body: T, input?: ThreadCardsInput): T {
-  const isQuestion = (ref: string, rowId: string | undefined) =>
-    rowId !== READY_ROW_ID ||
-    Boolean(input?.originRows?.some((proof) => proof.sessionRef === ref && proof.rowId === rowId))
-  return {
-    ...body,
-    entries: body.entries.map((entry) => ({
-      ...entry,
-      rows: entry.rows.map((row) =>
-        isQuestion(entry.key.sessionRef, row.id) ? row : { ...row, other: undefined }
-      ),
-    })),
-    feed: body.feed.map((item) =>
-      isQuestion(item.seat.sessionRef, item.rowId) ? item : { ...item, other: undefined }
+/** The threads a member batch needs besides the view. */
+export function memberThreadIds(view: ModuleView): string[] {
+  return [
+    ...new Set(
+      view.feed.flatMap((item) => item.ordinaryThreadAsk?.threadId ?? readyThread(item) ?? [])
     ),
-  }
+  ]
 }
 
-export function projectOrdinaryFeedItem(
-  item: ReturnType<typeof wireItem>,
-  input: ThreadCardsInput
-): MarkedFeedItem {
-  if (item.rowId !== READY_ROW_ID || item.kind !== 'row') return item
-  const ref = item.seat.sessionRef
-  if (item.task && input.readyOrigins.has(readyOriginKey(ref, item.task))) return item
-  const { actions: _actions, ...row } = item
-  const proof = input.originRows?.find(
-    (entry) => entry.sessionRef === ref && entry.rowId === item.rowId
-  )
-  const record = input.annotations.find(
-    (annotation) => isAskRecord(annotation) && sessionRefOf(annotation) === ref
-  )
-  const threadId =
-    proof?.threadIds.find((id) => id === item.task) ?? proof?.threadIds.slice().sort()[0]
-  const marker =
-    item.answerable && proof?.deliverable && record?.updatedAt === item.recordUpdatedAt && threadId
-      ? { ordinaryThreadAsk: { threadId } }
-      : {}
-  return { ...row, answerable: false, waiting: row.waiting && Boolean(proof), ...marker }
-}
-
-function memberCardsBatch(input: ThreadCardsInput): MemberCardsBatch {
-  const now = new Date().toISOString()
-  const ordinary = project(input, now)
-  const members = projectMemberCards(input, now)
-  const protectedReady = (ref: string, rowId: string | undefined, task: string | undefined) =>
-    rowId === READY_ROW_ID &&
-    task !== undefined &&
-    input.readyOrigins.has(readyOriginKey(ref, task))
+function memberCardsBatch({ view, threads }: MemberRead): MemberCardsBatch {
   const entries = new Map(
-    members.entries.map((entry) => [
-      entry.key.sessionRef,
-      wireEntry(
-        {
-          ...entry,
-          rows: entry.rows.filter((row) => !protectedReady(entry.key.sessionRef, row.id, row.task)),
-        },
-        mintArtifactId
-      ),
-    ])
+    view.entries
+      .filter((entry) => entry.member)
+      .map((entry) => [entry.key.sessionRef, outgoingEntry(entry)])
   )
-  const feed = new Map<string, MarkedFeedItem>()
-  const key = (item: MarkedFeedItem) => JSON.stringify([item.seat.sessionRef, item.itemId])
-  for (const raw of members.feed) {
-    if (!protectedReady(raw.seat.sessionRef, raw.rowId, raw.task)) {
-      const item = projectOrdinaryFeedItem(wireItem(raw, mintArtifactId), input)
-      feed.set(key(item), item)
-    }
-  }
-  const scoped = new Map<string, ThreadCards>()
-  for (const raw of ordinary.feed) {
-    const item = projectOrdinaryFeedItem(wireItem(raw, mintArtifactId), input)
-    const id = item.ordinaryThreadAsk?.threadId
-    if (!id) continue
-    let cards = scoped.get(id)
-    if (!cards) {
-      cards = projectThreadCards(input, id, now)
-      scoped.set(id, cards)
-    }
-    const entry = cards.entries.find(
-      (entry) =>
-        entry.key.sessionRef === item.seat.sessionRef &&
-        entry.expectUpdatedAt === item.recordUpdatedAt &&
-        entry.rows.some((row) => row.id === item.rowId)
-    )
-    if (!entry) continue
-    feed.set(key(item), item)
-    if (!entries.has(entry.key.sessionRef))
-      entries.set(entry.key.sessionRef, wireEntry(entry, mintArtifactId))
+  const feed: WireItem[] = []
+  for (const item of view.feed) {
+    const { sessionRef } = item.seat
+    const ready = readyThread(item)
+    if (ready && threads[ready]?.ready?.sessionRef === sessionRef) continue
+    const asked = item.ordinaryThreadAsk?.threadId
+    const entry =
+      asked &&
+      threads[asked]?.entries.find(
+        (candidate) =>
+          candidate.key.sessionRef === sessionRef &&
+          candidate.expectUpdatedAt === item.recordUpdatedAt &&
+          candidate.rows.some((row) => row.id === item.rowId)
+      )
+    if (!item.member && !entry) continue
+    feed.push(outgoingItem(item))
+    if (entry && !entries.has(sessionRef)) entries.set(sessionRef, outgoingEntry(entry))
   }
   const body = {
     wire: 2 as const,
-    status: input.ownerReadComplete
+    status: view.complete
       ? ('ready' as const)
-      : entries.size || feed.size
+      : entries.size || feed.length
         ? ('partial' as const)
         : ('unavailable' as const),
     entries: [...entries.values()].filter((entry) => entry.rows.length),
-    feed: [...feed.values()].sort(
+    feed: feed.sort(
       (a, b) => compareItems(a, b) || a.seat.sessionRef.localeCompare(b.seat.sessionRef)
     ),
   }
   return { ...body, revision: Bun.hash(JSON.stringify(body)).toString(36) }
 }
 
-export function createMemberCardsPager(input: () => Promise<ThreadCardsInput>) {
+export function createMemberCardsPager(read: () => Promise<MemberRead>) {
   const revisions = new Map<string, { batch: MemberCardsBatch; expires: number }>()
   const originLimit = 50
   return async (cursor: string | null) => {
@@ -169,7 +108,7 @@ export function createMemberCardsPager(input: () => Promise<ThreadCardsInput>) {
       offset = position.offset
     } else {
       try {
-        batch = memberCardsBatch(await input())
+        batch = memberCardsBatch(await read())
       } catch {
         batch = { wire: 2, status: 'unavailable', revision: 'unavailable', entries: [], feed: [] }
       }

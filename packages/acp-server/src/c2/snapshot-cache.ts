@@ -1,45 +1,24 @@
-import { type ActionKind, WIRE_VERSION } from '@praesidium/c2-core'
+import { callCardView, watchCardRows } from '../seat-restart-client.js'
+import { type C2WireBody, type ModuleView, outgoingBody } from './card-wire.js'
+import { coalesce } from './coalesce.js'
 
-import type { C2WireBody } from './waiting-snapshot.js'
-
-const C2_ACTION_KINDS = [
-  'answer',
-  'compose',
-  'jump',
-  'delegate',
-  'rotate',
-  'elucidate',
-  'release',
-  'delete',
-  'snooze',
-] as const satisfies readonly ActionKind[]
-// The advertised `capabilities.actions` must name every kind c2-core accepts: the
-// phone gates Send on it, and a kind missing here silently disables that action
-// (card contract §12.3). This fails typecheck at the pin bump instead of in the field.
-type MissingActionKinds = Exclude<ActionKind, (typeof C2_ACTION_KINDS)[number]>
-const allActionKindsAdvertised: [MissingActionKinds] extends [never] ? true : never = true
-void allActionKindsAdvertised
 export const LONG_POLL_MAX_MS = 25_000
 /** A GET older than this kicks a background refresh (never waited on). */
 const SNAPSHOT_FRESH_MS = 5_000
 /** Cold start only: how long a GET waits for the first snapshot before home_unavailable. */
 const COLD_SNAPSHOT_WAIT_MS = 10_000
+/** The module projects a commit moments after ACP sees it: how often and how long to ask again. */
+const BEHIND_RETRY_MS = 100
+const BEHIND_LIMIT_MS = 1_000
 
-type Observation = {
-  body: C2WireBody
-  asOf: string
-  node: string
-  asksReadTimes: ReadonlyMap<string, number>
-  memberOwnersComplete?: boolean
-}
-type Snapshot = Observation & { revision: string; okAt: number }
+type Snapshot = { view: ModuleView; body: C2WireBody; revision: string; okAt: number }
 type FullSnapshot = C2WireBody & {
   ok: true
   wire: number
   revision: string
   asOf: string
   home: { node: string; reachable: boolean; ageMs: number; stale: boolean }
-  capabilities: { actions: ActionKind[]; artifacts: boolean; longPoll: boolean }
+  capabilities: { actions: string[]; artifacts: boolean; longPoll: boolean }
 }
 type SnapshotResult =
   | { status: 503; body: { ok: false; code: string }; timing: C2SnapshotTiming }
@@ -68,26 +47,39 @@ type C2SnapshotTiming = {
 
 type SnapshotQuery = { after?: string | undefined; waitMs?: number | undefined }
 
-/** Keep one last-good snapshot and wake polls when a refresh changes its revision. */
+/** Keep the module's last good view and wake polls when a refresh changes its cards. */
 export function createSnapshotCache(
-  observe: () => Promise<Observation>,
-  onDirty: (kick: () => void) => () => void,
   pollMs: number,
   log: (event: string, data: Record<string, unknown>) => void
 ) {
   const coalesceMs = Math.min(pollMs, 2_000)
-  // The warm snapshot (T-12227). The poll timer refreshes it in the background;
-  // a phone GET reads it and never waits on an HRC observation once it exists.
+  // The warm snapshot (T-12227). Background refreshes replace it; a phone GET reads it
+  // and never waits on the kernel once it exists.
   let last: Snapshot | undefined
   /** The last background refresh failed: serve `last` as stale until one succeeds. */
   let unreachable = false
   const waiters = new Set<() => void>()
   let refreshing: Promise<Snapshot> | null = null
+  let nextRead: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
+
+  async function currentView(): Promise<ModuleView> {
+    const seen = rows.revision()
+    const giveUpAt = Date.now() + BEHIND_LIMIT_MS
+    for (;;) {
+      const view = await callCardView()
+      const due = view.nextChangeAt !== null && Date.parse(view.nextChangeAt) <= Date.now()
+      if ((view.revision >= seen && !due) || Date.now() >= giveUpAt) return view
+      await Bun.sleep(BEHIND_RETRY_MS)
+    }
+  }
 
   async function readSnapshot(): Promise<Snapshot> {
-    const observation = await observe()
-    const revision = Bun.hash(JSON.stringify(observation.body)).toString(36)
-    const snapshot = { ...observation, revision, okAt: Date.now() }
+    const view = await currentView()
+    const body = outgoingBody(view)
+    // Card content alone: the document revision, asOf and nextChangeAt move without it.
+    const revision = Bun.hash(JSON.stringify(body)).toString(36)
+    const snapshot = { view, body, revision, okAt: Date.now() }
     const changed = last?.revision !== revision
     last = snapshot
     unreachable = false
@@ -97,63 +89,65 @@ export function createSnapshotCache(
     return snapshot
   }
 
+  /** A hold, quiet or snooze ends with no new record, and a failed read has nothing to wake it. */
+  function scheduleNext(): void {
+    clearTimeout(nextRead)
+    if (stopped) return
+    const at = unreachable ? Date.now() : Date.parse(last?.view.nextChangeAt ?? '')
+    if (Number.isNaN(at)) return
+    // A little late, since a read at the very moment can still get the view before it.
+    nextRead = setTimeout(reads.kick, Math.min(Math.max(0, at - Date.now()) + 20, pollMs))
+  }
+
   function refresh(): Promise<Snapshot> {
     if (refreshing === null) {
       refreshing = readSnapshot()
         .catch((error: unknown) => {
+          if (!unreachable) log('c2.view.failed', { error: String(error) })
           unreachable = true
           throw error
         })
         .finally(() => {
           refreshing = null
+          scheduleNext()
         })
     }
     return refreshing
   }
 
-  function refreshInBackground(): void {
-    void refresh().catch(() => undefined)
-  }
+  const refreshed = () => refresh().catch(() => undefined)
+  // T-12421 (b): a committed row starts a read now, at most one per coalesceMs, with one
+  // trailing read for commits inside the window or during a read. The poll timer stays.
+  const reads = coalesce(refreshed, coalesceMs)
+  const rows = watchCardRows(reads.kick)
 
-  // T-12421 (b): an HRC event for a watched seat starts a read now, at most one
-  // per coalesceMs (leading edge); events inside the window get one trailing read,
-  // as do events that land while a read is in flight. The poll timer stays.
-  let stopped = false
-  let lastKickAt = Number.NEGATIVE_INFINITY
-  let trailing: ReturnType<typeof setTimeout> | null = null
-  let afterInFlight = false
-  function kick(): void {
-    if (trailing !== null || stopped) return
-    const wait = lastKickAt + coalesceMs - Date.now()
-    if (wait > 0) {
-      trailing = setTimeout(() => {
-        trailing = null
-        kick()
-      }, wait)
-      return
-    }
-    if (refreshing !== null) {
-      // The in-flight read took its dirty set before this event: read once more after it.
-      if (!afterInFlight) {
-        afterInFlight = true
-        void refreshing
-          .catch(() => undefined)
-          .then(() => {
-            afterInFlight = false
-            kick()
-          })
+  let catchingUp: Promise<void> | undefined
+  /**
+   * After an action: keep reading until the document holds everything HRC had recorded when
+   * the action ended, so the card leaves as soon as the module knows.
+   */
+  function refreshAfter(ledgerHead: Promise<number>): void {
+    const pending = (async () => {
+      const giveUpAt = Date.now() + BEHIND_LIMIT_MS
+      const head = await ledgerHead.catch(() => 0)
+      for (;;) {
+        const caughtUp = !last || rows.hrcSeq(last.view.home.node) >= head
+        // A read already in flight may predate the action.
+        await refreshing?.catch(() => undefined)
+        await refreshed()
+        if (caughtUp || stopped || Date.now() >= giveUpAt) return
+        await Bun.sleep(BEHIND_RETRY_MS)
       }
-      return
-    }
-    lastKickAt = Date.now()
-    refreshInBackground()
+    })().finally(() => {
+      if (catchingUp === pending) catchingUp = undefined
+    })
+    catchingUp = pending
   }
-  const offDirty = onDirty(kick)
 
   /** The cached snapshot, or on a cold start the first read within its bound. */
   async function current(): Promise<{ snapshot: Snapshot; reachable: boolean } | undefined> {
     if (last !== undefined) {
-      if (Date.now() - last.okAt > SNAPSHOT_FRESH_MS) refreshInBackground()
+      if (Date.now() - last.okAt > SNAPSHOT_FRESH_MS) void refreshed()
       return { snapshot: last, reachable: !unreachable }
     }
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -173,17 +167,22 @@ export function createSnapshotCache(
   }
 
   function full(snapshot: Snapshot, reachable: boolean, timing: C2SnapshotTiming): SnapshotResult {
-    const ageMs = reachable ? 0 : Date.now() - snapshot.okAt
+    const { view, body, revision, okAt } = snapshot
     return {
       status: 200,
       body: {
         ok: true,
-        wire: WIRE_VERSION,
-        revision: snapshot.revision,
-        asOf: snapshot.asOf,
-        home: { node: snapshot.node, reachable, ageMs, stale: !reachable },
-        ...snapshot.body,
-        capabilities: { actions: [...C2_ACTION_KINDS], artifacts: true, longPoll: true },
+        wire: view.wire,
+        revision,
+        asOf: view.asOf,
+        home: {
+          node: view.home.node,
+          reachable,
+          ageMs: reachable ? 0 : Date.now() - okAt,
+          stale: !reachable || view.home.state !== 'live',
+        },
+        ...body,
+        capabilities: { actions: [...view.capabilities.actions], artifacts: true, longPoll: true },
       },
       source: snapshot,
       reachable,
@@ -193,16 +192,30 @@ export function createSnapshotCache(
 
   let poll: ReturnType<typeof setInterval> | undefined
   return {
-    refreshInBackground,
+    refreshAfter,
+    /** Resolves once the last action has reached the document, or at the deadline;
+     * false when none was on its way. */
+    async caughtUp(deadline: number): Promise<boolean> {
+      if (!catchingUp) return false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const bound = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, deadline - Date.now()))
+      })
+      await Promise.race([catchingUp, bound])
+      clearTimeout(timer)
+      return true
+    },
+    lastView: () => last?.view,
     start() {
-      poll = setInterval(refreshInBackground, pollMs)
-      void refresh().catch((error) => log('c2.observe.failed', { error: String(error) }))
+      poll = setInterval(refreshed, pollMs)
+      void refreshed()
     },
     stop() {
-      clearInterval(poll)
       stopped = true
-      offDirty()
-      if (trailing !== null) clearTimeout(trailing)
+      clearInterval(poll)
+      clearTimeout(nextRead)
+      rows.stop()
+      reads.stop()
       for (const wake of waiters) wake()
     },
     async snapshot({ after, waitMs }: SnapshotQuery): Promise<SnapshotResult> {

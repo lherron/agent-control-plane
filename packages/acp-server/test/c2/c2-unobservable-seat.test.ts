@@ -134,6 +134,7 @@ describe('an unobservable seat', () => {
         code: 'session_home_pending',
         routes: ['annotations', 'attention'],
       })
+      acp.fake.touch(SEAT)
       await settle(200)
       const request = answerRequest(entry)
       const { status, body } = await acp.postJson<ActionResponse>(

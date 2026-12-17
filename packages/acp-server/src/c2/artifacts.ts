@@ -3,8 +3,8 @@
  * rev 4.1 §12.2, §5 Elucidate).
  *
  * The id is opaque to the phone: base64url JSON of `{sessionRef, rowId}`. It
- * carries no path and needs no secret, because resolution re-reads the CURRENT
- * view and takes the path only from that row's `c2.detail` (or its collapsed
+ * carries no path and needs no secret, because resolution looks the row up in the
+ * last view read and takes the path only from that row's `c2.detail` (or its collapsed
  * feed item's copied `detailRef`); a forged id can name only a file the view
  * already links. Containment is checked after
  * realpath, so a symlink or `..` cannot step outside the roots. Evidence images
@@ -13,15 +13,13 @@
 import { realpathSync, statSync } from 'node:fs'
 import { extname, isAbsolute, sep } from 'node:path'
 
-import type { ArtifactRef } from '@praesidium/c2-core'
-
 export const HTML_MAX_BYTES = 64 * 1024
 export const HTML_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 const HTML_TYPES = new Set(['.html', '.htm'])
 
 type ArtifactId = { sessionRef: string; rowId: string }
 
-export function mintArtifactId(ref: ArtifactRef): string {
+export function mintArtifactId(ref: ArtifactId): string {
   const id: ArtifactId = { sessionRef: ref.sessionRef, rowId: ref.rowId }
   return Buffer.from(JSON.stringify(id)).toString('base64url')
 }
@@ -58,18 +56,18 @@ function realRoots(roots: readonly string[]): string[] {
   })
 }
 
-/** Resolve and serve one artifact against the current view. */
-export async function serveArtifact(
+/** Resolve and serve one artifact against the last view. */
+export function serveArtifact(
   rawId: string,
-  detailPath: (sessionRef: string, rowId: string) => Promise<string | undefined>,
+  detailPath: (sessionRef: string, rowId: string) => string | undefined,
   roots: readonly string[]
-): Promise<Response> {
+): Response {
   const id = decode(rawId)
   if (id === undefined) return refusal(400, 'invalid_artifact_id')
   // The path comes from the current view only: the shown row's c2.detail, or, once its item
   // collapsed (rev 5 F12), the detailRef the controller copied into a feed item. A changed or
   // vanished explanation invalidates the id; the client refreshes.
-  const path = await detailPath(id.sessionRef, id.rowId)
+  const path = detailPath(id.sessionRef, id.rowId)
   if (path === undefined || !isAbsolute(path)) return refusal(404, 'artifact_missing')
   if (!HTML_TYPES.has(extname(path).toLowerCase())) return refusal(403, 'artifact_refused')
 
