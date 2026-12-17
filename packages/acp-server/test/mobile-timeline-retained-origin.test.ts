@@ -34,9 +34,9 @@ const runtime: HrcRuntimeSnapshot = {
   laneRef: 'main',
   generation: GENERATION,
   transport: 'tmux',
-  harness: 'codex',
+  harness: 'codex-cli',
   provider: 'openai',
-  status: 'active',
+  status: 'running',
   supportsInflightInput: true,
   activeRunId: 'run-live',
   createdAt: NOW,
@@ -114,14 +114,31 @@ function emptyLedger(): CollaborationLedger {
   }
 }
 
-async function openTimeline(
+type TimelineSnapshot = {
+  type: string
+  history: {
+    atoms: Array<{
+      sourceSeq: number
+      logicalFrameId: string
+      operation: 'append' | 'replace'
+      prefixState: 'complete' | 'unknown'
+    }>
+  }
+}
+
+type TimelineFrame = { type: string; atom?: { sourceSeq: number } }
+type LiveOptions = {
+  keepOpen: true
+  closes?: Array<{ code: number | undefined; reason: string | undefined }>
+  live?: HrcLifecycleEvent[]
+}
+
+function openTimeline(events: HrcLifecycleEvent[]): Promise<TimelineSnapshot>
+function openTimeline(
   events: HrcLifecycleEvent[],
-  options: {
-    keepOpen?: boolean
-    closes?: Array<{ code?: number; reason?: string }>
-    live?: HrcLifecycleEvent[]
-  } = {}
-) {
+  options: LiveOptions
+): Promise<{ sent: TimelineFrame[] }>
+async function openTimeline(events: HrcLifecycleEvent[], options?: LiveOptions) {
   const stateStore = openAcpStateStore({ dbPath: ':memory:' })
   const hrcClient = {
     getSession: async () => session,
@@ -143,31 +160,33 @@ async function openTimeline(
     },
     watchBoundedEvents: () =>
       (async function* () {
-        if (options.live === undefined) return
+        if (options?.live === undefined) return
         const ledgerIncarnationId = 'hrc-retained-timeline'
         yield { type: 'ready', ledgerIncarnationId, acceptedAfterHrcSeq: 0, replayHeadHrcSeq: 0 }
         for (const event of options.live) yield { type: 'event', ledgerIncarnationId, event }
         // End the stream only after the last row has reached the client.
         const last = options.live.at(-1)?.hrcSeq
-        const delivered = () =>
-          sent.some((frame) => (frame['atom'] as { sourceSeq?: number })?.sourceSeq === last)
+        const delivered = () => sent.some((frame) => frame.atom?.sourceSeq === last)
         while (!delivered()) await Bun.sleep(1)
       })(),
   } as unknown as AcpHrcClient
-  const deps = {
+  const deps: Pick<
+    ResolvedAcpServerDeps,
+    'hrcClient' | 'stateStore' | 'collaborationLedger' | 'commitWaker'
+  > = {
     hrcClient,
     stateStore,
     collaborationLedger: emptyLedger(),
     commitWaker: {
       token: async () => 0,
-      wait: (_token: unknown, { signal }: { signal: AbortSignal }) =>
-        new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve())),
+      wait: (_token, { signal } = {}) =>
+        new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve())),
     },
-  } as unknown as ResolvedAcpServerDeps
-  const sent: Array<Record<string, unknown>> = []
+  }
+  const sent: TimelineFrame[] = []
   const ws: MobileWebSocketLike = {
     data: {
-      deps,
+      deps: deps as ResolvedAcpServerDeps,
       url: `http://acp.test/v1/mobile/sessions/${HOST_SESSION_ID}/timeline`,
       kind: 'timeline',
       version: 1,
@@ -175,15 +194,15 @@ async function openTimeline(
       abortController: new AbortController(),
     },
     send(raw) {
-      const envelope = JSON.parse(raw) as Record<string, unknown>
+      const envelope = JSON.parse(raw) as TimelineFrame
       sent.push(envelope)
-      if (envelope['type'] === 'snapshot' && options.keepOpen !== true) {
+      if (envelope.type === 'snapshot' && options?.keepOpen !== true) {
         this.data.abortController.abort()
       }
       return raw.length
     },
     close(code?: number, reason?: string) {
-      options.closes?.push({ code, reason })
+      options?.closes?.push({ code, reason })
       // Bun's server close handler aborts the socket's controller.
       this.data.abortController.abort()
     },
@@ -191,18 +210,8 @@ async function openTimeline(
 
   try {
     await openMobileWebSocket(ws)
-    if (options.keepOpen === true) return { sent } as never
-    return sent[0] as {
-      type: string
-      history: {
-        atoms: Array<{
-          sourceSeq: number
-          logicalFrameId: string
-          operation: 'append' | 'replace'
-          prefixState: 'complete' | 'unknown'
-        }>
-      }
-    }
+    if (options?.keepOpen === true) return { sent }
+    return sent[0] as TimelineSnapshot
   } finally {
     stateStore.close()
   }
@@ -282,11 +291,11 @@ describe('T-08575 mobile timeline retained-origin projection', () => {
 // reconnectably instead of staying open and silent behind the message poll.
 describe('mobile timeline HRC stream end', () => {
   test('a cleanly ended HRC event stream closes the socket with a retryable 1012', async () => {
-    const closes: Array<{ code?: number; reason?: string }> = []
-    const result = (await Promise.race([
+    const closes: Array<{ code: number | undefined; reason: string | undefined }> = []
+    const result = await Promise.race([
       openTimeline(baseEvents(), { keepOpen: true, closes }),
-      new Promise((resolve) => setTimeout(() => resolve('hung'), 2_000)),
-    ])) as { sent: Array<Record<string, unknown>> } | 'hung'
+      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 2_000)),
+    ])
     expect(result).not.toBe('hung')
     if (result === 'hung') return
     expect(closes).toEqual([{ code: 1012, reason: 'timeline stream ended' }])
@@ -323,10 +332,10 @@ describe('T-16739 recovered prompts stay out of the mobile timeline', () => {
   })
 
   test('a live recovered prompt is not pushed and later rows still are', async () => {
-    const { sent } = (await openTimeline([reply(1)], {
+    const { sent } = await openTimeline([reply(1)], {
       keepOpen: true,
       live: [prompt(2, 'recovered', true), reply(3)],
-    })) as unknown as { sent: Array<{ type: string; atom?: { sourceSeq: number } }> }
+    })
     expect(
       sent.filter((frame) => frame.type === 'atom').map((frame) => frame.atom?.sourceSeq)
     ).toEqual([3])
