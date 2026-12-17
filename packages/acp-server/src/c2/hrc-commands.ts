@@ -8,7 +8,7 @@ import type {
   StartedSeat,
   Steer,
 } from '@praesidium/c2-core'
-import { HrcDomainError } from 'hrc-core'
+import { boundedHrcCall, inputRefusal, isUnreachable, refusalOf } from './hrc-call.js'
 
 import type { AcpHrcClient } from '../deps.js'
 import { splitSessionRef } from './card-origins.js'
@@ -32,54 +32,8 @@ export type C2HrcCommandOptions = {
     | undefined
 }
 
-/** Bun's unix-socket connect failures: nothing reached HRC. */
-function isUnreachable(error: unknown): boolean {
-  if (error instanceof HrcDomainError) return false
-  const code = (error as { code?: unknown } | null)?.code
-  if (
-    typeof code === 'string' &&
-    /^(ECONNREFUSED|ENOENT|ECONNRESET_BEFORE_WRITE|FailedToOpenSocket|ConnectionRefused)$/.test(
-      code
-    )
-  ) {
-    return true
-  }
-  const message = error instanceof Error ? error.message : String(error)
-  return /ECONNREFUSED|ENOENT|FailedToOpenSocket|Unable to connect|ConnectionRefused|No such file/i.test(
-    message
-  )
-}
-
-function refusalOf(error: unknown): Refusal | undefined {
-  if (error instanceof HrcDomainError) return { code: error.code, detail: error.detail }
-  return undefined
-}
-
-function inputRefusal(error: unknown): Refusal {
-  const refusal = refusalOf(error)
-  if (refusal !== undefined) return refusal
-  if (isUnreachable(error)) return { code: 'not_submitted', detail: { reason: 'hrc_unavailable' } }
-  throw error
-}
-
-async function boundedHrcCall<T>(call: Promise<T>, what: string, timeoutMs: number): Promise<T> {
-  call.catch(() => undefined)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${what} did not answer within ${timeoutMs}ms`)),
-      timeoutMs
-    )
-  })
-  try {
-    return await Promise.race([call, deadline])
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-  }
-}
-
 /** Use HRC admission once. A missing run without an explicit rejection is uncertain. */
-export async function steerC2Admission(
+async function steerC2Admission(
   client: Pick<C2HrcCommandClient, 'steer'>,
   target: SendTarget,
   text: string,

@@ -1,9 +1,11 @@
 /** Opening a thread's seat for Lance: desktop open, mobile navigable open, Vesta companion open, proposal steer. */
 import { createHash } from 'node:crypto'
+import type { Receipt, Refusal, SendTarget } from '@praesidium/c2-core'
 import type { WorkClient } from '@wrkq/client'
 import { writeLogLine } from 'acp-core'
+import type { AcpHrcClient } from '../deps.js'
 import { C2_DEFAULTS } from './config.js'
-import { steerC2Admission } from './hrc-commands.js'
+import { boundedHrcCall, inputRefusal } from './hrc-call.js'
 import {
   type SeatBinding,
   bindVestaCompanion,
@@ -551,4 +553,69 @@ export async function steerProposal(
     async () => session.nodeId,
     timeoutMs
   )
+}
+
+/** Use HRC admission once. A missing run without an explicit rejection is uncertain. */
+async function steerC2Admission(
+  client: Pick<AcpHrcClient, 'steer'>,
+  target: SendTarget,
+  text: string,
+  principalRef: string,
+  idempotencyKey: string,
+  node: () => Promise<string>,
+  timeoutMs: number
+): Promise<Receipt | Refusal> {
+  let reply: Awaited<ReturnType<AcpHrcClient['steer']>>
+  try {
+    reply = await boundedHrcCall(
+      client.steer({
+        target: target.sessionRef,
+        body: text,
+        origin: { principalRef },
+        idempotencyKey,
+      }),
+      'HRC steer',
+      timeoutMs
+    )
+  } catch (error) {
+    return inputRefusal(error)
+  }
+  const r = reply as Record<string, unknown> & {
+    disposition?: { type?: string; reason?: string }
+  }
+  const runId =
+    typeof r['runId'] === 'string' && r['runId'] !== '' ? (r['runId'] as string) : undefined
+  if (runId === undefined) {
+    const type = r.disposition?.type
+    const reason = typeof r['reason'] === 'string' ? (r['reason'] as string) : r.disposition?.reason
+    if (r['admission'] === 'rejected' || type === 'rejected')
+      return {
+        code: 'not_submitted',
+        detail: { reason: reason ?? 'rejected', submissionId: r['submissionId'] },
+      }
+    return {
+      code: 'steer_uncertain',
+      detail: { disposition: type ?? null, submissionId: r['submissionId'] },
+    }
+  }
+  const receipt: Receipt = {
+    node: await node(),
+    sessionRef: target.sessionRef,
+    hostSessionId:
+      typeof r['hostSessionId'] === 'string'
+        ? (r['hostSessionId'] as string)
+        : target.hostSessionId,
+    generation:
+      typeof r['generation'] === 'number' ? (r['generation'] as number) : target.generation,
+    runtimeId: typeof r['runtimeId'] === 'string' ? (r['runtimeId'] as string) : '',
+    runId,
+  }
+  if (typeof r['status'] === 'string') receipt.status = r['status'] as string
+  const effective = r['effectiveDoor']
+  if (effective === 'steer' || effective === 'enqueue') {
+    receipt.door = { effective }
+    if (typeof r['downgradeReason'] === 'string')
+      receipt.door.downgradeReason = r['downgradeReason'] as string
+  }
+  return receipt
 }
