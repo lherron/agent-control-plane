@@ -1,4 +1,3 @@
-import type { ThreadCards } from '@praesidium/c2-core'
 import { type HrcRuntimeSnapshot, isTerminalRuntimeStatus } from 'hrc-core'
 import { list, record } from './thread-records.js'
 import { type TimelineRowKey, normalizeAt } from './thread-timeline.js'
@@ -58,24 +57,6 @@ function statusSeat(
     status: seatStatus(runtime, observed),
     ...(lastActivityAt && { lastActivityAt }),
     ...(runtime?.status === 'awaiting_input' && { waitingFor: 'Seat input' }),
-  }
-}
-
-/** One per C2 service. Retain display counts only, never stale cards or answer actions. */
-export function createQuestionCounter() {
-  const known = new Map<string, { read: number; count: number }>()
-  return (id: string, read: number, cards: ThreadCards, ready = false) => {
-    const prior = known.get(id)
-    if (prior && read < prior.read) return prior.count
-    const count = cards.entries.reduce(
-      (sum, entry) =>
-        sum + entry.rows.filter((row) => row.state === 'open' && !row.unavailable).length,
-      ready ? 1 : 0
-    )
-    // An incomplete read can prove presence but cannot establish absence.
-    if (!count && cards.status !== 'ready') return prior?.count ?? 0
-    known.set(id, { read, count })
-    return count
   }
 }
 

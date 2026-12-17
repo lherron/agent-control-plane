@@ -12,35 +12,29 @@ import {
   PRODUCTION_VESTA,
   type Refusal,
   type StartedSeat,
-  detailPathOf,
   online,
-  project,
-  projectThreadCards,
   validateRequest,
+  wireResponse,
 } from '@praesidium/c2-core'
 import { writeLogLine } from 'acp-core'
 
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 
+import { mintArtifactId } from './artifacts.js'
 import { READY_ROW_ID, canonicalCardOrigin, splitSessionRef } from './card-origins.js'
 import {
   type C2HttpResult,
   C2_PHONE_PRINCIPAL,
-  type CardSource,
+  type CardActions,
   existingC2Service,
   registerCards,
-  snapshotBody,
-  toWireResponse,
 } from './cards.js'
+import { coalesce } from './coalesce.js'
 import { type AcpC2Config, C2_DEFAULTS } from './config.js'
 import { type C2HrcHost, createC2HrcHost } from './hrc-adapter.js'
-import { createMemberCardsPager } from './member-cards.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
-  type SnapshotPeerDiscovery,
-  type ThreadCardView,
   type ThreadCardsInput,
-  cardsDisplayDeadline,
   checkThreadCardAdmission,
   joinThreadCards,
   ordinaryCardPredicate,
@@ -48,16 +42,12 @@ import {
   readThreadCardGraphs,
   readyOriginKey,
   unavailableCardsInput,
-  withinOwnerRead,
 } from './thread-card-owners.js'
 import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
-import { type Thread, type ThreadExtensionLookup, missingThreadRecord } from './thread-records.js'
-import { createQuestionCounter } from './thread-status.js'
+import { missingThreadRecord } from './thread-records.js'
 import { createThreads } from './threads.js'
 
 const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
-
-const SNAPSHOT_PEER_HEALTH_WAIT_MS = 3_000
 
 function log(event: string, data: Record<string, unknown>): void {
   writeLogLine({ level: 'info', component: 'acp-c2', event, data })
@@ -80,14 +70,18 @@ function hrcHandoffSince(hrcClient: Pick<AcpHrcClient, 'listSeatHandoffs'>) {
   }
 }
 
-function createC2Service(
+function toWireResponse(response: ActionResponse) {
+  return wireResponse(response, mintArtifactId)
+}
+
+function createCardActions(
   config: AcpC2Config,
   hrcClient: AcpHrcClient,
   openThreadSeat?:
     | ((scopeRef: string, requestId: string) => Promise<StartedSeat | Refusal>)
     | undefined,
   deps?: Pick<ResolvedAcpServerDeps, 'workClientForPrincipal'>
-): CardSource {
+): CardActions {
   const pollMs = config.pollMs ?? C2_DEFAULTS.pollMs
 
   const workClient = deps?.workClientForPrincipal
@@ -123,46 +117,9 @@ function createC2Service(
     log: (line) => log('c2.host', { line }),
   })
   const canJoin = workClient !== undefined && hrcClient.readMemberContinuities !== undefined
-  const skippedPeers = new Set<string>()
-  function snapshotPeerObservation(): SnapshotPeerDiscovery {
-    // Keep the exclusions fixed for this observation even if a probe finishes midway.
-    const skipped = new Set(skippedPeers)
-    return {
-      skipped,
-      onTimeout(node) {
-        skipped.add(node)
-        skippedPeers.add(node)
-        log('c2.snapshot.peer_timed_out', { node })
-      },
-    }
-  }
-  let probingPeers = false
-  let lastPeerProbeAt = Number.NEGATIVE_INFINITY
-  function probeSkippedPeers(): void {
-    if (!skippedPeers.size || probingPeers || performance.now() - lastPeerProbeAt < pollMs) return
-    const skippedAtStart = new Set(skippedPeers)
-    probingPeers = true
-    lastPeerProbeAt = performance.now()
-    void withinOwnerRead(
-      hrcClient.getStatus({ includeSessions: false, includePeerHealth: true }),
-      Date.now() + SNAPSHOT_PEER_HEALTH_WAIT_MS
-    )
-      .then(({ peerHealth }) => {
-        for (const peer of peerHealth ?? []) {
-          if (peer.state === 'healthy' && skippedAtStart.has(peer.nodeId)) {
-            skippedPeers.delete(peer.nodeId)
-            log('c2.snapshot.peer_recovered', { node: peer.nodeId })
-          }
-        }
-      })
-      .catch((error: unknown) => log('c2.snapshot.peer_probe_failed', { error: String(error) }))
-      .finally(() => {
-        probingPeers = false
-      })
-  }
 
   let globalGraphs: ReturnType<typeof readThreadCardGraphs> | undefined
-  // The controller and snapshot can join the same graph under the same WRKQ principal.
+  // Concurrent joins read the same graph under the same WRKQ principal.
   function sharedGraphs(work: Parameters<typeof readThreadCardGraphs>[0]) {
     globalGraphs ??= readThreadCardGraphs(work).finally(() => {
       globalGraphs = undefined
@@ -180,16 +137,10 @@ function createC2Service(
     }
   }
   async function joinedInput(
-    threads?: readonly Thread[],
     captureOrdinary?: (input: Input) => void,
-    view?: ThreadCardView,
-    globalRead?: 'shared' | SnapshotPeerDiscovery,
-    extensions?: ThreadExtensionLookup
+    readGraphs?: typeof sharedGraphs
   ): Promise<ThreadCardsInput> {
-    const deadline = view ? cardsDisplayDeadline(view) : undefined
-    const read = <T>(pending: Promise<T>) =>
-      deadline === undefined ? pending : withinOwnerRead(pending, deadline)
-    const observed = read(ordinaryInput()).catch((error: unknown) => {
+    const observed = ordinaryInput().catch((error: unknown) => {
       log('c2.ordinary.unavailable', { error: String(error) })
       return undefined
     })
@@ -198,36 +149,16 @@ function createC2Service(
       captureOrdinary?.(resolved)
       return resolved
     })
-    if (!canJoin)
-      return unavailableCardsInput(
-        await ordinary,
-        threads?.map((thread) => thread.id)
-      )
+    if (!canJoin) return unavailableCardsInput(await ordinary)
     // Discovery and ordinary observations run independently until joining their candidates.
     try {
-      const [work, node] = await read(
-        Promise.all([
-          workClient(C2_PHONE_PRINCIPAL),
-          view
-            ? host.node()
-            : hrcClient.getStatus({ includeSessions: false }).then(({ node }) => node.nodeId),
-        ])
-      )
-      const joined = await joinThreadCards(
-        hrcClient,
-        work,
-        ordinary,
-        node,
-        threads,
-        undefined,
-        deadline,
-        extensions
-          ? { readGraphs: () => readThreadCardGraphs(work, threads, extensions) }
-          : globalRead && {
-              readGraphs: () => sharedGraphs(work),
-              ...(globalRead !== 'shared' && { snapshotPeers: globalRead }),
-            }
-      )
+      const [work, node] = await Promise.all([
+        workClient(C2_PHONE_PRINCIPAL),
+        hrcClient.getStatus({ includeSessions: false }).then(({ node }) => node.nodeId),
+      ])
+      const joined = await joinThreadCards(hrcClient, work, ordinary, node, {
+        graphs: readGraphs?.(work),
+      })
       if (await observed) return joined
       return {
         ...joined,
@@ -241,30 +172,20 @@ function createC2Service(
       }
     } catch (error) {
       log('c2.members.unavailable', { error: String(error) })
-      return unavailableCardsInput(
-        await ordinary,
-        threads?.map((thread) => thread.id)
-      )
+      return unavailableCardsInput(await ordinary)
     }
   }
   let joining: Promise<ThreadCardsInput> | undefined
   let joiningOrdinary: ReturnType<typeof ordinaryCardPredicate> | undefined
   function sharedInput(): Promise<ThreadCardsInput> {
-    joining ??= joinedInput(
-      undefined,
-      (ordinary) => {
-        joiningOrdinary = ordinaryCardPredicate(ordinary)
-      },
-      undefined,
-      'shared'
-    ).finally(() => {
+    joining ??= joinedInput((ordinary) => {
+      joiningOrdinary = ordinaryCardPredicate(ordinary)
+    }, sharedGraphs).finally(() => {
       joining = undefined
       joiningOrdinary = undefined
     })
     return joining
   }
-
-  const memberCards = createMemberCardsPager(sharedInput)
 
   async function preflightHostedAnswer(request: ActionRequest): Promise<C2HttpResult | undefined> {
     if (!canJoin || request.kind !== 'answer' || request.threadId) return undefined
@@ -348,25 +269,6 @@ function createC2Service(
     ...(config.graceMs !== undefined ? { graceMs: config.graceMs } : {}),
   })
 
-  async function observeSnapshot() {
-    probeSkippedPeers()
-    // The three controller-facing reads join the same host observation before yielding.
-    const [input, asksReadTimes, node] = await Promise.all([
-      canJoin ? joinedInput(undefined, undefined, undefined, snapshotPeerObservation()) : undefined,
-      host.asksReadTimes(),
-      host.node(),
-    ])
-    const view = input ? project(input, new Date().toISOString()) : await controller.read()
-    const body = snapshotBody(view, input)
-    return {
-      body,
-      asOf: view.asOf,
-      node,
-      asksReadTimes,
-      ...(input && { memberOwnersComplete: input.ownerReadComplete }),
-    }
-  }
-
   /**
    * The acted line (card contract §6), as c2-core words it (`response.acted`): after a
    * delivered answer or compose, one best-effort line to the live configured Vesta
@@ -400,40 +302,17 @@ function createC2Service(
     }
   }
 
-  const countQuestions = createQuestionCounter()
-  let cardRead = 0
   const stopController = controller.start()
+  // The controller acts on changes that a read finds, so an HRC event for a watched seat
+  // starts one. The controller's own timer is the fallback.
+  const reads = coalesce(
+    () =>
+      host.seats().catch((error: unknown) => log('c2.observe.failed', { error: String(error) })),
+    Math.min(pollMs, 2_000)
+  )
+  const offDirty = host.onDirty(reads.kick)
 
   return {
-    observe: observeSnapshot,
-    onDirty: host.onDirty,
-
-    async threadCards(threads, view, extensions) {
-      const read = ++cardRead
-      const open = threads.filter((thread) => thread.state === 'open')
-      const input = open.length
-        ? await joinedInput(open, undefined, view ?? 'drawer', undefined, extensions)
-        : undefined
-      const now = new Date().toISOString()
-      return new Map(
-        threads.map((thread) => {
-          const scoped =
-            input && thread.state === 'open'
-              ? projectThreadCards(input, thread.id, now)
-              : { wire: 2 as const, status: 'ready' as const, entries: [] }
-          const questions = countQuestions(
-            thread.id,
-            read,
-            scoped,
-            input?.readyThreads.has(thread.id)
-          )
-          return [thread.id, { cards: scoped, questions }]
-        })
-      )
-    },
-
-    memberCards,
-
     async act(raw) {
       const invalid = validateRequest(raw)
       if (invalid !== null)
@@ -498,10 +377,13 @@ function createC2Service(
       }
     },
 
-    async detailPath(sessionRef, rowId) {
-      return detailPathOf(await controller.read(), sessionRef, rowId)
+    async ledgerHead() {
+      return (await hrcClient.tailEvents({ limit: 1 })).headHrcSeq
     },
+
     stop() {
+      offDirty()
+      reads.stop()
       stopController()
       host.close()
     },
@@ -555,7 +437,7 @@ export function ensureC2Service(deps: {
           }
         }
       : undefined
-    const service = createC2Service(deps.c2, hrcClient, openThreadSeat, deps)
+    const service = createCardActions(deps.c2, hrcClient, openThreadSeat, deps)
     registerCards(deps.c2, service, log)
   }
 }

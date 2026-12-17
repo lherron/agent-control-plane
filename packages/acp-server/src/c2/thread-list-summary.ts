@@ -10,7 +10,7 @@ import {
 import type { C2Service } from './cards.js'
 import { withinOwnerRead } from './thread-card-owners.js'
 import type { readThreadSeatInventory } from './thread-projection.js'
-import { type Thread, type ThreadExtensionLookup, record } from './thread-records.js'
+import { type Thread, record } from './thread-records.js'
 import { type StatusTask, threadStatus } from './thread-status.js'
 
 type Inventory = Awaited<ReturnType<typeof readThreadSeatInventory>>
@@ -140,8 +140,7 @@ export async function readThreadListSummaries(
   open: readonly Thread[],
   inventory: Promise<Inventory>,
   readCards: C2Service['threadCards'] | undefined,
-  logFields: ((fields: RequestLogFields) => void) | undefined,
-  extensions?: ThreadExtensionLookup
+  logFields: ((fields: RequestLogFields) => void) | undefined
 ) {
   const deadline = Date.now() + LIST_OWNER_MS
   const measure = <T>(field: string, read: Promise<T>) =>
@@ -170,7 +169,7 @@ export async function readThreadListSummaries(
     linkedRead,
     rosterRead,
     readCards &&
-      timeThreadListRead('threadListCardsMs', logFields, readCards(open, 'list', extensions)).catch(
+      timeThreadListRead('threadListCardsMs', logFields, readCards(open, 'list')).catch(
         () => undefined
       ),
     inventory,

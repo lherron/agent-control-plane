@@ -1,8 +1,4 @@
-import type { toWire } from '@praesidium/c2-core'
-
-export type C2WireBody = ReturnType<typeof toWire>
-type FeedItem = C2WireBody['feed'][number]
-type Entry = C2WireBody['entries'][number]
+import type { C2WireBody, WireEntry as Entry, WireItem as FeedItem } from './card-wire.js'
 
 function hasEntryFence(item: FeedItem, entry: Entry): boolean {
   return (
@@ -72,9 +68,7 @@ export function waitingFeed(body: C2WireBody, retained: ReadonlySet<string>): Fe
 
 export function snapshotFenceCounts(
   feed: readonly FeedItem[],
-  entries: readonly Entry[],
-  asksReadTimes: ReadonlyMap<string, number>,
-  now: number
+  entries: readonly Entry[]
 ): Record<string, number> {
   const bySession = new Map(entries.map((entry) => [entry.seat.sessionRef, entry]))
   let answerableCount = 0
@@ -82,8 +76,6 @@ export function snapshotFenceCounts(
   let fullyFencedAnswerableCount = 0
   let fullyFencedActionableCount = 0
   let unobservedFenceCount = 0
-  let oldestOwnerReadAgeMs: number | undefined
-  let newestOwnerReadAgeMs: number | undefined
   for (const item of feed) {
     if (item.answerable) answerableCount += 1
     if (!item.answerable && !item.actions?.length) continue
@@ -103,14 +95,6 @@ export function snapshotFenceCounts(
     }
     fullyFencedActionableCount += 1
     if (item.answerable) fullyFencedAnswerableCount += 1
-    const readAt = entry.key.ns === 'hrc' ? asksReadTimes.get(entry.seat.sessionRef) : undefined
-    if (readAt === undefined) {
-      unobservedFenceCount += 1
-      continue
-    }
-    const age = Math.max(0, now - readAt)
-    oldestOwnerReadAgeMs = Math.max(oldestOwnerReadAgeMs ?? age, age)
-    newestOwnerReadAgeMs = Math.min(newestOwnerReadAgeMs ?? age, age)
   }
   return {
     answerableCount,
@@ -118,7 +102,5 @@ export function snapshotFenceCounts(
     fullyFencedAnswerableCount,
     fullyFencedActionableCount,
     unobservedFenceCount,
-    ...(oldestOwnerReadAgeMs === undefined ? {} : { oldestOwnerReadAgeMs }),
-    ...(newestOwnerReadAgeMs === undefined ? {} : { newestOwnerReadAgeMs }),
   }
 }

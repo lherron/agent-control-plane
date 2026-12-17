@@ -2,19 +2,20 @@
 
 ## Sub-features
 
-ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.14.0, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md`, wire law §12 "Mobile wire", version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
+ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.14.0, pinned exactly) and the phone's transport for seat questions. Cards are read from the kernel's c2 module (praesidium-kernel `modules/c2`, `c2.view` and `c2.threads`); the controller only acts and does the background work (T-16889). The law for both is c2 `docs/card-contract.md` (wire law §12 "Mobile wire", version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
 - runs the turn-end backstop (one `[c2]` line to a seat that ended a lit turn with no open row, on a `c2.ping`);
 - respects rev 5.21 timed seat quiet from Vesta’s separate c2/config/quiet record. Suppress review, rotation and backstop messages until expiry or removal. Open rows and basic cards retain actions in All with optional wire 2 `quietUntil` and `waiting: false`. Normal hold deadlines continue independently.
-- wakes Vesta after 15 seconds. Rev 5.20 holds unsent, unreviewed questions outside her own record until review or 15 minutes from firstSeenAt. During the hold, wire 2 includes optional `withVestaUntil` and `waiting: false`. All stays answerable. The snapshot timer refreshes waiting status at expiry. In rev 5.13, review wakes and acted lines include an `open=N` trailer listing remaining questions from the Waiting on me feed when entries remain;
+- wakes Vesta after 15 seconds. Rev 5.20 holds unsent, unreviewed questions outside her own record until review or 15 minutes from firstSeenAt. During the hold, wire 2 includes optional `withVestaUntil` and `waiting: false`. All stays answerable. ACP reads the view again at the module's `nextChangeAt`, so waiting status changes at expiry. In rev 5.13, review wakes and acted lines include an `open=N` trailer listing remaining questions from the Waiting on me feed when entries remain;
 - sends the rotated line, which a fresh HRC seat handoff for that same seat suppresses (T-12715), as does the seat ending because its own thread closed (rev 5.16, T-15898). HRC is the only handoff store; ACP stopped reading wrkq handoffs in 542d138;
 - writes the seat-scoped `c2.item` feed copies, as their only writer (rev 5, T-12642);
 - delivers answers under per-row claims with receipts. A row whose claim is pending or unknown refuses a second answer with `card_not_open`; an unknown row id is `invalid_action`. An `answer` or `compose` to a seat that has a row but no live runtime is the steer alone, with c2's previous-session note in front; HRC starts the seat on that steer and ACP makes no start call (rev 5.5 §6b). A W- thread seat is the exception: ACP opens it through its thread first, and a refused open is `not_submitted` with the thread's reason;
 - recovers and prunes.
 
 The transport is:
+- the card source. ACP follows the `seat`, `seat.ext`, `workstream` and `feed` rows and calls `c2.view` on a change, at most once per 2 s, at `nextChangeAt`, every 30 s and after an action. While the kernel or module is away it serves the last view with `home.stale`, or 503 `home_unavailable` when it has none. `src/c2/card-wire.ts` names every field that may leave ACP: `detailRef` is a private path and becomes an opaque artifact id, and the module's `member`, `complete`, `nextChangeAt` and document revision stay inside. The wire `revision` is a hash of the outgoing card content alone;
 - the v2 snapshot and long poll. `view=waiting` selects waiting and answerable feed items and their live dependencies, with exact entries and the same global revision. Repeated `retain` values use the URL-encoded `<seat.sessionRef>#<itemId>` from the mobile feed. The client clears `after` when selection changes. More than 32 distinct retained identities selects full;
-- the paint trace. The snapshot logs aggregate fence readiness and actual HRC asks read ages, and `traceId` (or a UUID `X-Request-Id`) joins the applied snapshot to its paint report;
-- actions with receipts and replay. `capabilities.actions` advertises every kind c2-core accepts (`C2_ACTION_KINDS`: answer, compose, jump, delegate, rotate, elucidate, release, delete, snooze), and a typecheck fails at a pin bump that adds a kind ACP does not list. `delete` (rev 5.12, T-14844) is c2-core's: its preflight, the asks CAS put without the row, the `delete` ledger act and the item closing `deleted`;
+- the paint trace. The snapshot logs aggregate fence readiness, the module's `home.state` as `homeState` and its `complete` as `memberOwnersComplete`, and `traceId` (or a UUID `X-Request-Id`) joins the applied snapshot to its paint report;
+- actions with receipts and replay. `capabilities.actions` is the module's list (answer, compose, jump, delegate, rotate, elucidate, release, delete, snooze). `delete` (rev 5.12, T-14844) is c2-core's: its preflight, the asks CAS put without the row, the `delete` ledger act and the item closing `deleted`;
 - read-only reconciliation;
 - row explanations (`c2.detail` HTML);
 - the acted line to Vesta;
@@ -54,7 +55,7 @@ The loopback member supplement uses `GET /v1/c2/cards/members?v=2`. Follow its c
 
 ## Driving it
 
-Route and controller behavior is proven by `bun test packages/acp-server/test/c2`. That runs the real router and listener on Bun.serve and a real hrc-sdk client over a unix-socket HRC double. The double mirrors rusthrc's annotation admission, attention, sessions, runtimes and fenced literal input. The suite covers:
+Route and controller behavior is proven by `bun test packages/acp-server/test/c2`. That runs the real router and listener on Bun.serve and a real hrc-sdk client over a unix-socket HRC double. The double mirrors rusthrc's annotation admission, attention, sessions, runtimes and fenced literal input. Cards come from a kernel socket double (`fake-kernel.ts`) that projects the HRC double's rows with c2-core. The suite covers:
 - the v2 snapshot and long poll, and the v1 410s (no write, no send);
 - answer round trip: the question in the text, `sent` stamped per row, the row claim's outcome and one ledger act per row;
 - replay and mismatch, a two-client race on one row, reconciliation;
@@ -71,7 +72,7 @@ Read-only live checks:
 Actions run only against C2-owner-provided disposable fixture seats (the 18471 fixture instance, or a fixture seat the C2 owner has cleared in production scope), never against a real seat's rows.
 
 Scratch-only driving is narrow. acp-server hosts the controller only when `ACP_REAL_HRC_LAUNCHER=1` wires an HRC client, and dev-env does not set that flag. A dev-env acp-server therefore has no C2 service. Even with `ACP_C2_VESTA_SEAT` set to a fixture Vesta, it answers as follows (T-12334; T-12767 for the last three v2 routes):
-- `GET /v1/mobile/c2/v2/snapshot`: 503 `home_unavailable` within 0 ms;
+- `GET /v1/mobile/c2/v2/snapshot`: 503 `home_unavailable` within 0 ms, because the route needs the C2 service, not only a kernel;
 - `POST /v1/mobile/c2/v2/actions` (an `answer` and a `delete` both, T-14892), `GET /v1/mobile/c2/v2/actions/:requestId` and `GET /v1/mobile/c2/v2/artifacts/:id`: 503 `home_unavailable`, with nothing executed;
 - `GET /v1/mobile/c2/cards` and `POST /v1/mobile/c2/actions`: 410 `wire_version_unsupported` with `wire: 2`;
 - `GET /v1/c2/cards/members?v=2`: 200 with `status: "unavailable"` and no entries (T-15954);

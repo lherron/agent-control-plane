@@ -1,5 +1,5 @@
 /**
- * T-12421 amendment (b): an HRC event for a watched seat starts a read now,
+ * T-12421 amendment (b): a committed card row starts a read now,
  * rate-limited to one per min(pollMs, 2 s) with a trailing read; the poll timer is only
  * the fallback.
  *
@@ -22,22 +22,16 @@ import {
 
 /** Wait for the follower and the full read its connect owes, then a quiet baseline. */
 async function warm(acp: Parameters<Parameters<typeof withC2Acp>[0]>[0]) {
-  const { snapshot } = await snapshotEntry(acp)
   const deadline = Date.now() + 5000
   while (acp.fake.events.followers() < 1) {
     if (Date.now() > deadline) throw new Error('no follower')
     await Bun.sleep(10)
   }
-  // Rev 5: the controller's boot item write was itself an event and took the coalescer's
-  // leading edge; wait out that window so the next event reads at once.
-  await settle(2_100)
-  return snapshot
+  // Connecting and the controller's boot item write were themselves changes: a leading read
+  // and a trailing one. Wait out both windows so the next event reads at once.
+  await settle(4_300)
+  return (await snapshotEntry(acp)).snapshot
 }
-
-const seatReads = (acp: Parameters<Parameters<typeof withC2Acp>[0]>[0]) =>
-  acp.fake.calls.filter(
-    (call) => call.path === '/v1/sessions/attention' && call.query['scopeRef'] === SEAT
-  ).length
 
 test('an asks change reaches the snapshot without waiting for a slow poll', async () => {
   await withC2Acp(
@@ -69,7 +63,7 @@ test('a 30 s fallback still coalesces a burst within 2 s and sees its last event
   await withC2Acp(
     async (acp) => {
       await warm(acp)
-      const reads0 = seatReads(acp)
+      const reads0 = acp.kernel.viewReads()
       const seat = acp.fake.seats.get(SEAT)!
       for (let i = 0; i < 20; i += 1) {
         seat.attention = { ...seat.attention!, excerpt: `burst ${i}` }
@@ -78,7 +72,7 @@ test('a 30 s fallback still coalesces a burst within 2 s and sees its last event
       }
       // ~400 ms of events inside one 2 s window: one leading read, one trailing.
       await settle(2500)
-      const reads = seatReads(acp) - reads0
+      const reads = acp.kernel.viewReads() - reads0
       expect(reads).toBeGreaterThanOrEqual(1)
       expect(reads).toBeLessThanOrEqual(3)
       const { body } = await acp.getJson<Snapshot>(SNAPSHOT)

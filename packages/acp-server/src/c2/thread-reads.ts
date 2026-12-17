@@ -298,14 +298,7 @@ export async function listThreads(
       visibleRows(ctx, work, visible, 'mobile', { inventory, extensions })
     ),
     open.length
-      ? readThreadListSummaries(
-          work,
-          open,
-          inventory,
-          summary.readCards,
-          summary.logFields,
-          extensions
-        )
+      ? readThreadListSummaries(work, open, inventory, summary.readCards, summary.logFields)
       : undefined,
   ])
   const summaries = result?.summaries

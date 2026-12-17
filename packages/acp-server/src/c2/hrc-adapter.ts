@@ -52,8 +52,6 @@ type C2HrcHostOptions = C2HrcCommandOptions & {
 }
 
 export type C2HrcHost = C2Host & {
-  /** Provenance from the same shared observation as seats() and annotations(). */
-  asksReadTimes(): Promise<ReadonlyMap<string, number>>
   /** This node's id: configured, else HRC's declared `status.node.nodeId`. */
   node(): Promise<string>
   /** The next read re-reads these seats from HRC and joins no earlier observation. */
@@ -74,11 +72,10 @@ const TASK_SEAT = /:task:T-/
 type Observation = {
   seats: SeatRow[]
   annotations: AnnotationRow[]
-  asksReadTimes: ReadonlyMap<string, number>
 }
 
 /** One seat's last read: its live row (absent when unobservable or unknown) and its rows. */
-type SeatRows = { rows: AnnotationRow[]; readAt?: number }
+type SeatRows = { rows: AnnotationRow[] }
 type SeatObservation = SeatRows & { seat?: SeatRow }
 type MembershipUpdate = { event: HrcLifecycleEvent; status: 'archived' | 'active' }
 
@@ -193,7 +190,6 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
     try {
       const { annotations } = await client.listSessionAnnotations({ scopeRef, laneRef: 'main' })
       return {
-        readAt: Date.now(),
         rows: annotations.filter((row) => row.ns === 'c2' || isAsks(row)),
       }
     } catch (error) {
@@ -551,7 +547,6 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
 
       const seats: SeatRow[] = []
       const annotations: AnnotationRow[] = []
-      const asksReadTimes = new Map<string, number>()
       for (const scopeRef of watched) {
         const result = cache.get(scopeRef)
         if (result === undefined) continue
@@ -567,12 +562,6 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         for (const row of result.rows) {
           if (completed && isAsks(row)) continue
           annotations.push(row)
-          if (result.readAt !== undefined && isAsks(row) && row.id === 'open') {
-            asksReadTimes.set(
-              row.sessionRef ?? `${row.scopeRef}/lane:${row.laneRef ?? 'main'}`,
-              result.readAt
-            )
-          }
           if (
             row.subject === 'generation' &&
             typeof row.generation === 'number' &&
@@ -596,7 +585,7 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
         }
       }
       fingerprint = next
-      return { seats, annotations, asksReadTimes }
+      return { seats, annotations }
     } catch (error) {
       // Nothing from a failed pass is kept: what it was to read stays due.
       if (full) allDirty = true
@@ -640,9 +629,6 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
     },
     async annotations() {
       return (await shared()).annotations
-    },
-    async asksReadTimes() {
-      return (await shared()).asksReadTimes
     },
     ...createC2HrcCommands(client, options, node, freshen),
     onDirty(cb: () => void) {

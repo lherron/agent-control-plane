@@ -3,7 +3,7 @@
 Rules that still bind and that code, types, tests and the guides do not show. One line each, 25 lines at most.
 How to work in this repository is in [AGENTS.md](../AGENTS.md).
 
-- ACP carries work to seats and shows the result. wrkq owns tasks, threads and mail, HRC owns placement, runs and asks, c2-core owns card rules, Foundry owns checks and findings, and Jobhunt owns leads. Anything of theirs that ACP stores is a copy it can rebuild, never the truth.
+- ACP carries work to seats and shows the result. wrkq owns tasks, threads and mail, HRC owns placement, runs and asks, c2-core and the kernel's c2 module own card rules, Foundry owns checks and findings, and Jobhunt owns leads. Anything of theirs that ACP stores is a copy it can rebuild, never the truth.
 - An owner read that fails or stops early means unknown. Never show it as empty, absent or zero, and never let it clear what a complete read established.
 - A timeout, a lost reply or a retryable error never proves that a write did not happen. Report it as uncertain, and reconcile with the same request id instead of sending a new write.
 - An HRC event with any evidence origin is history. It never completes, times out, refreshes or answers current work. Test for any origin, not a named one. The one exception is a finished run's own final reply, read by that run's id.

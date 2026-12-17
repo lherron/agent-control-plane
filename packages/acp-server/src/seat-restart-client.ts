@@ -2,6 +2,8 @@ import { createConnection } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import type { ModuleThread, ModuleView } from './c2/card-wire.js'
+
 type Launch =
   | { status: 'started'; runtimeId: string }
   | { status: 'failed'; code?: string; message: string }
@@ -172,6 +174,132 @@ export async function callThreadListSeats(workstreamIds: string[], scopeRefs: st
   return { workstreams: snapshot.result.workstreams, seats: snapshot.result.seats }
 }
 
+const CARD_READ_MS = 5_000
+
+/** The kernel's c2 module answers from memory; it refuses until it has read Vesta's scope. */
+export async function callCardView(): Promise<ModuleView> {
+  const view = (await kernelCall('c2.view', {}, CARD_READ_MS)) as ModuleView | null
+  if (view?.wire !== 2 || !Array.isArray(view.entries) || !Array.isArray(view.feed)) {
+    throw new KernelProtocolError('invalid c2.view result')
+  }
+  return view
+}
+
+export async function callCardThreads(
+  ids: readonly string[],
+  timeoutMs = CARD_READ_MS
+): Promise<Record<string, ModuleThread>> {
+  const threads = (await kernelCall('c2.threads', { ids }, timeoutMs)) as Record<
+    string,
+    ModuleThread
+  > | null
+  if (!threads || ids.some((id) => !Array.isArray(threads[id]?.entries))) {
+    throw new KernelProtocolError('invalid c2.threads result')
+  }
+  return threads
+}
+
+/** The rows the c2 module projects, with no more of each than ACP needs to see a change. */
+const CARD_ROWS = {
+  seat: ['scopeRef'],
+  'seat.ext': ['scopeRef'],
+  workstream: ['id'],
+  feed: ['name', 'cursor'],
+}
+const WATCH_RETRY_MS = { first: 250, most: 5_000 }
+
+type KernelRow = { payload?: { name?: unknown; cursor?: { hrcSeq?: unknown } | null } }
+type RowLine = {
+  ok?: boolean
+  result?: { fence: { revision: number }; rows?: KernelRow[] }
+  diff?: { fence: { revision: number }; upsert?: KernelRow[] }
+}
+
+/**
+ * Follow the document rows that cards are made from. `onChange` runs once for every commit
+ * that touched them, for every lost connection, and for every reconnection, whose first
+ * line covers whatever was missed.
+ */
+export function watchCardRows(onChange: () => void) {
+  const revisions = new Map<string, number>()
+  const hrcSeqs = new Map<string, number>()
+  const sockets = new Set<ReturnType<typeof createConnection>>()
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  let stopped = false
+  const newest = () => Math.max(0, ...revisions.values())
+
+  function follow(type: keyof typeof CARD_ROWS, retryMs: number): void {
+    let retry = retryMs
+    let buffer = ''
+    const socket = createConnection(kernelSocket())
+    sockets.add(socket)
+    socket.setEncoding('utf8')
+    socket.on('connect', () => {
+      const args = { graph: 'praesidium', type, fields: CARD_ROWS[type] }
+      socket.write(`${JSON.stringify({ id: 1, op: 'query.subscribe', args })}\n`)
+    })
+    socket.on('data', (chunk: string) => {
+      const lines = (buffer + chunk).split('\n')
+      buffer = lines.pop() ?? ''
+      let changed = false
+      try {
+        for (const line of lines) {
+          const { result, diff } = JSON.parse(line) as RowLine
+          const commit = result ?? diff
+          // A refusal or a lag notice: subscribe again for a complete set.
+          if (!commit) return void socket.destroy()
+          retry = WATCH_RETRY_MS.first
+          // One commit arrives once for each type it touched.
+          changed ||= result !== undefined || commit.fence.revision > newest()
+          revisions.set(type, commit.fence.revision)
+          for (const { payload } of result?.rows ?? diff?.upsert ?? []) {
+            const seq = payload?.cursor?.hrcSeq
+            if (typeof payload?.name === 'string' && typeof seq === 'number')
+              hrcSeqs.set(payload.name, seq)
+          }
+        }
+      } catch {
+        return void socket.destroy()
+      }
+      if (changed) onChange()
+    })
+    // 'close' follows every error.
+    socket.on('error', () => undefined)
+    socket.on('close', () => {
+      sockets.delete(socket)
+      revisions.delete(type)
+      if (stopped) return
+      const timer = setTimeout(() => {
+        timers.delete(timer)
+        follow(type, Math.min(retry * 2, WATCH_RETRY_MS.most))
+      }, retry)
+      timers.add(timer)
+      onChange()
+    })
+  }
+  for (const type of Object.keys(CARD_ROWS) as (keyof typeof CARD_ROWS)[])
+    follow(type, WATCH_RETRY_MS.first)
+
+  return {
+    /** The newest commit seen on the open subscriptions. */
+    revision: newest,
+    /** How far the document has read this node's HRC ledger. */
+    hrcSeq: (node: string) => hrcSeqs.get(`hrc@${node}`) ?? 0,
+    stop() {
+      stopped = true
+      for (const timer of timers) clearTimeout(timer)
+      for (const socket of sockets) socket.destroy()
+    },
+  }
+}
+
+function kernelSocket(): string {
+  return (
+    process.env['PRAESIDIUM_KERNEL_SOCKET'] ??
+    join(homedir(), 'praesidium/var/run/praesidium/kernel.sock')
+  )
+}
+
 function kernelCall(
   op: string,
   args: Record<string, unknown>,
@@ -179,10 +307,7 @@ function kernelCall(
   operator = true
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const socket = createConnection(
-      process.env['PRAESIDIUM_KERNEL_SOCKET'] ??
-        join(homedir(), 'praesidium/var/run/praesidium/kernel.sock')
-    )
+    const socket = createConnection(kernelSocket())
     const timeout = setTimeout(() => {
       reject(new KernelRequestTimeout('kernel request timed out'))
       socket.destroy()

@@ -1,58 +1,50 @@
+import type { ActionRequest, ThreadCards } from '@praesidium/c2-core'
+
+import { callCardThreads, callCardView } from '../seat-restart-client.js'
+import { serveArtifact } from './artifacts.js'
+import { canonicalCardOrigin } from './card-origins.js'
 import {
-  type ActionResponse,
-  type ThreadCards,
-  type View,
-  toWire,
-  wireEntry,
-  wireResponse,
-} from '@praesidium/c2-core'
-import { mintArtifactId, serveArtifact } from './artifacts.js'
+  type ModuleEntry,
+  type ModuleThread,
+  type WireEntry,
+  explanationPath,
+  outgoingEntry,
+} from './card-wire.js'
 import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
-import { projectOrdinaryFeedItem, withoutReadyOther } from './member-cards.js'
+import { createMemberCardsPager, memberThreadIds } from './member-cards.js'
 import { createSnapshotCache } from './snapshot-cache.js'
-import type { ThreadCardView, ThreadCardsInput } from './thread-card-owners.js'
-import type { Thread, ThreadExtensionLookup } from './thread-records.js'
+import type { Thread } from './thread-records.js'
 
 export const C2_PHONE_PRINCIPAL = 'agent:lance'
 
 export type C2HttpResult = { status: number; body: unknown }
-type CacheArgs = Parameters<typeof createSnapshotCache>
 
-export interface CardSource {
-  observe: CacheArgs[0]
-  onDirty: CacheArgs[1]
+/** The controller's half. Reading cards belongs to the kernel's c2 module. */
+export interface CardActions {
   act(raw: unknown): Promise<C2HttpResult>
-  threadCards(
-    threads: readonly Thread[],
-    view?: ThreadCardView,
-    extensions?: ThreadExtensionLookup
-  ): Promise<Map<string, { cards: ThreadCards; questions: number }>>
-  memberCards(cursor: string | null): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
-
-  detailPath(sessionRef: string, rowId: string): Promise<string | undefined>
+  /** The newest entry in the HRC ledger, where every action is recorded. */
+  ledgerHead(): Promise<number>
   stop(): void
 }
 
-export function snapshotBody(view: View, input?: ThreadCardsInput) {
-  const ordinary = withoutReadyOther(toWire(view, mintArtifactId), input)
-  const body = input
-    ? { ...ordinary, feed: ordinary.feed.map((item) => projectOrdinaryFeedItem(item, input)) }
-    : ordinary
-  return body
+type ThreadCardView = 'detail' | 'drawer' | 'list'
+/** How long a screen waits for its cards before it shows without them. */
+const DISPLAY_MS = { list: 175, detail: 800, drawer: 3_000 }
+/** The part of that kept for reading again once an action has reached the module. */
+const READ_AGAIN_MS = 100
+
+type ThreadCardsResult = {
+  cards: { wire: 2; status: ThreadCards['status']; entries: WireEntry[] }
+  questions: number
 }
 
-export function toWireResponse(response: ActionResponse) {
-  return wireResponse(response, mintArtifactId)
-}
-
-function attach(config: AcpC2Config, source: CardSource, log: CacheArgs[3]) {
-  const snapshots = createSnapshotCache(
-    source.observe,
-    source.onDirty,
-    config.pollMs ?? C2_DEFAULTS.pollMs,
-    log
-  )
+function attach(
+  config: AcpC2Config,
+  actions: CardActions,
+  log: (event: string, data: Record<string, unknown>) => void
+) {
+  const snapshots = createSnapshotCache(config.pollMs ?? C2_DEFAULTS.pollMs, log)
   const roots = config.artifactRoots ?? defaultArtifactRoots()
   snapshots.start()
   const running = new Set<Promise<C2HttpResult>>()
@@ -75,51 +67,104 @@ function attach(config: AcpC2Config, source: CardSource, log: CacheArgs[3]) {
       clearTimeout(timer)
     }
   }
+
+  let acted: { sessionRef: string; expectUpdatedAt: string } | undefined
+  /** The module trails HRC, so a read right after an action can still hold the card it acted on. */
+  async function afterAction<T>(
+    deadline: number,
+    read: () => Promise<T>,
+    entriesOf: (result: T) => ModuleEntry[]
+  ): Promise<T> {
+    const result = await read()
+    const before = entriesOf(result).some(
+      ({ key, expectUpdatedAt }) =>
+        key.sessionRef === acted?.sessionRef && expectUpdatedAt === acted.expectUpdatedAt
+    )
+    return before && (await snapshots.caughtUp(deadline - READ_AGAIN_MS)) ? read() : result
+  }
+
+  /** The module's last count per thread, so a thread keeps its mark while the module is away. */
+  const questions = new Map<string, number>()
+  async function readThreads(ids: string[], view: ThreadCardView) {
+    const deadline = Date.now() + DISPLAY_MS[view]
+    try {
+      const threads = await afterAction(
+        deadline,
+        () => callCardThreads(ids, Math.max(1, deadline - Date.now())),
+        (read) => Object.values(read).flatMap((thread) => thread.entries)
+      )
+      for (const id of ids) {
+        const { status, questions: count } = threads[id] as ModuleThread
+        if (status !== 'unavailable') questions.set(id, count)
+      }
+      return threads
+    } catch (error) {
+      log('c2.threads.unavailable', { error: String(error) })
+      return undefined
+    }
+  }
+
   return {
     drain,
     snapshot: snapshots.snapshot,
-    memberCards: source.memberCards,
-    reconcile: source.reconcile,
+    memberCards: createMemberCardsPager(async () => {
+      const view = await afterAction(
+        Date.now() + DISPLAY_MS.drawer,
+        callCardView,
+        (read) => read.entries
+      )
+      const ids = memberThreadIds(view)
+      return { view, threads: ids.length ? await callCardThreads(ids) : {} }
+    }),
+    reconcile: actions.reconcile,
     async act(raw: unknown) {
       // The same request may already have reached its owner. The phone reconciles
       // home_unavailable, whereas not_submitted would be a definitive refusal.
       if (draining) return { status: 503, body: { ok: false, code: 'home_unavailable' } }
-      const pending = source.act(raw)
+      const pending = actions.act(raw)
       running.add(pending)
       try {
         const result = await pending
-        if (result.status !== 400 && !draining) snapshots.refreshInBackground()
+        if (result.status !== 400 && !draining) {
+          const { key, expectUpdatedAt } = raw as ActionRequest
+          acted = { sessionRef: canonicalCardOrigin(key.sessionRef), expectUpdatedAt }
+          snapshots.refreshAfter(actions.ledgerHead())
+        }
         return result
       } finally {
         running.delete(pending)
       }
     },
-    async threadCards(...args: Parameters<CardSource['threadCards']>) {
-      const results = await source.threadCards(...args)
+    async threadCards(
+      threads: readonly Thread[],
+      view: ThreadCardView = 'drawer'
+    ): Promise<Map<string, ThreadCardsResult>> {
+      const ids = threads.filter((thread) => thread.state === 'open').map((thread) => thread.id)
+      const read = ids.length ? await readThreads(ids, view) : undefined
       return new Map(
-        [...results].map(([id, { cards, questions }]) => [
-          id,
-          {
-            cards: {
-              ...cards,
-              entries: cards.entries.map((entry) => wireEntry(entry, mintArtifactId)),
+        threads.map(({ id, state }) => {
+          const { status, entries }: Pick<ModuleThread, 'status' | 'entries'> = read?.[id] ?? {
+            status: state === 'open' ? 'unavailable' : 'ready',
+            entries: [],
+          }
+          return [
+            id,
+            {
+              cards: { wire: 2, status, entries: entries.map(outgoingEntry) },
+              questions: state === 'open' ? (questions.get(id) ?? 0) : 0,
             },
-            questions,
-          },
-        ])
+          ]
+        })
       )
     },
-    async artifact(id: string) {
-      try {
-        return await serveArtifact(id, source.detailPath, roots)
-      } catch (error) {
-        log('c2.artifact.failed', { error: String(error) })
-        return Response.json({ ok: false, code: 'home_unavailable' }, { status: 503 })
-      }
+    artifact(id: string): Response {
+      const view = snapshots.lastView()
+      if (!view) return Response.json({ ok: false, code: 'home_unavailable' }, { status: 503 })
+      return serveArtifact(id, (ref, rowId) => explanationPath(view, ref, rowId), roots)
     },
     stop() {
       snapshots.stop()
-      source.stop()
+      actions.stop()
     },
   }
 }
@@ -131,8 +176,12 @@ export function existingC2Service(deps: { c2?: AcpC2Config | undefined }) {
   return deps.c2 ? services.get(deps.c2) : undefined
 }
 
-export function registerCards(config: AcpC2Config, source: CardSource, log: CacheArgs[3]) {
-  services.set(config, attach(config, source, log))
+export function registerCards(
+  config: AcpC2Config,
+  actions: CardActions,
+  log: Parameters<typeof attach>[2]
+) {
+  services.set(config, attach(config, actions, log))
 }
 
 export function stopC2Service(deps: { c2?: AcpC2Config | undefined }): void {
