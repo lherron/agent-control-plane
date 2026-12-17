@@ -9,6 +9,7 @@ How to work in this repository is in [AGENTS.md](../AGENTS.md).
 - An HRC event with any evidence origin is history. It never completes, times out, refreshes or answers current work. Test for any origin, not a named one. The one exception is a finished run's own final reply, read by that run's id.
 - The mobile timeline keeps the order in which ACP admitted its rows. Source times never reorder it, and mail state that can change never goes into a stored row. When the epoch changes, a client replaces its rows and never merges them.
 - On a terminal where an operator is attached to a seat, hrc-viewer may set only the title, status bars and background. It never tags, moves or closes that terminal.
+- A phone token paired for one app reaches only that app's own API, feedback routes and registered native routes. Every other phone route that needs a token refuses it, and a native app's token is held to this on loopback too. ACP never passes a phone's token or cookies on to the app's service.
 - The plugin event stream (`/v1/plugins/events`) asks for no credential, even on the tailnet address. That is on purpose: plugins are trusted, so it has no permission check of its own. (Daedalus, 2026-08-23)
 - Discord delivery is limited on purpose. After the last allowed attempt a room message is dropped so that later ones can go, and a crash can post one twice. (Lance, 2026-08-29)
 - The Discord control-plane mirror shows every room message, including ones typed in Discord. It is a view, never a security boundary or proof of who wrote something. (Lance, 2026-08-29)
