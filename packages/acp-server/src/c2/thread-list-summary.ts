@@ -7,7 +7,7 @@ import {
   WORKSTREAM_ROSTER_SCOPES_LIMIT,
   callThreadListSeats,
 } from '../seat-restart-client.js'
-import type { C2Service } from './controller-host.js'
+import type { C2Service } from './cards.js'
 import { withinOwnerRead } from './thread-card-owners.js'
 import type { readThreadSeatInventory } from './thread-projection.js'
 import { type Thread, type ThreadExtensionLookup, record } from './thread-records.js'

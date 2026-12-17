@@ -10,7 +10,7 @@ import { HrcClient } from 'hrc-sdk'
 
 import type { AcpHrcClient } from '../deps.js'
 import { ACP_SERVER_USER_AGENT } from '../user-agent.js'
-import { C2_PHONE_PRINCIPAL } from './controller-host.js'
+import { C2_PHONE_PRINCIPAL } from './cards.js'
 
 export type C2ScopeClient = Pick<AcpHrcClient, 'listSessionAnnotations' | 'putSessionAnnotation'>
 

@@ -1,4 +1,5 @@
-import { ensureC2Service, stopC2Service } from './c2/controller-host.js'
+import { stopC2Service } from './c2/cards.js'
+import { ensureC2Service } from './c2/controller-host.js'
 import { startThreadSweep } from './c2/thread-sweep.js'
 import { type AcpServerDeps, type ResolvedAcpServerDeps, resolveAcpServerDeps } from './deps.js'
 import { startInputExpiry } from './input-admission/expire-queued-input.js'

@@ -8,7 +8,7 @@ import {
   formatAppFeedbackBody,
   readAppFeedbackTarget,
 } from './app-feedback-target.js'
-import { existingC2Service } from './controller-host.js'
+import { existingC2Service } from './cards.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
 import { pinWorkspaceSource } from './thread-extensions.js'
 import { readThreadNoteImage, threadCreateUploadScope } from './thread-note-images.js'

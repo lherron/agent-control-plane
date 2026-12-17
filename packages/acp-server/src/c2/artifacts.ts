@@ -13,7 +13,7 @@
 import { realpathSync, statSync } from 'node:fs'
 import { extname, isAbsolute, sep } from 'node:path'
 
-import { type ArtifactRef, type View, detailPathOf } from '@praesidium/c2-core'
+import type { ArtifactRef } from '@praesidium/c2-core'
 
 export const HTML_MAX_BYTES = 64 * 1024
 export const HTML_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
@@ -59,13 +59,17 @@ function realRoots(roots: readonly string[]): string[] {
 }
 
 /** Resolve and serve one artifact against the current view. */
-export function serveArtifact(rawId: string, view: View, roots: readonly string[]): Response {
+export async function serveArtifact(
+  rawId: string,
+  detailPath: (sessionRef: string, rowId: string) => Promise<string | undefined>,
+  roots: readonly string[]
+): Promise<Response> {
   const id = decode(rawId)
   if (id === undefined) return refusal(400, 'invalid_artifact_id')
   // The path comes from the current view only: the shown row's c2.detail, or, once its item
   // collapsed (rev 5 F12), the detailRef the controller copied into a feed item. A changed or
   // vanished explanation invalidates the id; the client refreshes.
-  const path = detailPathOf(view, id.sessionRef, id.rowId)
+  const path = await detailPath(id.sessionRef, id.rowId)
   if (path === undefined || !isAbsolute(path)) return refusal(404, 'artifact_missing')
   if (!HTML_TYPES.has(extname(path).toLowerCase())) return refusal(403, 'artifact_refused')
 

@@ -4,7 +4,7 @@
  */
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RequestLogFields, RouteHandler } from '../routing/route-context.js'
-import { ensureC2Service, existingC2Service } from './controller-host.js'
+import { existingC2Service } from './cards.js'
 import { isTraceUuid } from './refresh-trace.js'
 import { LONG_POLL_MAX_MS } from './snapshot-cache.js'
 import { snapshotFenceCounts, waitingFeed } from './waiting-snapshot.js'
@@ -27,7 +27,7 @@ function parseInteger(raw: string | null): number | undefined {
 }
 
 export const handleC2Snapshot: RouteHandler = async ({ request, url, deps, logFields }) => {
-  const service = ensureC2Service(deps)
+  const service = existingC2Service(deps)
   if (service === undefined) {
     logFields?.({ outcome: 'unavailable' })
     return unavailable()
@@ -106,7 +106,7 @@ function cardsAction(scoped: boolean): RouteHandler {
     } else if ('threadId' in body) {
       return badRequest('threadId requires the scoped route')
     }
-    const service = ensureC2Service(deps)
+    const service = existingC2Service(deps)
     if (!service) return unavailable()
     const result = await service.act(scoped ? { ...body, threadId } : body)
     return Response.json(result.body, { status: result.status })
@@ -146,7 +146,7 @@ export const handleC2Reconcile: RouteHandler = async ({ url, params, deps }) => 
 }
 
 export const handleC2Artifact: RouteHandler = async ({ params, deps }) => {
-  const service = ensureC2Service(deps)
+  const service = existingC2Service(deps)
   if (service === undefined) return unavailable()
   return service.artifact(params['id'] ?? '')
 }

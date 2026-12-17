@@ -1,7 +1,7 @@
 import { mobileUnauthorizedResponse } from '../mobile-auth/gate.js'
 import { MOBILE_IMAGE_INPUT } from '../mobile-image-input-store.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
-import { existingC2Service } from './controller-host.js'
+import { existingC2Service } from './cards.js'
 import { ThreadRequestError, knownRefusal, missingThreadRecord, reason } from './thread-records.js'
 import { parseThoughtImageUploads } from './thread-thought-images.js'
 import {

@@ -12,28 +12,29 @@ import {
   PRODUCTION_VESTA,
   type Refusal,
   type StartedSeat,
-  type ThreadCards,
+  detailPathOf,
   online,
   project,
   projectThreadCards,
-  toWire,
   validateRequest,
-  wireEntry,
-  wireResponse,
 } from '@praesidium/c2-core'
 import { writeLogLine } from 'acp-core'
 
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
-import { mintArtifactId, serveArtifact } from './artifacts.js'
+
 import { READY_ROW_ID, canonicalCardOrigin, splitSessionRef } from './card-origins.js'
-import { type AcpC2Config, C2_DEFAULTS, defaultArtifactRoots } from './config.js'
-import { type C2HrcHost, createC2HrcHost } from './hrc-adapter.js'
 import {
-  createMemberCardsPager,
-  projectOrdinaryFeedItem,
-  withoutReadyOther,
-} from './member-cards.js'
-import { createSnapshotCache } from './snapshot-cache.js'
+  type C2HttpResult,
+  C2_PHONE_PRINCIPAL,
+  type CardSource,
+  existingC2Service,
+  registerCards,
+  snapshotBody,
+  toWireResponse,
+} from './cards.js'
+import { type AcpC2Config, C2_DEFAULTS } from './config.js'
+import { type C2HrcHost, createC2HrcHost } from './hrc-adapter.js'
+import { createMemberCardsPager } from './member-cards.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
   type SnapshotPeerDiscovery,
@@ -55,29 +56,8 @@ import { createQuestionCounter } from './thread-status.js'
 import { createThreads } from './threads.js'
 
 const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
-export const C2_PHONE_PRINCIPAL = 'agent:lance'
+
 const SNAPSHOT_PEER_HEALTH_WAIT_MS = 3_000
-
-type WireThreadCards = Omit<ThreadCards, 'entries'> & { entries: ReturnType<typeof wireEntry>[] }
-type C2HttpResult = { status: number; body: unknown }
-
-export type C2Service = {
-  snapshot: ReturnType<typeof createSnapshotCache>['snapshot']
-  act(raw: unknown): Promise<C2HttpResult>
-  threadCards(
-    threads: readonly Thread[],
-    view?: ThreadCardView,
-    extensions?: ThreadExtensionLookup
-  ): Promise<Map<string, { cards: WireThreadCards; questions: number }>>
-  memberCards(cursor: string | null): Promise<C2HttpResult>
-  reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
-  artifact(id: string): Promise<Response>
-  stop(): void
-}
-
-function toWireResponse(response: ActionResponse) {
-  return wireResponse(response, mintArtifactId)
-}
 
 function log(event: string, data: Record<string, unknown>): void {
   writeLogLine({ level: 'info', component: 'acp-c2', event, data })
@@ -107,9 +87,9 @@ function createC2Service(
     | ((scopeRef: string, requestId: string) => Promise<StartedSeat | Refusal>)
     | undefined,
   deps?: Pick<ResolvedAcpServerDeps, 'workClientForPrincipal'>
-): C2Service {
+): CardSource {
   const pollMs = config.pollMs ?? C2_DEFAULTS.pollMs
-  const roots = config.artifactRoots ?? defaultArtifactRoots()
+
   const workClient = deps?.workClientForPrincipal
   const host: C2HrcHost = createC2HrcHost({
     client: hrcClient,
@@ -377,10 +357,7 @@ function createC2Service(
       host.node(),
     ])
     const view = input ? project(input, new Date().toISOString()) : await controller.read()
-    const ordinary = withoutReadyOther(toWire(view, mintArtifactId), input)
-    const body = input
-      ? { ...ordinary, feed: ordinary.feed.map((item) => projectOrdinaryFeedItem(item, input)) }
-      : ordinary
+    const body = snapshotBody(view, input)
     return {
       body,
       asOf: view.asOf,
@@ -389,8 +366,6 @@ function createC2Service(
       ...(input && { memberOwnersComplete: input.ownerReadComplete }),
     }
   }
-
-  const snapshots = createSnapshotCache(observeSnapshot, host.onDirty, pollMs, log)
 
   /**
    * The acted line (card contract §6), as c2-core words it (`response.acted`): after a
@@ -428,10 +403,10 @@ function createC2Service(
   const countQuestions = createQuestionCounter()
   let cardRead = 0
   const stopController = controller.start()
-  snapshots.start()
 
   return {
-    snapshot: snapshots.snapshot,
+    observe: observeSnapshot,
+    onDirty: host.onDirty,
 
     async threadCards(threads, view, extensions) {
       const read = ++cardRead
@@ -452,11 +427,7 @@ function createC2Service(
             scoped,
             input?.readyThreads.has(thread.id)
           )
-          const cards = {
-            ...scoped,
-            entries: scoped.entries.map((entry) => wireEntry(entry, mintArtifactId)),
-          }
-          return [thread.id, { cards, questions }]
+          return [thread.id, { cards: scoped, questions }]
         })
       )
     },
@@ -508,7 +479,7 @@ function createC2Service(
       // c2-core decides the line and when one is due; ACP sends it once, never for a replay.
       if (!response.replayed && response.acted !== undefined)
         void sendActedLine(request.requestId, response.acted)
-      snapshots.refreshInBackground()
+
       return {
         status: response.outcome === 'not_submitted' ? 503 : 200,
         body: toWireResponse(response),
@@ -527,27 +498,14 @@ function createC2Service(
       }
     },
 
-    async artifact(id) {
-      try {
-        return serveArtifact(id, await controller.read(), roots)
-      } catch (error) {
-        log('c2.artifact.failed', { error: String(error) })
-        return Response.json({ ok: false, code: 'home_unavailable' }, { status: 503 })
-      }
+    async detailPath(sessionRef, rowId) {
+      return detailPathOf(await controller.read(), sessionRef, rowId)
     },
-
     stop() {
-      snapshots.stop()
       stopController()
       host.close()
     },
   }
-}
-
-const services = new WeakMap<AcpC2Config, C2Service>()
-
-export function existingC2Service(deps: { c2?: AcpC2Config | undefined }) {
-  return deps.c2 ? services.get(deps.c2) : undefined
 }
 
 /** One always-on service per instance config; created on server construction. */
@@ -557,10 +515,9 @@ export function ensureC2Service(deps: {
   agentInspectionAuthority?: ResolvedAcpServerDeps['agentInspectionAuthority'] | undefined
   adminStore?: ResolvedAcpServerDeps['adminStore'] | undefined
   workClientForPrincipal?: ResolvedAcpServerDeps['workClientForPrincipal'] | undefined
-}): C2Service | undefined {
-  if (deps.c2 === undefined || deps.hrcClient === undefined) return undefined
-  let service = services.get(deps.c2)
-  if (service === undefined) {
+}): void {
+  if (deps.c2 === undefined || deps.hrcClient === undefined) return
+  if (!existingC2Service(deps)) {
     const { hrcClient, adminStore, workClientForPrincipal, agentInspectionAuthority } = deps
     const threads =
       adminStore && workClientForPrincipal
@@ -598,14 +555,7 @@ export function ensureC2Service(deps: {
           }
         }
       : undefined
-    service = createC2Service(deps.c2, hrcClient, openThreadSeat, deps)
-    services.set(deps.c2, service)
+    const service = createC2Service(deps.c2, hrcClient, openThreadSeat, deps)
+    registerCards(deps.c2, service, log)
   }
-  return service
-}
-
-export function stopC2Service(deps: { c2?: AcpC2Config | undefined }): void {
-  if (deps.c2 === undefined) return
-  services.get(deps.c2)?.stop()
-  services.delete(deps.c2)
 }
