@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.13.0, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md`, wire law §12 "Mobile wire", version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
+ACP hosts the always-on C2 controller (`@praesidium/c2-core` 0.14.0, pinned exactly) and the phone's transport for seat questions (c2 `docs/card-contract.md`, wire law §12 "Mobile wire", version 2). A seat's open questions are rows in its own HRC record `{subject: seat, ns: hrc, kind: asks, id: open}` (hrc-runtime seat-asks r1.3). The controller reads those rows and does the following:
 - runs the turn-end backstop (one `[c2]` line to a seat that ended a lit turn with no open row, on a `c2.ping`);
 - respects rev 5.21 timed seat quiet from Vesta’s separate c2/config/quiet record. Suppress review, rotation and backstop messages until expiry or removal. Open rows and basic cards retain actions in All with optional wire 2 `quietUntil` and `waiting: false`. Normal hold deadlines continue independently.
 - wakes Vesta after 15 seconds. Rev 5.20 holds unsent, unreviewed questions outside her own record until review or 15 minutes from firstSeenAt. During the hold, wire 2 includes optional `withVestaUntil` and `waiting: false`. All stays answerable. The snapshot timer refreshes waiting status at expiry. In rev 5.13, review wakes and acted lines include an `open=N` trailer listing remaining questions from the Waiting on me feed when entries remain;
