@@ -17,6 +17,12 @@ const fitOptions = [
   [2048, 84],
   [1800, 86],
   [1600, 83],
+  [1440, 78],
+  [1280, 65],
+  [1024, 60],
+  // Even 1024px can exceed the byte limit for noisy square images.
+  [896, 55],
+  [640, 50],
 ] as const
 
 async function sips(args: string[]) {
