@@ -73,9 +73,10 @@ embed, plus `JobRunFailureCardLimiter`), `work-activity.ts`
   commit bus for up to 60 s, shortened by pending failure-summary deadlines.
   Only a version advance triggers a second read; timeout returns the initial
   empty page and the gateway renews immediately.
-- Primes the cursor to the current tail on (re)start → no historical flood.
-  In-memory cursor ⇒ **best-effort near-real-time** (events while the gateway is
-  down are skipped).
+- On startup, the gateway reads the highest event ID into memory. A successful
+  read skips events that arrived during downtime. If the read fails, the
+  gateway logs `gw.jobruns.prime_failed` and starts at `0`, so older cards
+  can appear again.
 - Posts via the existing webhook manager to **one fixed channel per family**:
   `job.*` goes to job-runs; recognized `wrkq.*` / `wrkf.*` goes to work-activity. The interface
   binding store is **never** consulted — posting is global and unfiltered.
@@ -112,19 +113,24 @@ Channel is **host config, not a binding**:
 
 ## Job card format
 
-Embed, `username = "<agent> · jobs"`, dicebear avatar thumbnail
-(`avatarFor` in `identity.ts`). `Task` is parsed from `scopeRef` via
-`parseScopeRef` (agent-scope).
+The webhook uses `<agent> · jobs` as its username. The avatar and embed
+thumbnail use the cached profile image from `/admin/agents`, falling back to
+DiceBear (`discord-output.ts` and `identity.ts`).
 
-- **Started**: title `▶ Job started · <slug>` (blurple); fields
-  `Agent, Project, Task, Trigger, Run`; subtitle = job description (one line) or
-  status phrase.
-- **Completed**: status in the title — `✓ Job <status> · <slug>` (green) /
-  `✗ Job failed · <slug>` (red). Fields `Agent, Project, Task` (+ `Error` on
-  failure). The agent's final response renders as **markdown (unfenced)** in the
-  embed description (4096 cap) under a `-#` small-text subtitle. Caveat: unfenced
-  ⇒ code/ASCII/whitespace reflows; a future option is to preserve fenced code
-  blocks from the reply while rendering the rest.
+Both cards show `Agent`, `Project` and `Task`. The renderer prefers
+`payload.taskId`, then tries `parseScopeRef(payload.scopeRef)`, then shows
+`—`. A Taskboard task ID adds a `Terminal` focus link. Both cards include
+`Lane`, `Input`, `Next` and `Last` when supplied.
+
+- **Started** cards use the blurple title `▶ Job started · <slug>` and add
+  `Trigger` and `Run`. The subtitle shows the job description on one line
+  or a dispatch phrase.
+- **Completed** cards show `✓ Job <status> · <slug>` in green or
+  `✗ Job failed · <slug>` in red. They include `Run` when supplied and
+  `Error` for failures with an error message. If the agent supplied a final
+  response, the embed renders it as unfenced Markdown below a `-#` subtitle.
+  The combined description is capped at 4096 characters. Whitespace in code
+  or ASCII art may reflow.
 - **Failure limit** (T-10005): per job slug, at most 3 failed `job.completed`
   cards per 10-minute window. Further failures are counted, and one
   `✗ <n> more failed runs · <slug>` summary card (top error codes, first … last
