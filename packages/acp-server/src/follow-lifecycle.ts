@@ -61,8 +61,9 @@ export async function followLifecycle(
         } else if (record.type === 'home_unreachable') {
           break
         } else {
-          hooks.event(record.event)
+          // Reconcile at ready after a failed hook. Replaying a bad event can stall the stream.
           lastSeq = record.event.hrcSeq
+          hooks.event(record.event)
         }
       }
       if (signal.aborted) return
