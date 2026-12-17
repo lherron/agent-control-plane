@@ -524,7 +524,8 @@ describe('rev 5 feed (timeline-feed r3.1 §2.10)', () => {
         state: 'open',
         ask: ASK,
         answerable: true,
-        waiting: true,
+        waiting: false,
+        withVestaUntil: new Date(Date.parse(item.firstSeenAt) + 15 * 60_000).toISOString(),
         recordIndex: 0,
       })
       expect(new Date(item.firstSeenAt).toISOString()).toBe(item.firstSeenAt)
