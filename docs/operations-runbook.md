@@ -235,9 +235,6 @@ subscription on wrkq's root container is narrowed:
 wrkq container set P-00000 --add-webhook-url <acp>/v1/webhooks/wrkq --webhook-events task,workflow
 ```
 
-Do not use `wrkq webhook add`: for a URL that is already registered it removes the
-narrowing.
-
 ## Stale ACP inputs
 
 The input dispatcher reconciles stranded rows before it checks session blockers
