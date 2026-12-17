@@ -351,7 +351,10 @@ function selectedThoughtText(
 
   const text = messageContent(payload)
   if (text === undefined) return undefined
-  const wrapper = /^\[c2\] Lance added a thought to (W-\d+) \(C-\d+\): ([\s\S]+)$/.exec(text)
+  const wrapper =
+    /^\[c2\] Lance (?:added a thought to|edited a thought on|added to a thought on) (W-\d+) \(C-\d+\): ([\s\S]+)$/.exec(
+      text
+    )
   if (
     wrapper === null ||
     !wrapper[2]?.trim() ||

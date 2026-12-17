@@ -15,10 +15,10 @@ import { LANCE, type Thread, ThreadRequestError, missingThreadRecord } from './t
 
 const attachmentIdPattern = /^ATT-\d+$/
 const uploadIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-const metaKey = 'acpThoughtImages'
-const imageOnlyBody = '[Attached images]'
+export const metaKey = 'acpThoughtImages'
+export const imageOnlyBody = '[Attached images]'
 export type StoredImage = ThoughtImagePlan & { id: string }
-type ThoughtImageMetadata = { v: 1; imageOnly: boolean; images: StoredImage[] }
+export type ThoughtImageMetadata = { v: 1; imageOnly: boolean; images: StoredImage[] }
 type ImageInput = { contentType: FittedThoughtImage['contentType']; bytes: Buffer }
 type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
 
@@ -145,11 +145,11 @@ export function attachedThoughtRefs(
   return refs
 }
 
-function sha256(value: string | Uint8Array): string {
+export function sha256(value: string | Uint8Array): string {
   return createHash('sha256').update(value).digest('hex')
 }
 
-function thoughtConflict(): never {
+export function thoughtConflict(): never {
   throw new ThreadRequestError('request_id_conflict', 409)
 }
 
@@ -239,7 +239,7 @@ export async function writeAttachment(
   }
 }
 
-async function prepareThoughtImages(
+export async function prepareThoughtImages(
   work: WorkClient,
   thread: Thread,
   idempotencyKey: string,
@@ -247,7 +247,8 @@ async function prepareThoughtImages(
   uploadIds: string[],
   store: MobileImageInputStore,
   feedback: boolean,
-  scope = thoughtUploadScope(thread)
+  scope = thoughtUploadScope(thread),
+  requireUnusedKey = requireUnusedCommentKey
 ): Promise<ThoughtImageMetadata> {
   let reservation = store.readThoughtRequest(idempotencyKey)
   const fingerprint = sha256(
@@ -255,7 +256,7 @@ async function prepareThoughtImages(
   )
   const fitted = new Map<number, FittedThoughtImage>()
   if (!reservation) {
-    await requireUnusedCommentKey(work, idempotencyKey)
+    await requireUnusedKey(work, idempotencyKey)
     for (const [index, uploadId] of uploadIds.entries()) {
       const staged = upload(store, scope, uploadId)
       fitted.set(index, await fitThoughtImage(staged.bytes, staged.contentType))
@@ -273,7 +274,7 @@ async function prepareThoughtImages(
   })
   if (pending.some(({ saved }) => !saved) && !fitted.size) {
     // An occupied key here is already published. Never replace a deleted attachment.
-    await requireUnusedCommentKey(work, idempotencyKey)
+    await requireUnusedKey(work, idempotencyKey)
     for (const [index, uploadId] of uploadIds.entries()) {
       if (pending[index]?.saved) continue
       const staged = upload(store, scope, uploadId)
@@ -364,7 +365,7 @@ export async function commitThoughtComment(
   return live
 }
 
-async function liveComment(work: WorkClient, thread: Thread, id: string) {
+export async function liveComment(work: WorkClient, thread: Thread, id: string) {
   try {
     const comment = await work.wrkq.comment.show({ id })
     if (comment.id === id && comment.task === thread.id && !comment.deletedAt) return comment

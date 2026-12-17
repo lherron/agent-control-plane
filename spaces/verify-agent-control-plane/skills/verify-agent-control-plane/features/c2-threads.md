@@ -45,6 +45,7 @@ Open rows on the active mobile list (`GET /v1/mobile/c2/threads?v=2`) carry `sum
 - Surface: `route:POST /v1/mobile/c2/threads/:id/pins @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/thought-image-uploads @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/thoughts @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:PATCH /v1/mobile/c2/threads/:id/thoughts/:commentId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:PATCH /v1/mobile/c2/threads/:id @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/close @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/reopen @ packages/acp-server/src/routing/param-routes.ts`

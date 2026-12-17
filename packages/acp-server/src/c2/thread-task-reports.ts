@@ -11,6 +11,8 @@ type OwnerComment = {
   id: string
   body: string
   created_at: string
+  updated_at?: string
+  etag: number
   created_by_principal_ref?: string
   created_by_scope_ref?: string
   meta?: string
@@ -41,6 +43,8 @@ export async function recentComments(work: WorkClient, id: string, limit: number
         id: comment.id,
         body: comment.body,
         createdAt: normalizeAt(comment.created_at),
+        updatedAt: comment.updated_at,
+        etag: comment.etag,
         ...(comment.created_by_principal_ref
           ? { createdByPrincipalRef: comment.created_by_principal_ref }
           : {}),

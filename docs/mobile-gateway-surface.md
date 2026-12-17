@@ -71,6 +71,7 @@ Routes:
 | `POST /v1/mobile/c2/threads/:id/reopen` | http | Reopen the owner record and resume its dedicated seat from a saved continuation. |
 | `POST /v1/mobile/c2/threads/:id/thought-image-uploads` | http | Stage one PNG or JPEG for a thought. |
 | `POST /v1/mobile/c2/threads/:id/thoughts` | http | Add a thought with optional staged images. |
+| `PATCH /v1/mobile/c2/threads/:id/thoughts/:commentId` | http | Edit or add to one of Lance's thoughts on an open thread. |
 | `GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId` | http | Read a thought image with `?commentId=C-…` or a thread note image with `?source=note`. |
 | `GET /v1/mobile/app-feedback/:project/target` | http | Read the project's current feedback thread ID and title. |
 | `POST /v1/mobile/app-feedback/:project/image-uploads` | http | Stage one PNG or JPEG for the project's feedback thought. |
@@ -353,7 +354,7 @@ remain available.
 
 | Kind | ID | Additional fields |
 | --- | --- | --- |
-| `thought` | Comment ID | `body`, `author`, `refs`, `children` (empty when childless) |
+| `thought` | Comment ID | `body`, `author`, `refs`, `etag`, `editedAt` (once changed), `children` (empty when childless) |
 | `note` | Comment ID | `body`, `author`, `refs` for a non-Lance thread comment |
 | `task_filed` | `task_filed:<task-id>` | `task` with `id`, `title`, `project` (owner slug or null), `state` |
 | `task_done` | `task_done:<task-id>` | Same `task` and nullable `evidence` with `title` and `build` |
@@ -402,6 +403,43 @@ The thought response and workspace include image refs with `kind: "image"`,
 Follow the returned URL to read the stored bytes. ACP may resize or re-encode
 an image to fit the 512 KiB wrkq attachment limit. Image uploads and reads
 require an unscoped paired-device bearer from remote peers.
+
+### Edit a thought
+
+`PATCH /v1/mobile/c2/threads/:id/thoughts/:commentId` takes
+`{requestId, expectEtag, body, imageUploadIds?}`. `expectEtag` is the thought's
+`etag` from the timeline, the detail or an earlier response. `body` replaces
+the whole text, so send the old text followed by the new to add to a thought.
+`imageUploadIds` are staged like a new thought's images and join the ones
+already there, four in all. Existing images stay. `body` may be empty when the
+thought has an image.
+
+Success returns `{ok:true, comment, vestaWake}`, with the comment's new `etag`
+and `editedAt`. The thought keeps its ID, its `at` time, its place in the
+timeline and its children. The edit changes the timeline revision, so an open
+timeline cursor answers `409 cursor_changed`. When neither the text nor the
+images would change, the route writes nothing and omits `vestaWake`.
+
+ACP keeps the context line at the end of a feedback thought. Reads return it
+as part of `body`: remove it before showing the text for editing, and send
+only Lance's words.
+
+| Status | `reason` | Meaning |
+| --- | --- | --- |
+| 409 | `thought_changed` | `expectEtag` is stale. `comment` is the thought as it is now. Save again with its `etag` and a new `requestId`. |
+| 409 | `request_id_conflict` | This `requestId` already carried a different edit. |
+| 409 | `thread_closed` | The thread is not open. |
+| 403 | `not_your_thought` | Someone else wrote the comment. |
+| 404 | `thought_not_found` | No such live comment on this thread. |
+| 400 | `too_many_images` | More than four images with the existing ones. |
+| 400 | `body_required` | `body` is missing, or is empty on a thought without images. |
+
+Upload and image errors match a new thought's. After a `503`, repeat the same
+request: it changes the thought once and wakes Vesta once. Her message starts
+`[c2] Lance edited a thought on W-… (C-…):` with the new text, or
+`[c2] Lance added to a thought on W-… (C-…):` with only the added part when the
+old text is intact. It lists only the added image IDs. `thread.thought.edit`
+logs the outcome and duration.
 
 ### App feedback
 

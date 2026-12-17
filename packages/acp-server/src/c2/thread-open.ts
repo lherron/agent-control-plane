@@ -329,7 +329,12 @@ const unconfirmedVestaWake = { ok: false, reason: 'vesta_wake_unconfirmed' } as 
 export const pendingVestaWake = { status: 'pending', ok: false, reason: 'pending' } as const
 
 export function deferVestaWake(
-  data: { threadId: string; requestId: string; operation: 'thought' | 'close'; commentId?: string },
+  data: {
+    threadId: string
+    requestId: string
+    operation: 'thought' | 'thought-edit' | 'close'
+    commentId?: string
+  },
   wake: () => Promise<VestaWakeResult>
 ) {
   // Let the request handler return its committed response before touching HRC.
@@ -428,8 +433,35 @@ export async function wakeVestaForThought(
   requestId: string,
   comment: { id: string; body: string; refs: { id: string }[] }
 ): Promise<VestaWakeResult> {
-  const key = `vesta-thought:${id}:${requestId}`
-  const images = comment.refs.map(({ id }) => id)
+  return steerThought(
+    ctx,
+    work,
+    id,
+    `vesta-thought:${id}:${requestId}`,
+    `[c2] Lance added a thought to ${id} (${comment.id}): ${comment.body}`,
+    comment.refs.map((ref) => ref.id)
+  )
+}
+
+/** A committed edit admits one steer that says what changed. */
+export async function wakeVestaForThoughtEdit(
+  ctx: ThreadContext,
+  work: WorkClient,
+  id: string,
+  requestId: string,
+  { text, images }: { text: string; images: string[] }
+): Promise<VestaWakeResult> {
+  return steerThought(ctx, work, id, `vesta-thought-edit:${id}:${requestId}`, text, images)
+}
+
+function steerThought(
+  ctx: ThreadContext,
+  work: WorkClient,
+  id: string,
+  key: string,
+  text: string,
+  images: string[]
+): Promise<VestaWakeResult> {
   const attachments = images.length
     ? `\nImage attachments (fetch with prae task attachment get <id> --output-file <path>): ${images.join(', ')}`
     : ''
@@ -437,12 +469,7 @@ export async function wakeVestaForThought(
     wakeVestaOnce(ctx, id, key, async (submitKey) => {
       const opened = await openVestaNavigable(ctx, work, id, key)
       if (!opened.ok) return { ok: false, reason: opened.reason }
-      return steerVesta(
-        ctx,
-        opened.session,
-        `[c2] Lance added a thought to ${id} (${comment.id}): ${comment.body}${attachments}`,
-        submitKey
-      )
+      return steerVesta(ctx, opened.session, `${text}${attachments}`, submitKey)
     })
   )
 }

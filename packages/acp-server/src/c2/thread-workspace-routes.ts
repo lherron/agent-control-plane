@@ -42,6 +42,7 @@ type Operation =
   | 'artifacts'
   | 'artifact'
   | 'thought'
+  | 'thought-edit'
   | 'thought-image-upload'
   | 'thought-image'
   | 'pin'
@@ -124,7 +125,7 @@ function workspaceRefusal(error: unknown, operation: Operation): Response {
   } else if (knownRefusal(error)) {
     status = 400
     code = reason(error)
-  } else if (['thought', 'pin', 'edit', 'close', 'reopen'].includes(operation)) {
+  } else if (['thought', 'thought-edit', 'pin', 'edit', 'close', 'reopen'].includes(operation)) {
     code = 'unknown_outcome'
   }
   const outcome = status === 503 ? 'unknown_outcome' : status === 409 ? 'conflict' : 'refused'
@@ -132,7 +133,10 @@ function workspaceRefusal(error: unknown, operation: Operation): Response {
 }
 
 export function workspaceRoute(
-  operation: Exclude<Operation, 'thought' | 'thought-image-upload' | 'thought-image'>
+  operation: Exclude<
+    Operation,
+    'thought' | 'thought-edit' | 'thought-image-upload' | 'thought-image'
+  >
 ): RouteHandler {
   return async (context) => {
     const { deps, params, url } = context
@@ -356,6 +360,67 @@ export const handleWorkspaceThought: RouteHandler = async (context) => {
         'stdout'
       )
   }
+}
+
+export const handleWorkspaceThoughtEdit: RouteHandler = async (context) => {
+  const { deps, params } = context
+  logThreadRequestId(context)
+  const startedAt = performance.now()
+  let threadId = params['id'] ?? ''
+  const commentId = params['commentId'] ?? ''
+  let requestId: string | undefined
+  let response: Response
+  try {
+    if (!/^[TW]-\d{5,}$/.test(threadId)) throw new ThreadRequestError('thread_not_found', 404)
+    const { raw, requestId: key, expectEtag } = await writeBody(context, 'thought-edit')
+    requestId = key
+    const body = raw['body']
+    if (typeof body !== 'string') throw new ThreadRequestError('body_required')
+    const uploadIds = parseThoughtImageUploads(raw['imageUploadIds'])
+    const service = createThreads(deps)
+    const work = await service.client()
+    const thread = await readThread(work, threadId)
+    threadId = thread.id
+    const { wake, ...result } = await sequenceThread(
+      deps.hrcClient ?? deps,
+      `thought-save:${threadId}`,
+      () =>
+        service.editThought(work, thread, commentId, {
+          requestId: key,
+          expectEtag,
+          body,
+          uploadIds,
+          store: deps.mobileImageInputStore,
+        })
+    )
+    response = Response.json(wake ? { ...result, vestaWake: pendingVestaWake } : result, {
+      status: result.ok ? 200 : 409,
+    })
+    if (wake)
+      deferVestaWake({ operation: 'thought-edit', threadId, requestId: key, commentId }, () =>
+        service.wakeVestaForThoughtEdit(work, threadId, key, wake)
+      )
+  } catch (error) {
+    response = workspaceRefusal(error, 'thought-edit')
+  }
+  const { status } = response
+  if (requestId)
+    writeLogLine(
+      {
+        level: status < 400 ? 'info' : status < 500 ? 'warn' : 'error',
+        component: 'acp-c2',
+        event: 'thread.thought.edit',
+        data: {
+          threadId,
+          commentId,
+          requestId,
+          totalMs: Math.round(performance.now() - startedAt),
+          status,
+        },
+      },
+      'stdout'
+    )
+  return response
 }
 
 function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'): RouteHandler {

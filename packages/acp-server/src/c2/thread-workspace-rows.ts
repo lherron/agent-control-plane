@@ -19,6 +19,8 @@ import { normalizeAt } from './thread-timeline.js'
 
 type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
 export type ReadComment = Pick<Comment, 'id' | 'body' | 'createdAt' | 'createdByPrincipalRef'> & {
+  etag?: number | undefined
+  updatedAt?: string | undefined
   scope?: string | undefined
   meta?: unknown
   refs?: ThoughtImageRef[]
@@ -54,6 +56,10 @@ export function commentDto(comment: ReadComment, clean = false) {
     author: comment.createdByPrincipalRef ?? null,
     at: normalizeAt(comment.createdAt),
     refs: comment.refs ?? [],
+    ...(comment.createdByPrincipalRef === LANCE && {
+      etag: comment.etag,
+      ...(comment.updatedAt && { editedAt: normalizeAt(comment.updatedAt) }),
+    }),
   }
 }
 

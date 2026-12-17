@@ -42,6 +42,18 @@ function contextField(raw: Record<string, unknown>, field: string): string {
   throw new ThreadRequestError(`invalid_${field}`)
 }
 
+const contextLine = /(?:^|\n\n)(— [^\n]+ · [^\n]+ · [^\n]+ \([^\n]+\))$/
+
+/** Lance's words and the context line ACP appended to a feedback thought, if it has one. */
+export function splitFeedbackContext(body: string): { words: string; context?: string } {
+  const match = contextLine.exec(body)
+  return match?.[1] ? { words: body.slice(0, match.index), context: match[1] } : { words: body }
+}
+
+export function withFeedbackContext(words: string, context: string): string {
+  return words.trim() ? `${words.trimEnd()}\n\n${context}` : context
+}
+
 export function formatAppFeedbackBody(
   raw: Record<string, unknown>,
   body: string,
@@ -51,5 +63,5 @@ export function formatAppFeedbackBody(
   const version = contextField(raw, 'appVersion')
   const build = contextField(raw, 'build')
   const context = `— ${projectTitle} · ${screen} · ${version} (${build})`
-  return body.trim() ? `${body.trimEnd()}\n\n${context}` : context
+  return withFeedbackContext(body, context)
 }

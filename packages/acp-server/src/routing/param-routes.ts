@@ -37,6 +37,7 @@ import {
   handleWorkspaceReopen,
   handleWorkspaceSource,
   handleWorkspaceThought,
+  handleWorkspaceThoughtEdit,
   handleWorkspaceThoughtImage,
   handleWorkspaceThoughtImageUpload,
   handleWorkspaceTimeline,
@@ -370,6 +371,11 @@ export function buildParamRoutes(): ParamRoute[] {
       handleWorkspaceArtifact
     ),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/thoughts', handleWorkspaceThought),
+    createParamRoute(
+      'PATCH',
+      '/v1/mobile/c2/threads/:id/thoughts/:commentId',
+      handleWorkspaceThoughtEdit
+    ),
     createParamRoute(
       'POST',
       '/v1/mobile/c2/threads/:id/thought-image-uploads',
