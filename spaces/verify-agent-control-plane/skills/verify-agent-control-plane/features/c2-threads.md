@@ -38,6 +38,7 @@ Open rows on the active mobile list (`GET /v1/mobile/c2/threads?v=2`) carry `sum
 - Surface: `route:GET /v1/mobile/c2/threads/:id/activity @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/done @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/sources @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts/*path @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId @ packages/acp-server/src/routing/param-routes.ts`

@@ -650,6 +650,7 @@
             "rows": [
               {
                 "taskId": "T-00010",
+                "project": null,
                 "title": "Covered task",
                 "state": "in_progress",
                 "seatScopeRef": "agent:cody:project:acp:task:T-00010",

@@ -7,6 +7,7 @@ export type StatusTask = {
   id: string
   title: string
   state: string
+  project?: string | null
   updatedAt: string
   claimedScope?: string
   assigneePrincipalRef?: string
@@ -78,15 +79,9 @@ export function createQuestionCounter() {
   }
 }
 
-export function threadStatus(
-  tasks: readonly StatusTask[],
-  roster: readonly unknown[],
-  inventory: { runtimes: readonly HrcRuntimeSnapshot[]; nodeId: string } | undefined,
-  questions: number,
-  last: Pick<TimelineRowKey, 'kind' | 'at' | 'ownerId'> | undefined
-) {
+export function liveRuntimes(rows: readonly HrcRuntimeSnapshot[]) {
   const runtimes = new Map<string, HrcRuntimeSnapshot>()
-  for (const runtime of inventory?.runtimes ?? []) {
+  for (const runtime of rows) {
     if (isTerminalRuntimeStatus(runtime.status)) continue
     const prior = runtimes.get(runtime.scopeRef)
     if (
@@ -97,6 +92,17 @@ export function threadStatus(
       runtimes.set(runtime.scopeRef, runtime)
   }
 
+  return runtimes
+}
+
+export function threadStatus(
+  tasks: readonly StatusTask[],
+  roster: readonly unknown[],
+  inventory: { runtimes: readonly HrcRuntimeSnapshot[]; nodeId: string } | undefined,
+  questions: number,
+  last: Pick<TimelineRowKey, 'kind' | 'at' | 'ownerId'> | undefined
+) {
+  const runtimes = liveRuntimes(inventory?.runtimes ?? [])
   const seats = roster.map(record)
   const rows = tasks.map((task) => {
     const candidates: StatusSeat[] = []
@@ -134,6 +140,7 @@ export function threadStatus(
       )[0]
     return {
       taskId: task.id,
+      project: task.project || null,
       title: task.title,
       state: task.state,
       seatScopeRef: selected?.scopeRef ?? null,

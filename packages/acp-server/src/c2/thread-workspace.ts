@@ -49,6 +49,7 @@ import {
   type TimelineProject,
   linkedTaskSummary,
   readWorkspaceTimeline,
+  taskProject,
   threadTimeline,
 } from './thread-workspace-timeline.js'
 
@@ -261,7 +262,14 @@ export async function workspaceDetail(
   const statusInputs = includeStatusInputs
     ? {
         tasks: (linked?.active ?? overflow?.active ?? coveredTasks).flatMap((task) =>
-          task && !TERMINAL.has(task.state) ? [task] : []
+          task && !TERMINAL.has(task.state)
+            ? [
+                {
+                  ...task,
+                  project: 'project' in task ? task.project : taskProject(task.path, projects),
+                },
+              ]
+            : []
         ),
         latest: timelineHead ? timelineHead.latestKey : lastUnpagedTimelineKey(workspaceTimeline),
       }

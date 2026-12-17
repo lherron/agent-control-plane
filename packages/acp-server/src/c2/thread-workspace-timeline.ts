@@ -39,6 +39,19 @@ type TimelineThought = ReturnType<typeof commentDto> & {
 }
 export type TimelineProject = { path: string; slug: string }
 
+export function taskProject(path: string, projects: readonly TimelineProject[]) {
+  let best: TimelineProject | undefined
+  for (const project of projects) {
+    if (
+      project.path &&
+      project.path.length > (best?.path.length ?? 0) &&
+      path.startsWith(`${project.path}/`)
+    )
+      best = project
+  }
+  return best?.slug ?? null
+}
+
 export const TIMELINE_TASK_LIMIT = 50
 
 function timelineEvidence(outputs: WorkspaceOutput[]) {
@@ -94,16 +107,12 @@ export function threadTimeline(
   }
 
   const evidence = timelineEvidence(outputs)
-  const projectsByPathLength = projects
-    .filter((project) => project.path)
-    .sort((a, b) => b.path.length - a.path.length)
   for (const owner of tasks) {
     const task = {
       id: owner.id,
       title: outputText(owner.title),
       state: owner.state,
-      project:
-        projectsByPathLength.find(({ path }) => owner.path.startsWith(`${path}/`))?.slug ?? null,
+      project: taskProject(owner.path, projects),
     }
     const parent = taskParents.get(task.id)
     place(

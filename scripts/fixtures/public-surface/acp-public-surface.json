@@ -54,6 +54,7 @@
       "GET /v1/mobile/c2/threads/:id/done",
       "GET /v1/mobile/c2/threads/:id/exchanges",
       "GET /v1/mobile/c2/threads/:id/sources",
+      "GET /v1/mobile/c2/threads/:id/tasks/:tid",
       "GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts",
       "GET /v1/mobile/c2/threads/:id/tasks/:tid/artifacts/*path",
       "GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId",

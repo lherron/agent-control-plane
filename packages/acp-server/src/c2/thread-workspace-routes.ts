@@ -30,12 +30,14 @@ import {
 import { workspaceActivity } from './thread-workspace-activity.js'
 import { addWorkspaceThought } from './thread-workspace-rows.js'
 import { openWorkspaceSource, parseWorkspaceSource } from './thread-workspace-sources.js'
+import { workspaceTask } from './thread-workspace-task.js'
 import { readWorkspaceTimeline, workspaceDone } from './thread-workspace-timeline.js'
 import { createThreads } from './threads.js'
 
 type Operation =
   | 'detail'
   | 'activity'
+  | 'task'
   | 'done'
   | 'timeline'
   | 'source'
@@ -210,6 +212,8 @@ export function workspaceRoute(
       switch (operation) {
         case 'activity':
           return Response.json(await workspaceActivity(work, thread, cursor))
+        case 'task':
+          return Response.json(await workspaceTask(deps, work, thread, params['tid'] ?? ''))
         case 'done':
           return Response.json(await workspaceDone(work, thread, cursor))
         case 'timeline':
@@ -236,6 +240,7 @@ export function workspaceRoute(
 
 export const handleWorkspaceDetail = workspaceRoute('detail')
 export const handleWorkspaceActivity = workspaceRoute('activity')
+export const handleWorkspaceTask = workspaceRoute('task')
 export const handleWorkspaceDone = workspaceRoute('done')
 export const handleWorkspaceTimeline = workspaceRoute('timeline')
 export const handleWorkspaceSource = workspaceRoute('source')

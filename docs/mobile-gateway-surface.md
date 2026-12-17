@@ -336,6 +336,17 @@ is incomplete. `unavailable` omits the summary when the task or seat read
 is unavailable or the task coverage changed during the request.
 
 Use `GET /v1/mobile/c2/threads/:id?v=2` for owner-backed workspace detail.
+Each `status.rows[]` and `/done` item carries the task's project slug in
+`project`, or null if unresolved.
+
+`GET /v1/mobile/c2/threads/:id/tasks/:tid` returns `{ok:true, task}` for a
+covered task. Other task IDs return 404 with `reason: "task_not_found"`.
+The task includes full description, specification and outcome, principal
+references, claim scope and dates. `comments.total` counts all visible
+comments and `comments.items` holds the newest 20, newest first.
+`seats` includes task scope, work, claim and dispatch matches, ordered by
+live runtime then recent activity. A null runtime status means no known live
+runtime. A null seats list means the seat read failed.
 
 An open workstream with a live Vesta main seat tracking it can include
 `observedSeat` on the list row and at the top level of v2 detail when there
