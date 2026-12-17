@@ -1,6 +1,5 @@
 /**
- * `acp mobile ...` — the operator surface for mobile bearer auth
- * (spec `docs/mobile-surface-bearer-auth-spec.md` §2/§4).
+ * `acp mobile ...` — the operator surface for mobile bearer auth.
  *
  * Every subcommand here is a thin call to a loopback-only admin route. The CLI
  * deliberately does NOT touch `mobile-auth.json`: **the server is that file's only
@@ -143,7 +142,7 @@ export async function runMobileCommand(
         })
         return renderJsonOrTable(parsed, response, () => renderDevices(response))
       } catch (error) {
-        // The lockout guard (spec §8) is an operator decision, not a transport
+        // The lockout guard is an operator decision, not a transport
         // failure — surface it as usage guidance rather than a stack trace.
         if (error instanceof AcpClientHttpError && error.status === 409) {
           throw new CliUsageError(

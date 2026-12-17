@@ -1,5 +1,5 @@
 /**
- * Spec §2: "Tokens never appear in logs, access logs included."
+ * Tokens never appear in logs, access logs included.
  *
  * The access log is the one place on the request hot path that writes an
  * attacker-readable file, so this pins it directly rather than by inspection.

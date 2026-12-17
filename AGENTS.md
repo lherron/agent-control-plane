@@ -3,8 +3,9 @@
 ACP owns interface gateways, the workflow kernel, task and control-plane state,
 the HTTP server, and operator dashboards.
 
-Start with the [current implementation spec](docs/agent-control-plane-current-spec.md).
+Read the [invariants](architecture/INVARIANTS.md) before changing behavior.
 Use the [documentation index](docs/README.md) for reference and runbook pages.
+Mail delivery to seats lives in praesidium-kernel `modules/mail-delivery`, not here.
 The ACP packages under `packages/` include HRC-facing clients and presentation.
 
 ## Build & deploy

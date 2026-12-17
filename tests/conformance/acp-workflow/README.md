@@ -12,6 +12,6 @@ Run `bun test tests/conformance/acp-workflow` to exercise the in-memory
 - [Participant runtime](participant-runtime.conformance.test.ts) checks run
   lifecycle states and recompilation of participant context on resume.
 
-Live task routes delegate authority to wrkf. Use the
-[current implementation spec](../../../docs/agent-control-plane-current-spec.md#workflow-boundary)
-for that boundary.
+This kernel serves tests and learning traces only. The live participant run
+routes delegate to wrkf; see the
+[server README](../../../packages/acp-server/README.md#workflow-endpoints).

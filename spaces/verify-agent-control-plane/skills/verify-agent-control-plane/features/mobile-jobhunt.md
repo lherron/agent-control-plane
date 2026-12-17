@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-ACP forwards eleven fixed phone routes to Jobhunt's HTTP service on the same host and returns Jobhunt's status and JSON body unchanged (architecture record `agent-control-plane.mobile-jobhunt-forwarding`). ACP owns admission, the route allowlist, the caller header and the answer when the hop itself fails. Jobhunt owns every lead, wording and resume schema, fence, decision and tailoring outcome; ACP reads none of them.
+ACP forwards eleven fixed phone routes to Jobhunt's HTTP service on the same host and returns Jobhunt's status and JSON body unchanged. ACP owns admission, the route allowlist, the caller header and the answer when the hop itself fails. Jobhunt owns every lead, wording and resume schema, fence, decision and tailoring outcome; ACP reads none of them.
 
 - Admission is the mobile gate's `strict` class: a loopback peer or a valid paired-device bearer token, whether or not mobile auth enforcement is on.
 - ACP sends `X-Principal: user:lance` itself and copies no header from the phone.

@@ -1,9 +1,9 @@
 /**
- * Loopback-only admin routes for mobile bearer auth (spec §2/§4).
+ * Loopback-only admin routes for mobile bearer auth.
  *
  * These exist so that **the server is the state file's only writer**: the CLI
- * never opens `mobile-auth.json`, it calls these. Two writers on one flat file is
- * the shape §4 rules out.
+ * never opens `mobile-auth.json`, it calls these. Two writers on one flat file
+ * could lose a device or disarm the gate.
  *
  * The locality gate follows attach-info (T-07335) exactly: the socket peer must be
  * loopback, an unobservable peer is not loopback, and a bearer token never
@@ -93,7 +93,7 @@ export const handleRevokeMobileAuthDevice: MobileAuthHandler = async ({ deps, pe
   return json({ ok: true, revoked, ...deps.mobileAuthStore.readPublicState() })
 }
 
-/** POST /v1/mobile/auth/enforce — arm or disarm the gate (spec §4). */
+/** POST /v1/mobile/auth/enforce — arm or disarm the gate. */
 export const handleSetMobileAuthEnforce: MobileAuthHandler = async ({ deps, peer, request }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
@@ -109,7 +109,7 @@ export const handleSetMobileAuthEnforce: MobileAuthHandler = async ({ deps, peer
     store.setEnforce(enforce, { force: body['force'] === true })
   } catch (error) {
     if (error instanceof MobileAuthEmptyRosterError) {
-      // Spec §8 lockout guard: arming with an empty roster bricks every remote
+      // Lockout guard: arming with an empty roster bricks every remote
       // client until a device pairs, so it takes an explicit --force.
       return json({ ok: false, code: 'empty_device_list', message: error.message }, 409)
     }

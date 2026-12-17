@@ -105,7 +105,7 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
       const mobileWsMatch = isWebSocketUpgrade ? parseMobileRouteKind(url.pathname) : undefined
       if (mobileWsMatch !== undefined) {
         requestLog.route = mobileWsMatch.route
-        // Same decision function as the HTTP router (spec §3) — checked before
+        // Same decision function as the HTTP router — checked before
         // `server.upgrade()`, since a socket that completes the handshake is
         // already inside.
         const mobileAuth = authorizeMobileRequest({

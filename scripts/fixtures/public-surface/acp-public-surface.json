@@ -1030,7 +1030,6 @@
     "scripts/e2e/cap-acp/smoke.sh",
     "README.md",
     "docs/ACP_JOBS_TASKS_USAGE.md",
-    "docs/agent-control-plane-current-spec.md",
     "packages/acp-cli/README.md",
     "packages/acp-server/README.md",
     "tests/fixtures/mobile/gateway-ios-smoke.md"
@@ -1038,21 +1037,6 @@
   "docs": {
     "docs/ACP_JOBS_TASKS_USAGE.md": {
       "apiReferences": [],
-      "capabilityReferences": [],
-      "cliReferences": []
-    },
-    "docs/agent-control-plane-current-spec.md": {
-      "apiReferences": [
-        "GET /v1/admin/system-events",
-        "GET /v1/gateway/:gatewayId/deliveries/stream",
-        "GET /v1/mobile/fitkit/grid",
-        "GET /v1/wrkq/projects/:project/timeline",
-        "GET /v1/wrkq/tasks",
-        "GET /v1/wrkq/tasks/:taskId",
-        "POST /v1/mobile/sessions",
-        "POST /v1/webhooks/wrkq",
-        "POST /v1/workflow-participant-runs"
-      ],
       "capabilityReferences": [],
       "cliReferences": []
     },
@@ -1137,6 +1121,9 @@
     },
     "packages/acp-server/README.md": {
       "apiReferences": [
+        "GET /v1/wrkq/projects/:project/timeline",
+        "GET /v1/wrkq/tasks",
+        "GET /v1/wrkq/tasks/:taskId",
         "POST /v1/workflow-participant-runs",
         "POST /v1/workflow-participant-runs/:runId/complete",
         "POST /v1/workflow-participant-runs/:runId/fail"

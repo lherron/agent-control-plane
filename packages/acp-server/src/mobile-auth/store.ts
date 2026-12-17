@@ -1,8 +1,7 @@
 /**
  * Mobile-surface bearer auth state.
  *
- * Spec: `docs/mobile-surface-bearer-auth-spec.md` §2/§4. Two pieces of state live
- * here and nowhere else:
+ * Two pieces of state live here and nowhere else:
  *
  *  - the durable device roster + `enforce` flag, persisted as flat JSON under the
  *    acp state dir (`mobile-auth.json`). **The server is the file's only writer** —
@@ -25,7 +24,7 @@ import { acpStateDir } from '../state-dir.js'
 
 export const DEFAULT_MOBILE_AUTH_PATH = join(acpStateDir(), 'mobile-auth.json')
 
-/** Single-use pairing code lifetime (spec §2). */
+/** Single-use pairing code lifetime. */
 export const PAIRING_CODE_TTL_MS = 5 * 60 * 1000
 export const PAIRING_CODE_LENGTH = 8
 

@@ -1,7 +1,7 @@
 /**
- * Mobile-surface bearer auth matrix — spec §7 phase 1.
+ * Mobile-surface bearer auth matrix.
  *
- * Covers the §1 gate table over the real router: peer tier × credential state ×
+ * Covers the gate over the real router: peer tier × credential state ×
  * route class, for both `/v1` and `/v2` mobile paths, plus the WS upgrade
  * decision (which `cli.ts` takes from the same function this exercises).
  */
@@ -58,7 +58,7 @@ async function withArmedServer<T>(
   return withWiredServer((fixture) => run(fixture, auth), { mobileAuthStore: auth.store })
 }
 
-describe('dark ship: enforce=false is zero behavior change (spec §4 step 1)', () => {
+describe('dark ship: enforce=false is zero behavior change', () => {
   test('a tokenless tailnet caller reaches every route class', async () => {
     const store = createMobileAuthStore()
     await withWiredServer(
@@ -107,7 +107,7 @@ describe('dark ship: enforce=false is zero behavior change (spec §4 step 1)', (
   })
 })
 
-describe('enforced gate: bearer tier (spec §1 row 3)', () => {
+describe('enforced gate: bearer tier', () => {
   test('loopback needs no bearer, over IPv4 and IPv6 alike', async () => {
     await withArmedServer(async ({ request }) => {
       for (const peer of [LOOPBACK, LOOPBACK_V6]) {
@@ -239,7 +239,7 @@ describe('enforced gate: bearer tier (spec §1 row 3)', () => {
   })
 
   test('/v2 and unknown-version mobile routes are gated identically to /v1', async () => {
-    // /v2/mobile/sessions is named by spec rev 4 §7; an unknown version fails closed.
+    // An unknown version fails closed.
     const rows: Array<[path: string, admittedStatus: number | undefined]> = [
       [GUARDED_V2_PATH, 426],
       ['/v2/mobile/sessions', undefined],
@@ -277,7 +277,7 @@ describe('enforced gate: bearer tier (spec §1 row 3)', () => {
     })
   })
 
-  test('WS upgrade paths take the same decision as HTTP (spec §3)', async () => {
+  test('WS upgrade paths take the same decision as HTTP', async () => {
     const wsPaths = [
       '/v1/mobile/dashboard',
       '/v2/mobile/dashboard',
@@ -342,7 +342,7 @@ describe('enforced gate: bearer tier (spec §1 row 3)', () => {
   })
 })
 
-describe('enforced gate: exempt and pair rows (spec §1 rows 1-2)', () => {
+describe('enforced gate: exempt and pair rows', () => {
   test('health and the pairing descriptor stay open to any peer; the exemption is exact, not a prefix', async () => {
     await withArmedServer(async ({ request, json }) => {
       expect(
@@ -362,7 +362,7 @@ describe('enforced gate: exempt and pair rows (spec §1 rows 1-2)', () => {
     })
   })
 
-  test('the descriptor MUST NOT carry a pairing code (spec §2, normative)', async () => {
+  test('the descriptor MUST NOT carry a pairing code', async () => {
     await withArmedServer(async ({ request, json }) => {
       const body = await json<Record<string, unknown>>(
         await request({ method: 'GET', path: '/v1/mobile/pairing', peer: TAILSCALE })
@@ -452,7 +452,7 @@ describe('enforced gate: exempt and pair rows (spec §1 rows 1-2)', () => {
     })
   })
 
-  test('a loopback caller may also redeem a code (spec §1 pair row)', async () => {
+  test('a loopback caller may also redeem a code', async () => {
     await withArmedServer(async ({ request, json }, { store }) => {
       const { code } = store.mintPairingCode()
       const body = await json<{ token: string }>(
@@ -500,7 +500,7 @@ describe('bearer never substitutes for locality', () => {
   })
 })
 
-describe('loopback auth admin routes (spec §4 — the server is the only writer)', () => {
+describe('loopback auth admin routes (the server is the only writer)', () => {
   test('mint → redeem → list → revoke round-trips through the routes alone', async () => {
     const store = createMobileAuthStore()
     await withWiredServer(
@@ -564,7 +564,7 @@ describe('loopback auth admin routes (spec §4 — the server is the only writer
     )
   })
 
-  test('enable refuses an empty device list without force, then arms with it (spec §8)', async () => {
+  test('enable refuses an empty device list without force, then arms with it', async () => {
     const store = createMobileAuthStore()
     await withWiredServer(
       async ({ request, json }) => {

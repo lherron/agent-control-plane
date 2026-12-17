@@ -1,9 +1,9 @@
 /**
- * The single mobile-surface authorization decision (spec §1 table, §3).
+ * The single mobile-surface authorization decision.
  *
- * HTTP (`create-acp-server.ts`) and the Bun WS upgrade (`cli.ts`) both call this
- * one function, so the two paths cannot drift into different rules — which is the
- * whole point of §3. There is no per-handler auth code.
+ * The HTTP router and the Bun WS upgrade (`acp-listener.ts`) both call this one
+ * function, so the two paths cannot drift into different rules. There is no
+ * per-handler auth code.
  */
 
 import { writeLogLine } from 'acp-core'
@@ -17,7 +17,7 @@ import type { RequestPeer } from '../routing/peer.js'
 import type { MobileAuthStore } from './store.js'
 
 /**
- * Route credential classes (spec §1).
+ * Route credential classes.
  *
  * `exempt` — no credential, any peer: needed before a device has anything.
  * `pair`   — the pairing code is the credential; the handler owns that check,
@@ -153,7 +153,7 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
     return { kind: 'allow' }
   }
   // Why, for the operator: a device that never paired sends nothing; a device paired elsewhere or revoked
-  // sends a token this store does not hold. The class is logged, never the header's value (spec §2).
+  // sends a token this store does not hold. The class is logged, never the header's value.
   const header = input.authorization
   writeLogLine({
     level: 'warn',

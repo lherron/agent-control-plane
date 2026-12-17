@@ -10,7 +10,7 @@ export const MOBILE_DISPLAY_NAME = 'Local ACP'
 export const DEFAULT_MOBILE_BASE_URL = 'http://127.0.0.1:18470'
 
 /**
- * POST /v1/mobile/pair — the token issuance path (spec §1 pair row, §2).
+ * POST /v1/mobile/pair — the token issuance path.
  *
  * The pairing CODE is this route's credential; a bearer is never demanded here,
  * because a device that has not paired has no bearer by definition. Three cases:

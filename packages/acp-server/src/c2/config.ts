@@ -1,6 +1,5 @@
 /**
- * Per-instance configuration of the C2 mobile cards host (T-12207; wire law:
- * hrc-ios `architecture/contracts/C2_MOBILE_CARDS.md` r2.1).
+ * Per-instance configuration of the C2 mobile cards host (T-12207).
  *
  * This is ordinary instance config, not a feature flag: the `/v1/mobile/c2/*`
  * routes always exist, behind the existing mobile gate. The scope allowlist is

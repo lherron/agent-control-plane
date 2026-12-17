@@ -1,5 +1,5 @@
 /**
- * `acp mobile ...` against the real router (spec §4).
+ * `acp mobile ...` against the real router.
  *
  * The point of these routes is that the CLI never writes `mobile-auth.json` — the
  * server does. So the assertions here are about the round trip through HTTP, and

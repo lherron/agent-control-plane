@@ -4,10 +4,9 @@ Agent Control Plane (ACP) is where events become turns for Praesidium. It owns
 gateway surfaces, alongside agents, sessions, jobs, and
 wrkf-backed task lifecycle facades.
 
-The current implementation source of truth is
-[docs/agent-control-plane-current-spec.md](docs/agent-control-plane-current-spec.md).
-Agent/operator runtime rules live in [AGENTS.md](AGENTS.md). Use those documents
-for detailed operational behavior; this README is only the repo entry point.
+The [documentation index](docs/README.md) lists the guides, and
+[architecture/INVARIANTS.md](architecture/INVARIANTS.md) holds the rules the code
+cannot show. Agent/operator runtime rules live in [AGENTS.md](AGENTS.md).
 
 ## Quick Start
 

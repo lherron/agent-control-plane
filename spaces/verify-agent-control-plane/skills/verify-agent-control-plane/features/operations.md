@@ -18,7 +18,6 @@ Source anchors (repo-relative): justfile; .githooks; .github/workflows; launchd.
 - Surface: `file:launchd/com.praesidium.hrc-viewer.plist`
 - Surface: `file:launchd/com.praesidium.log-rotation.plist`
 - Surface: `recipe:advance-producers`
-- Surface: `recipe:architecture-records`
 - Surface: `recipe:build`
 - Surface: `recipe:check`
 - Surface: `recipe:check-cli-surface`

@@ -129,6 +129,10 @@ artifact, not an active request-rate source. Access logging remains explicitly
 opt-in through `ACP_ACCESS_LOG_PATH`; do not infer traffic from that legacy
 filename when the variable is unset.
 
+Request lines for the delivery, system-events and project-timeline reads carry
+`read: "warm"` or `"poll"` and `waitMs`, the time spent parked. Subtract `waitMs`
+from `durationMs` to get the serving time.
+
 ## State databases
 
 Default paths, each overridable by its own `ACP_*_DB_PATH` env var:
@@ -221,6 +225,19 @@ For an event hook, use `event-hook:<agent>/<name>`. Source files live under
 
 For retained ACP job data, see [ACP job history](/docs/agent-control-plane/retained-acp-job-history).
 
+## wrkq webhook
+
+wrkq posts task and workflow events to `POST /v1/webhooks/wrkq`, which feeds the
+Discord work-activity cards. The route answers 400 to any other event family, so the
+subscription on wrkq's root container is narrowed:
+
+```bash
+wrkq container set P-00000 --add-webhook-url <acp>/v1/webhooks/wrkq --webhook-events task,workflow
+```
+
+Do not use `wrkq webhook add`: for a URL that is already registered it removes the
+narrowing.
+
 ## Stale ACP inputs
 
 The input dispatcher reconciles stranded rows before it checks session blockers
@@ -276,7 +293,9 @@ also supported. Other listeners refuse these desktop routes. Harvest remains
 on Taskboard. Wait for a usable ACP snapshot and verify the local and remote
 browser flows before switching the Taskboard reads.
 
-A paired Foundry bearer reads `GET /v1/mobile/fitkit/grid`. Before a usable
+A paired Foundry bearer reads `GET /v1/mobile/fitkit/grid` and
+`/v2/mobile/fitkit/measurements`. These reads use the snapshot and never contact the
+owners. Before a usable
 snapshot the grid returns `503 fitkit_snapshot_unavailable`. After a failed
 project observation it can report retained rows with `stale: true`, the
 latest observation status, and the time of the retained read.

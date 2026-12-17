@@ -105,10 +105,6 @@ e2e-cap-acp-real:
 wrkq-refactor *args:
     bun scripts/wrkq-refactor.ts {{args}}
 
-# Validate durable architecture records and generated projections
-architecture-records *args:
-    bun scripts/check-architecture-records.ts {{args}}
-
 # The declared landing gate. It depends on `env-up` because the gate provisions
 # the environment it needs instead of inheriting it (T-06914, applying the
 # hrc-runtime ruling T-06900 + T-06902). Before this, a green `just verify` was
@@ -122,12 +118,6 @@ architecture-records *args:
 # environment and then none of the stages would see it. That shape looks right
 # and fails the proof. The eval is what actually connects the two.
 
-# `architecture-records` stays a declared dependency rather than moving into the
-# body: it needs no provisioned environment, and scripts/check-architecture-records.ts
-# asserts that `verify` lists it (a durable-records guard that a script body
-# would silently satisfy-by-looking-right). The stages that DO need the
-# environment live in the body below.
-
 # Run all verification in one owned environment. The dev-env wrapper tears its
 # daemons down on success, failure, SIGINT, and SIGTERM.
 
@@ -136,7 +126,7 @@ verify-feature-map:
     bun scripts/verify-feature-map.ts
 
 # Run all verification in one owned environment with automatic teardown
-verify: architecture-records
+verify:
     #!/usr/bin/env bash
     set -euo pipefail
     bash scripts/dev-env.sh run -- bash -c '

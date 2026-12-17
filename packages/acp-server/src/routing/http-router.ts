@@ -79,8 +79,8 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
         const matched = matchRoute(request.method, pathname)
         options?.onRoute?.(matched?.template ?? UNMATCHED_ROUTE)
 
-        // Single enforcement point for the mobile surface (spec §3): one decision
-        // function, shared with the WS upgrade path in `cli.ts`, ahead of the
+        // Single enforcement point for the mobile surface: one decision function,
+        // shared with the WS upgrade path in `acp-listener.ts`, ahead of the
         // route handlers so no handler carries auth code of its own.
         if (mountedRoutesOnly && matched === undefined) return finish(routeNotFound())
         const mobileAuth = authorizeMobileRequest({

@@ -44,6 +44,7 @@ Routes:
 | `GET /v1/mobile/jobhunt/resumes/:jobId/pdf` | http | Forward to Jobhunt `GET /api/hunt/mobile/resumes/:jobId/pdf`. A 200 `application/pdf` passes as bytes. |
 | `GET /v1/mobile/dashboard` | websocket | Session dashboard snapshot + live updates (`dashboard_snapshot` envelope) — this is what gateway-discord itself polls to detect steerable active runs. |
 | `GET /v1/mobile/history` | http | Progressive history / timeline paging. |
+| `GET /v1/mobile/projects` | http | Every wrkq project for the New Session picker: `projects` (sorted slugs) and `shortByProject` (slug to short name, when one is set). |
 | `GET /v1/mobile/dm/targets` | http | DM target discovery. |
 | `POST /v1/mobile/messages/query`, `POST /v1/mobile/messages/dm` | http | Collaboration-ledger query and room-envelope send. |
 | `GET /v1/mobile/messages/watch` | http/ws | Message watch stream. |
@@ -428,7 +429,10 @@ request ID after the project has moved to another open workstream returns
 
 It uses the same v2 document as loopback C2. The workspace and its activity,
 source and covered-task artifact reads do not start a seat. Activity and
-artifact listings page with `cursor` and return `nextCursor`. Source reads
+artifact listings page with `cursor` and return `nextCursor`. Detail v2 with
+`history=paged` returns an exact Done count and the newest timeline page; read
+further with `GET :id/done` and `GET :id/timeline`. A `409 cursor_changed` means
+the thread changed: drop the loaded pages and read the detail again. Source reads
 return up to 4 KiB of UTF-8. Text and image previews return typed bytes up to
 64 KiB and 2 MiB respectively. Larger files return metadata with
 `outcome:"too_large"`.
@@ -642,11 +646,58 @@ the HRC code and detail unchanged plus `stage: "declaration"`,
 
 ### Bearer auth
 
-ACP listens on loopback and the tailnet address. The contract in
-`docs/mobile-surface-bearer-auth-spec.md` defines
-the socket-peer trust boundary, pairing and revocation, and the strict
-Jobhunt and mobile API relay paths. Read the live enforcement setting with
-`acp mobile auth status`.
+ACP listens on loopback and the tailnet address. One function decides every
+`/v*/mobile/*` request, HTTP and WebSocket alike: `authorizeMobileRequest` in
+`packages/acp-server/src/mobile-auth/gate.ts`. Locality comes from the socket
+peer, never from a forwarded header. A new mobile route or API version needs a
+bearer unless the gate lists it as open.
+
+| Class | Routes | Off loopback |
+|---|---|---|
+| `exempt` | `GET /v1/mobile/health`, `GET /v1/mobile/pairing` | Open. A device needs them before it is paired. |
+| `pair` | `POST /v1/mobile/pair` | The pairing code is the credential. |
+| `strict` | Jobhunt, the API relay, app feedback, linked files, thread images, the C2 refresh trace and the Foundry routes | A paired bearer, even with enforcement off. |
+| `bearer` | Everything else | A paired bearer while enforcement is on. |
+
+A missing and an invalid bearer get the same `401 {"ok":false,"code":"unauthorized"}`.
+Loopback callers need no bearer, except on the Foundry routes. Creating a thread
+with `imageUploadIds` follows the strict rule too. `GET /v1/mobile/pairing` must
+never return a pairing code: the route is open, and the iOS app would redeem it.
+
+`acp mobile pairing-code` mints an eight-character code that works once within
+five minutes and voids the previous one. Redeeming it returns the device token
+once; ACP stores only its SHA-256. Tokens do not expire, so revoke a lost device.
+
+```bash
+acp mobile auth status
+acp mobile pairing-code
+acp mobile devices list
+acp mobile devices revoke <deviceId>
+acp mobile auth enable
+acp mobile auth disable
+```
+
+The state is `~/praesidium/var/state/acp-server/mobile-auth.json`, or
+`ACP_MOBILE_AUTH_PATH`. Only the server writes it, and changes apply without a
+restart. Pair a device before enabling enforcement: with none paired, every remote
+client is locked out, so the command refuses without `--force`. Test an enforcement
+change over HTTP and WebSocket, on `/v1` and `/v2`, from the tailnet with and
+without a token. Gateway-discord connects to the first `ACP_HOST` entry, so keep
+that entry loopback.
+
+`--scope` limits a device to one API. `api:signal-dial` reaches that relay and the
+project's app feedback. `api:foundry-ui` reaches the Foundry routes and its app
+feedback, and is checked on loopback too; a full bearer cannot use the Foundry
+routes. Other mobile paths return `403 {"ok":false,"code":"scope_denied"}`. When
+the app sends `expectedScope` with its code, a mismatch returns 401 and leaves the
+code usable.
+
+Refusals are logged as `mobile.unauthorized`, with the credential class `absent`,
+`malformed` or `invalid`, or as `mobile.scope_denied`. Tokens are never logged.
+
+There are no user accounts, per-route roles or token rotation, and Tailscale
+provides the encryption. Keep the acp-viewer dev server off the tailnet: it proxies
+`/v1` from loopback, so a remote browser would count as a local caller.
 
 `GET /v1/mobile/sessions/:hostSessionId/attach-info`
 (`packages/acp-server/src/handlers/mobile-attach-info.ts`) requires a loopback

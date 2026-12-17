@@ -38,7 +38,6 @@ const baselineRel = join('scripts', 'fixtures', 'public-surface', 'acp-public-su
 const docRels = [
   'README.md',
   'docs/ACP_JOBS_TASKS_USAGE.md',
-  'docs/agent-control-plane-current-spec.md',
   'packages/acp-cli/README.md',
   'packages/acp-server/README.md',
   'tests/fixtures/mobile/gateway-ios-smoke.md',
@@ -335,11 +334,6 @@ function addRootReadmeFloorViolations(text: string, violations: Violation[]): vo
       label: 'repository map',
       ok: /^## Repository Map$/m.test(text),
       fix: 'Add a Repository Map section.',
-    },
-    {
-      label: 'current spec link',
-      ok: text.includes('docs/agent-control-plane-current-spec.md'),
-      fix: 'Link the current implementation spec as source of truth.',
     },
     {
       label: 'agent rules link',

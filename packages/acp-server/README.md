@@ -27,6 +27,11 @@ Environment variables:
 - `ACP_PORT` — defaults to `18470`
 - `ACP_ACTOR` — defaults to `WRKQ_ACTOR` or `acp-server`
 - `WRKF_BIN` — defaults to `wrkf`
+- `WRKF_HOOK_CATALOG` — required wrkf hook catalog path. The launchd server uses the empty
+  `config/wrkf-hook-catalog.json`; replace that file to add hooks.
+- `ACP_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS`,
+  `ACP_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS`, `ACP_INPUT_QUEUE_LEASE_TIMEOUT_MS`
+  — how long a dispatch, a pending run and a queue lease may stall before recovery
 - `ACP_WRKF_DISABLED` — set `1` or `true` to bypass wrkf startup in local dev/test
 
 The full locator precedence is `--wrkq-db`, `--wrkq-db-path`, `ACP_WRKQ_DB`,
@@ -38,6 +43,21 @@ Check wrkf availability through the running server:
 ```bash
 curl -sS http://127.0.0.1:18470/v1/wrkf/ping
 ```
+
+## wrkq read endpoints
+
+These read wrkq through the shared client and change nothing.
+
+- `GET /v1/wrkq/tasks` — task summaries, newest update first. Filters: `project`,
+  `path`, `state`, `limit` (100, at most 200), `sort`, `direction`, `recursive`
+  and `cursor`.
+- `GET /v1/wrkq/tasks/:taskId` — one task with its relations and latest comments
+  (`comments`, 5 by default, at most 25).
+- `GET /v1/wrkq/projects/:project/timeline` — the project timeline. A fresh read is
+  newest first, and `turn.*` entries need `allTypes=true`. To follow it, read once
+  with `tail=true` and no cursor, then send that cursor with `tail=true` and
+  `waitMs` (at most 25000). A wait can return no entries; continue from the
+  returned cursor.
 
 ## Workflow endpoints
 

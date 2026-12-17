@@ -18,19 +18,14 @@ describe('wrkq locator static surfaces', () => {
     expect(plist).not.toContain('rpc://mini')
   })
 
-  test('README and current spec document canonical locators, path-only compatibility, and no WRKF selector', () => {
-    for (const path of [
-      'packages/acp-server/README.md',
-      'docs/agent-control-plane-current-spec.md',
-    ]) {
-      const contents = readRepoFile(path)
-      expect(contents, path).toContain('WRKQ_DB')
-      expect(contents, path).toContain('ACP_WRKQ_DB')
-      expect(contents, path).toContain('WRKQ_DB_PATH')
-      expect(contents, path).toContain('path-only')
-      expect(contents, path).toContain('rpc://')
-      expect(contents, path).not.toContain('WRKF_DB_PATH')
-    }
+  test('README documents canonical locators, path-only compatibility, and no WRKF selector', () => {
+    const contents = readRepoFile('packages/acp-server/README.md')
+    expect(contents).toContain('WRKQ_DB')
+    expect(contents).toContain('ACP_WRKQ_DB')
+    expect(contents).toContain('WRKQ_DB_PATH')
+    expect(contents).toContain('path-only')
+    expect(contents).toContain('rpc://')
+    expect(contents).not.toContain('WRKF_DB_PATH')
   })
 
   test.skipIf(isSourceLinkedCheckout())(
