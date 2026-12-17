@@ -1,4 +1,4 @@
-import { stopC2Service } from './c2/cards.js'
+import { existingC2Service, stopC2Service } from './c2/cards.js'
 import { ensureC2Service } from './c2/controller-host.js'
 import { startThreadSweep } from './c2/thread-sweep.js'
 import { type AcpServerDeps, type ResolvedAcpServerDeps, resolveAcpServerDeps } from './deps.js'
@@ -29,12 +29,18 @@ export function createAcpServer(deps: AcpServerDeps): AcpServer {
     return matchParamRoute(paramRoutes, method, pathname)
   }
 
+  let closing: Promise<void> | undefined
+  async function close() {
+    await existingC2Service(resolvedDeps)?.drain()
+    stopExpiry()
+    stopThreadSweep()
+    stopC2Service(resolvedDeps)
+  }
   return {
     ...createHttpRouter(resolvedDeps, matchRoute),
-    async close(): Promise<void> {
-      stopExpiry()
-      stopThreadSweep()
-      stopC2Service(resolvedDeps)
+    close() {
+      closing ??= close()
+      return closing
     },
   }
 }

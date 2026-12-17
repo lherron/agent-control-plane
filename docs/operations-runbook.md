@@ -36,10 +36,14 @@ env in the ACP plist tell `acp-server` to spawn real HRC client paths against
 the locally-running HRC daemon.
 
 `acp server restart` (`packages/acp-cli/src/server-runtime.ts#runServerCommand`)
-detects whether the process is launchd-supervised. If it
-is (the normal case here), it runs the equivalent of
-`launchctl kickstart -k <serviceTarget>` and returns — launchd owns the
-process lifecycle, so a plain `acp server stop` under launchd supervision is
+detects whether the process is launchd-supervised. For a loaded job it signals the old process with
+`launchctl kill SIGTERM` so ACP can finish card actions for up to 10 seconds.
+After 13 seconds with the same PID it warns and falls back to
+`launchctl kickstart -k`. A direct forced kickstart normally allows only five
+seconds on max3. Use `acp server restart` for routine restarts. If KeepAlive
+hasn't started a replacement, ACP requests a plain kickstart. Success requires
+`/health` to report a new PID matching the loaded job within 15 seconds.
+A plain `acp server stop` under launchd supervision is
 refused with a pointer to `launchctl unload -w ~/Library/LaunchAgents/<label>.plist` for a real stop. If it is **not**
 launchd-supervised (e.g. a manual foreground/daemon run for dev), `restart`
 stops the tracked process by pid file and re-daemonizes it directly.
@@ -70,8 +74,8 @@ plist's `EnvironmentVariables` dict (`ACP_HOST`, `ACP_PORT`,
 `ACP_RUNTIME_DIR`, `ACP_LOG_PATH`,
 `ACP_REAL_HRC_LAUNCHER`, `HRC_RUNTIME_DIR`, `HRC_STATE_DIR`, `ASP_AGENTS_ROOT`,
 `ASP_HOME`, `ASP_PROJECT`, job-flow-exec allowlist vars, etc.). These are
-runtime contracts — do not rename them casually. `acp server restart` only
-kickstarts the loaded job, which does not re-read the plist: an env or path
+runtime contracts — do not rename them casually. `acp server restart`
+restarts the loaded job without re-reading the plist. An env or path
 change in the installed plist takes effect only after a launchd
 bootout/bootstrap of `com.praesidium.acp-server`.
 

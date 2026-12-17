@@ -55,14 +55,44 @@ function attach(config: AcpC2Config, source: CardSource, log: CacheArgs[3]) {
   )
   const roots = config.artifactRoots ?? defaultArtifactRoots()
   snapshots.start()
+  const running = new Set<Promise<C2HttpResult>>()
+  let draining = false
+  async function drain() {
+    draining = true
+    if (!running.size) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        // Let the router hand completed responses back to Bun before closing TCP.
+        Promise.allSettled(running).then(
+          () => new Promise<void>((resolve) => setImmediate(resolve))
+        ),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 10_000)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   return {
+    drain,
     snapshot: snapshots.snapshot,
     memberCards: source.memberCards,
     reconcile: source.reconcile,
     async act(raw: unknown) {
-      const result = await source.act(raw)
-      if (result.status !== 400) snapshots.refreshInBackground()
-      return result
+      // The same request may already have reached its owner. The phone reconciles
+      // home_unavailable, whereas not_submitted would be a definitive refusal.
+      if (draining) return { status: 503, body: { ok: false, code: 'home_unavailable' } }
+      const pending = source.act(raw)
+      running.add(pending)
+      try {
+        const result = await pending
+        if (result.status !== 400 && !draining) snapshots.refreshInBackground()
+        return result
+      } finally {
+        running.delete(pending)
+      }
     },
     async threadCards(...args: Parameters<CardSource['threadCards']>) {
       const results = await source.threadCards(...args)

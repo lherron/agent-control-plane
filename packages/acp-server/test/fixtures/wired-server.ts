@@ -96,6 +96,7 @@ export async function withWiredServer<T>(
   try {
     return await run(fixture)
   } finally {
+    await server.close?.()
     stateStore.close()
     coordStore.close()
     interfaceStore.close()

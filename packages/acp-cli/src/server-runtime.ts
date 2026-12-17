@@ -240,6 +240,7 @@ export async function execProcess(argv: string[]): Promise<{
     stderr: 'pipe',
     stdin: 'ignore',
     env: { ...process.env, PRAESIDIUM_CALLER: 'acp-cli' },
+    ...(argv[0] === 'launchctl' && { timeout: 15_000, killSignal: 'SIGKILL' as const }),
   })
 
   const [stdout, stderr, exitCode] = await Promise.all([
@@ -288,6 +289,52 @@ export async function launchctlKickstart(
       `launchctl kickstart failed (exit ${result.exitCode})${detail ? `: ${detail}` : ''}`
     )
   }
+}
+
+async function launchdPid(owner: LaunchdOwner) {
+  const result = await execProcess(['launchctl', 'print', owner.serviceTarget])
+  if (result.exitCode !== 0)
+    throw new CliServerError(`Cannot inspect ${owner.serviceTarget}: ${result.stderr.trim()}`)
+  const pid = /^\s*pid = (\d+)$/m.exec(result.stdout)?.[1]
+  return pid ? Number(pid) : undefined
+}
+
+async function restartLaunchd(owner: LaunchdOwner, args: readonly string[]) {
+  const { host, port } = resolveStatusEndpoint(args)
+  const health = `http://${formatHostForUrl(host)}:${port}/health`
+  const old = await launchdPid(owner)
+  if (old !== undefined) {
+    // kickstart -k grants only five seconds here. Signal the loaded job
+    // without starting launchd's forced termination countdown.
+    const term = await execProcess(['launchctl', 'kill', 'SIGTERM', owner.serviceTarget])
+    if (term.exitCode !== 0 && (await launchdPid(owner)) === old)
+      throw new CliServerError(`Cannot signal ${owner.serviceTarget}: ${term.stderr.trim()}`)
+    if (
+      !(await waitForCondition(() => !isLiveProcess(old), 13_000)) &&
+      (await launchdPid(owner)) === old
+    ) {
+      process.stderr.write(
+        `acp: pid ${old} still running after 13s, falling back to launchctl kickstart -k\n`
+      )
+      await launchctlKickstart(owner, { kill: true })
+    }
+  }
+  // KeepAlive may already have replaced the process. A plain kickstart
+  // starts an inactive service and leaves a concurrent start alone.
+  if ((await launchdPid(owner)) === undefined) await launchctlKickstart(owner)
+  const started = await waitForCondition(async () => {
+    const pid = await launchdPid(owner)
+    if (pid === undefined || pid === old) return false
+    try {
+      const response = await fetch(health, { signal: AbortSignal.timeout(500), redirect: 'error' })
+      const body = (await response.json()) as { ok?: boolean; pid?: number; service?: string }
+      return response.ok && body.ok === true && body.service === 'acp-server' && body.pid === pid
+    } catch {
+      return false
+    }
+  }, 15_000)
+  if (!started)
+    throw new CliServerError(`No new ${owner.serviceTarget} PID serving ${health} within 15s`)
 }
 
 function resolveStatusEndpoint(args: readonly string[]): {
@@ -561,6 +608,7 @@ async function serverForeground(args: readonly string[]): Promise<void> {
         return
       }
       shuttingDown = true
+      await server?.closeServer()
       await gateway?.stop()
       await server?.shutdown()
       try {
@@ -746,7 +794,7 @@ export async function runServerCommand(args: string[]): Promise<void> {
   if (command === 'restart') {
     const owner = await detectLaunchdOwner()
     if (owner !== null) {
-      await launchctlKickstart(owner, { kill: true })
+      await restartLaunchd(owner, rest)
       process.stderr.write(`acp: launchd service restarted via ${owner.serviceTarget}\n`)
       return
     }

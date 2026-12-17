@@ -53,6 +53,7 @@ function toPrincipalRef(actor: string): string {
 const ACP_SERVER_VERSION = '0.1.0'
 
 export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
+  closeServer(): Promise<void>
   shutdown(): Promise<void>
   startupConfig: Record<string, unknown>
   commitWaker: CommitWaker | undefined
@@ -272,12 +273,16 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   return {
     startupConfig: formatStartupConfig(options),
     commitWaker: wrkfLifecycle.commitWaker,
+    async closeServer() {
+      await acpServer.close?.()
+    },
     async shutdown(): Promise<void> {
       if (closed) {
         return
       }
 
       closed = true
+      await acpServer.close?.()
       if (wakeDispatcher !== undefined) {
         await wakeDispatcher.stop()
       }
