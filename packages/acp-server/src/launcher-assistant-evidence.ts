@@ -148,8 +148,9 @@ export async function readCompletedAssistantMessageAfterSeq(options: {
 }
 
 /**
- * The completed assistant reply for a headless run, keyed by run id (no
- * evidence-origin filter, as the SQL had none). Read failures yield undefined.
+ * The completed assistant reply for a headless run, keyed by run id. Call it only
+ * once that run has ended: it keeps rows with an evidence origin, because a
+ * finished run's reply may have been recorded late. Read failures yield undefined.
  */
 export async function readCompletedAssistantMessageFromHrcEvents(
   hrc: HrcRouteReader,

@@ -14,6 +14,8 @@
  */
 import type { SessionRef } from 'agent-scope'
 
+import { hasHrcEvidenceOrigin } from './hrc-evidence-origin.js'
+
 /** One `/v1/events` or `/v1/events/tail` row, as far as ACP reads it. */
 export type HrcEventRow = {
   hrcSeq: number
@@ -146,11 +148,6 @@ export interface HrcRouteReader {
   readActiveHostSessionId(sessionRef: SessionRef): Promise<string | undefined>
 }
 
-/** True when a row carries any evidence origin (history, never current work). */
-export function isRetainedEvent(event: { evidenceOrigin?: unknown }): boolean {
-  return event.evidenceOrigin !== undefined && event.evidenceOrigin !== null
-}
-
 /** Re-check the event selectors a query sent on one returned row. */
 export function eventMatches(event: HrcEventRow, query: HrcEventSelectors): boolean {
   if (query.runId !== undefined && event.runId !== query.runId) return false
@@ -159,6 +156,6 @@ export function eventMatches(event: HrcEventRow, query: HrcEventSelectors): bool
   if (query.laneRef !== undefined && event.laneRef !== query.laneRef) return false
   if (query.generation !== undefined && event.generation !== query.generation) return false
   if (query.eventKind !== undefined && !query.eventKind.includes(event.eventKind)) return false
-  if (query.liveOnly === true && isRetainedEvent(event)) return false
+  if (query.liveOnly === true && hasHrcEvidenceOrigin(event)) return false
   return true
 }

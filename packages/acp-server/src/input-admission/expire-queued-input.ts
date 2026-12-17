@@ -2,6 +2,7 @@ import type { InputQueueItem } from 'acp-core'
 import type { HrcLifecycleEvent, HrcSessionRecord } from 'hrc-core'
 
 import type { ResolvedAcpServerDeps } from '../deps.js'
+import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
 import { admissionStatusForQueueStatus } from './admission-status.js'
 import { recordInputAdmissionEvent } from './input-admission-events.js'
 
@@ -67,7 +68,7 @@ export function expireInputOnGenerationBump(
   event: HrcLifecycleEvent
 ): void {
   if (
-    event.evidenceOrigin === 'retained' ||
+    hasHrcEvidenceOrigin(event) ||
     event.generation <= 1 ||
     (event.eventKind !== 'session.created' && event.eventKind !== 'session.rotated')
   )
