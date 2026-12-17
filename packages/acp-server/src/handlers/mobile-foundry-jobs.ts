@@ -80,6 +80,7 @@ function projectRun(value: unknown) {
   }
 }
 
+// The phone gets named fields only, so raw diagnostics and event payloads never leave this node.
 function projectJob(value: unknown) {
   const job = record(value)
   const kind = job['kind']

@@ -672,7 +672,7 @@ once; ACP stores only its SHA-256. Tokens do not expire, so revoke a lost device
 acp mobile auth status
 acp mobile pairing-code
 acp mobile devices list
-acp mobile devices revoke <deviceId>
+acp mobile devices revoke --device <deviceId>
 acp mobile auth enable
 acp mobile auth disable
 ```

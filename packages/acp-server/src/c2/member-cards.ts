@@ -22,6 +22,7 @@ type MemberCardsBatch = {
   entries: ReturnType<typeof wireEntry>[]
   feed: MarkedFeedItem[]
 }
+// The marker only tells the client which thread to open. It grants nothing: the answer is checked again on send.
 type MarkedFeedItem = ReturnType<typeof wireItem> & { ordinaryThreadAsk?: { threadId: string } }
 
 type WireSnapshot = Pick<ReturnType<typeof toWire>, 'entries' | 'feed'>
