@@ -1,4 +1,5 @@
 import type { WorkClient } from '@wrkq/client'
+import { writeLogLine } from 'acp-core'
 import { formatScopeHandle, formatScopeRef, parseScopeHandle, parseScopeRef } from 'agent-scope'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
 import { callWorkstreamSeats } from '../seat-restart-client.js'
@@ -14,6 +15,7 @@ import {
 } from './thread-records.js'
 import { liveRuntimes } from './thread-status.js'
 import { taskRecord } from './thread-task-reports.js'
+import { normalizeAt } from './thread-timeline.js'
 import { taskProject } from './thread-workspace-timeline.js'
 
 async function assignments(work: WorkClient, task: string) {
@@ -45,7 +47,7 @@ async function taskSeats(deps: ThreadsDeps, work: WorkClient, threadId: string, 
     (deps.workstreamSeats ?? callWorkstreamSeats)(threadId),
     assignments(work, task.id),
   ])
-  if (roster.reason) return null
+  if (roster.reason) throw new Error(roster.reason)
   const scopes = new Set(roles.keys())
   if (task.claimedScope) scopes.add(task.claimedScope)
   const seats = new Map<string, Record<string, unknown>>()
@@ -116,7 +118,22 @@ export async function workspaceTask(
   const [view, projects, seats] = await Promise.all([
     unlessMissing(work.call<TaskView>('wrkq.task.catView', { task: id, includeComments: true })),
     loadWrkqProjectRegistry(work),
-    taskSeats(deps, work, thread.id, task).catch(() => null),
+    taskSeats(deps, work, thread.id, task).catch((error: unknown) => {
+      writeLogLine(
+        {
+          level: 'warn',
+          component: 'acp-c2',
+          event: 'thread.task.seats.unavailable',
+          data: {
+            threadId: thread.id,
+            taskId: id,
+            reason: error instanceof Error ? error.message : String(error),
+          },
+        },
+        'stdout'
+      )
+      return null
+    }),
   ])
   if (view?.id !== id) throw missing
   const comments = view.comments ?? []
@@ -152,7 +169,7 @@ export async function workspaceTask(
           .map((c) => ({
             id: c.id,
             author: c.principal_ref ?? null,
-            at: c.created_at,
+            at: normalizeAt(c.created_at),
             body: c.body,
           })),
       },
