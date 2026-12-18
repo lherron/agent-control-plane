@@ -24,22 +24,25 @@ The historical records can contain private application data. Inspect a
 restricted archive copy. Existing interface bindings and their provenance live
 in the separate ACP interface database.
 
-Run this query against an archive to list run metadata. The same query with
-`-csv` exports a CSV file.
+This query lists every archived run. When the job definition is missing,
+`project_id`, `agent_id` and `slug` are null. Use `job_id` to group those runs.
+For CSV output, replace `-column` with `-csv` and redirect stdout to a
+restricted file.
 
 ```bash
-sqlite3 -readonly -header -column /path/to/archived/acp-jobs.db <<'SQL'
-SELECT j.project_id, j.agent_id, j.slug, r.job_run_id, r.status,
+sqlite3 -readonly -column -header /path/to/archived/acp-jobs.db <<'SQL'
+SELECT j.project_id, j.agent_id, j.slug, r.job_id, r.job_run_id, r.status,
        r.triggered_at, r.completed_at, r.error_code
-FROM job_runs AS r JOIN jobs AS j USING (job_id)
+FROM job_runs AS r LEFT JOIN jobs AS j USING (job_id)
 ORDER BY r.triggered_at DESC, r.job_run_id;
 SQL
 ```
 
-Before ACP activation, its operator takes a consistent archive using SQLite's
-online backup API, checks it with `PRAGMA quick_check`, and records run counts.
-The tested helper and filterable export query are in the T-15190 task
-artifacts. Keep the source database and existing backups until the owners
+During the jobs retirement, the operator archived the database with SQLite's
+online backup API, checked it with `PRAGMA quick_check`, and recorded run counts.
+The ACP jobs retirement task (T-15190) contains `archive-jobs.py` and
+`history-runs.sql`. The latter only returns runs with matching job definitions.
+Keep the source database and existing backups until the owners
 approve retention changes. Recover history into a separate scratch location
 for investigation. Any prior-runtime redeployment requires ACP and kernel
 owners to coordinate execution ownership and producer routing.
