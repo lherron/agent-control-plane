@@ -28,8 +28,9 @@ scopes and renders agent activity and lifecycle events back into Discord.
    `channel:<id>` / `thread:<id>`) and looked up in an in-memory
    `BindingIndex`, refreshed on a fixed interval
    (`DEFAULT_BINDINGS_REFRESH_MS` = 120s, overridable with
-   `ACP_BINDINGS_REFRESH_MS`) and on lookup miss. No binding, no
-   ingest — the message is silently ignored.
+   `ACP_BINDINGS_REFRESH_MS`). The gateway also refreshes on a miss or
+   when a thread matches only its parent binding. It silently ignores
+   messages that still have no binding.
 3. **Keyword routing** (`keywords.ts`): a leading `nt <prompt>` in a bound
    channel starts a new Discord thread scoped to its own session lane
    (`buildDiscordThreadLaneRef`) and auto-creates a thread-scoped interface
@@ -50,16 +51,13 @@ scopes and renders agent activity and lifecycle events back into Discord.
    `acp-server` host, with `idempotencyKey: discord:message:<messageId>`,
    the `source` (gatewayId, conversationRef, threadRef, messageRef,
    authorRef), `content`, optional `intent`, and any attachments.
-7. On success, a response whose `currentState` names a collaboration-ledger
-   route keeps the placeholder as the live surface until ledger human egress
-   (below) replaces it with the correlated notice. Otherwise the response's
-   `runId` (if present) is bound to the
-   placeholder, which then tracks the run via the live SSE subscription
-   (step below). `admission.kind` of `accepted_in_flight` or
-   `admission_pending` becomes a Discord notice; `rejected` fails the
-   placeholder with the rejection reason. A thrown fetch or non-2xx response
-   fails the placeholder visibly rather than leaving a stale
-   `⏳ Processing` forever.
+7. If `currentState.delivery` is `collaboration_ledger`, the placeholder
+   shows live progress until ledger egress replaces it with the correlated
+   notice. Without ledger egress the gateway deletes that placeholder.
+   For other routes, the gateway binds a returned `runId` to the placeholder
+   for live progress. With no run ID, `accepted_in_flight` and
+   `admission_pending` produce notices and `rejected` displays the reason.
+   A failed fetch or non-2xx response also displays an error.
 
 ## Outbound flow: agent activity → Discord
 
@@ -74,7 +72,7 @@ Three parallel outbound paths exist:
   the initial empty page without a second scan; a commit causes one re-read.
   Omitting `waitMs` keeps the immediate response for external clients.
 - **Live per-run progress** (`SessionEventsManager` + `runLiveSubscription`):
-  for every active interface binding, the gateway opens an NDJSON SSE
+  for each distinct session ref among active bindings, the gateway opens an NDJSON
   subscription to `GET /v1/session-refs/events?sessionRef=...&follow=true`
   on its own host, reconnecting with exponential backoff
   (1s → 5s cap) on stream close. Live HRC lifecycle events
@@ -125,11 +123,12 @@ Dispatch by kind:
   (`ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID`), rendered by
   `buildWorkActivityCard` (`work-activity.ts`).
 
-Both channels are **host config, not interface bindings** — the binding
-store is never consulted for this egress, and the cursor primes to the
-current tail on (re)start so a restart never floods a channel with
-historical events (best-effort near-real-time; events emitted while the
-gateway is down are skipped, not backfilled). Full design:
+Both channels come from host config. Lifecycle cards bypass the binding
+store. On startup, `primeSystemEventsCursor` normally uses the highest
+event ID, skipping events emitted during downtime. If the initial read
+fails, the gateway logs `gw.jobruns.prime_failed` and starts at zero,
+so historical cards can reappear. The cursor advances before each card
+post, so a failed post does not block later events. Full design:
 `docs/discord-event-architecture.md` in the repo (the invariant: the
 system-events store is an **immutable observer projection, never
 authority** — a failed/duplicate/slow card post must never change
@@ -171,9 +170,12 @@ To validate the round trip end to end:
      --scope-ref agent:<agent>:project:<project>:task:<task> \
      --lane-ref main --json
    ```
-2. Send via `virtu-send.sh` (or `acp send --scope-ref ... --lane-ref main`
+2. Send a unique prompt via `virtu-send.sh` (or `acp send --scope-ref ... --lane-ref main`
    for non-Discord-shaped input).
-3. Confirm the ACP session/run picked it up:
+3. For ledger delivery, check the target seat’s room with
+   `prae room history <roomKey> --json`.
+   Match the prompt and recipient to the intended seat. This route creates
+   no ACP run. For a new ACP run, check the session history instead:
    ```bash
    acp session resolve --scope-ref <scopeRef> --lane-ref main --json
    acp session runs --session <sessionId> --json
@@ -186,9 +188,12 @@ To validate the round trip end to end:
      | jq -r '.[] | {author: .author.username, ts: .timestamp, content}'
    ```
 
-The run's `metadata.meta.interfaceSource.bindingId` is the authoritative
-proof a specific binding routed the inbound message — match it against the
-binding created in step 1. Per repo policy (AGENTS.md "Discord Gateway
+For a new run, match `metadata.meta.interfaceSource.bindingId` to the binding
+created in step 1. For either route, `interface-messages.ts` records the
+binding ID and Discord message ref in `interfaceStore.messageSources` before
+admission. Room history alone cannot prove which binding was used.
+
+Per repo policy (AGENTS.md "Discord Gateway
 Validation"), any change to Discord gateway behavior requires this kind of
 real-Discord smoke; mocked/fake Discord clients only count for automated
 tests, never as the manual validation step.
