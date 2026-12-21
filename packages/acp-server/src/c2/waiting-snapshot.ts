@@ -1,5 +1,17 @@
 import type { C2WireBody, WireEntry as Entry, WireItem as FeedItem } from './card-wire.js'
 
+const RECENT_SETTLED_MS = 72 * 60 * 60 * 1000
+const VESTA_PRINCIPAL = 'agent:vesta'
+
+function isRecentSettled(item: FeedItem, now: number): boolean {
+  if (item.state !== 'closed' || item.close === undefined) return false
+  const closedAt = Date.parse(item.close.at)
+  if (Number.isNaN(closedAt) || now - closedAt > RECENT_SETTLED_MS) return false
+  const { cause, by } = item.close
+  if (cause === 'answered' || cause === 'decided') return true
+  return (cause === 'stale' || cause === 'duplicate') && by === VESTA_PRINCIPAL
+}
+
 function hasEntryFence(item: FeedItem, entry: Entry): boolean {
   return (
     item.key?.sessionRef === entry.key.sessionRef &&
@@ -16,14 +28,23 @@ function rowKey(sessionRef: string, rowId: string): string {
 }
 
 /** Select whole feed items from one observation. Live entries stay intact for action submission. */
-export function waitingFeed(body: C2WireBody, retained: ReadonlySet<string>): FeedItem[] {
+export function waitingFeed(
+  body: C2WireBody,
+  retained: ReadonlySet<string>,
+  now = Date.now()
+): FeedItem[] {
   const entries = new Map(body.entries.map((entry) => [entry.seat.sessionRef, entry]))
   const liveRows = new Map<string, { item: FeedItem; row: Entry['rows'][number] }>()
   const selected = new Set<FeedItem>()
   for (const item of body.feed) {
     const { sessionRef } = item.seat
     // Every open answerable sibling in a batch is already selected by its own flag.
-    if (item.waiting || item.answerable || retained.has(`${sessionRef}#${item.itemId}`)) {
+    if (
+      item.waiting ||
+      item.answerable ||
+      retained.has(`${sessionRef}#${item.itemId}`) ||
+      isRecentSettled(item, now)
+    ) {
       selected.add(item)
     }
 

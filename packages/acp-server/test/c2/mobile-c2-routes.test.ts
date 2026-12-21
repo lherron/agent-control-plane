@@ -564,4 +564,198 @@ describe('rev 5 feed (timeline-feed r3.1 §2.10)', () => {
       ])
     })
   })
+
+  test('view=waiting carries 72h settled items (answered, decided, Vesta stale/duplicate) and omits excluded or older closes', async () => {
+    const now = Date.now()
+    const isoAgo = (hours: number) => new Date(now - hours * 3600_000).toISOString()
+    const recentFirst = isoAgo(24)
+    const oldFirst = isoAgo(96)
+    const recentClose = isoAgo(2)
+    const oldClose = isoAgo(73)
+
+    const seedClosed = (
+      fake: Parameters<NonNullable<Parameters<typeof withC2Acp>[1]>['beforeBoot']>[0],
+      scopeRef: string,
+      id: string,
+      body: Record<string, unknown>
+    ) => {
+      fake.put({
+        scopeRef,
+        subject: 'seat',
+        ns: 'c2',
+        kind: 'item',
+        id,
+        body: { v: 1, state: 'closed', ...body },
+        by: 'system:c2-controller',
+      })
+    }
+
+    await withC2Acp(
+      async (acp) => {
+        const { status: fullStatus, body: full } = await acp.getJson<
+          Snapshot & { feed: FeedItem[] }
+        >(SNAPSHOT)
+        const { status: waitStatus, body: waiting } = await acp.getJson<
+          Snapshot & { feed: FeedItem[] }
+        >(`${SNAPSHOT}?view=waiting`)
+        expect(fullStatus).toBe(200)
+        expect(waitStatus).toBe(200)
+
+        // All 12 seeded closed items are present in the full 7-day feed.
+        const fullIds = new Set(full.feed.map((i) => i.itemId))
+        for (const id of [
+          'r:ans-recent@1',
+          'd:dec-recent',
+          'r:stale-vesta@1',
+          'r:dup-vesta@1',
+          'r:withdrawn-recent@1',
+          'r:deleted-recent@1',
+          'b:moved-on-recent',
+          'b:carded-recent',
+          'r:stale-other@1',
+          'r:dup-other@1',
+          'r:ans-old@1',
+          'd:dec-old',
+        ]) {
+          expect(fullIds.has(id)).toBe(true)
+        }
+
+        const waitingClosed = waiting.feed.filter((i) => i.state === 'closed')
+        expect(waitingClosed.map((i) => i.itemId).sort()).toEqual([
+          'd:dec-recent',
+          'r:ans-recent@1',
+          'r:dup-vesta@1',
+          'r:stale-vesta@1',
+        ])
+
+        // Whole items as they are in the full feed; counts, entries, revision, answerability unchanged.
+        const fullById = new Map(full.feed.map((i) => [i.itemId, i]))
+        for (const item of waitingClosed) {
+          expect(item).toEqual(fullById.get(item.itemId)!)
+          expect(item.answerable).toBe(false)
+          expect(item.waiting).toBe(false)
+        }
+        expect(waiting.counts).toEqual(full.counts)
+        expect(waiting.entries).toEqual(full.entries)
+        expect(waiting.revision).toBe(full.revision)
+      },
+      {
+        beforeBoot: (fake) => {
+          seedClosed(fake, SEAT, 'r:ans-recent@1', {
+            kind: 'row',
+            rowId: 'ans-recent',
+            rowGoneAt: recentClose,
+            firstSeenAt: recentFirst,
+            ask: 'Recent answered?',
+            close: { cause: 'answered', at: recentClose, by: 'agent:lance' },
+            answer: {
+              text: 'Yes',
+              by: 'agent:lance',
+              at: recentClose,
+              recommended: true,
+              edited: false,
+            },
+          })
+          seedClosed(fake, VESTA, 'd:dec-recent', {
+            kind: 'decided',
+            firstSeenAt: recentClose,
+            seat: SEAT,
+            ask: 'Recent decided?',
+            decision: 'Shipped by Vesta.',
+            close: { cause: 'decided', at: recentClose, by: 'agent:vesta' },
+          })
+          seedClosed(fake, SEAT, 'r:stale-vesta@1', {
+            kind: 'row',
+            rowId: 'stale-vesta',
+            rowGoneAt: recentClose,
+            firstSeenAt: recentFirst,
+            ask: 'Recent stale by vesta?',
+            close: { cause: 'stale', at: recentClose, by: 'agent:vesta', why: 'stale: done' },
+          })
+          seedClosed(fake, SEAT, 'r:dup-vesta@1', {
+            kind: 'row',
+            rowId: 'dup-vesta',
+            rowGoneAt: recentClose,
+            firstSeenAt: recentFirst,
+            ask: 'Recent duplicate by vesta?',
+            close: {
+              cause: 'duplicate',
+              at: recentClose,
+              by: 'agent:vesta',
+              why: 'duplicate of x',
+            },
+          })
+          seedClosed(fake, SEAT, 'r:withdrawn-recent@1', {
+            kind: 'row',
+            rowId: 'withdrawn-recent',
+            rowGoneAt: recentClose,
+            firstSeenAt: recentFirst,
+            ask: 'Withdrawn?',
+            close: { cause: 'withdrawn', at: recentClose },
+          })
+          seedClosed(fake, SEAT, 'r:deleted-recent@1', {
+            kind: 'row',
+            rowId: 'deleted-recent',
+            rowGoneAt: recentClose,
+            firstSeenAt: recentFirst,
+            ask: 'Deleted?',
+            close: { cause: 'deleted', at: recentClose },
+          })
+          seedClosed(fake, SEAT, 'b:moved-on-recent', {
+            kind: 'basic',
+            firstSeenAt: recentFirst,
+            attentionAt: recentFirst,
+            excerpt: 'Moved on',
+            close: { cause: 'moved_on', at: recentClose },
+          })
+          seedClosed(fake, SEAT, 'b:carded-recent', {
+            kind: 'basic',
+            firstSeenAt: recentFirst,
+            attentionAt: recentFirst,
+            excerpt: 'Carded',
+            close: { cause: 'carded', at: recentClose },
+          })
+          seedClosed(fake, SEAT, 'r:stale-other@1', {
+            kind: 'row',
+            rowId: 'stale-other',
+            rowGoneAt: recentClose,
+            firstSeenAt: recentFirst,
+            ask: 'Stale by non-vesta?',
+            close: { cause: 'stale', at: recentClose, by: 'agent:smokey', why: 'stale: other' },
+          })
+          seedClosed(fake, SEAT, 'r:dup-other@1', {
+            kind: 'row',
+            rowId: 'dup-other',
+            rowGoneAt: recentClose,
+            firstSeenAt: recentFirst,
+            ask: 'Duplicate without vesta?',
+            close: { cause: 'duplicate', at: recentClose },
+          })
+          seedClosed(fake, SEAT, 'r:ans-old@1', {
+            kind: 'row',
+            rowId: 'ans-old',
+            rowGoneAt: oldClose,
+            firstSeenAt: oldFirst,
+            ask: 'Older than 72h answered?',
+            close: { cause: 'answered', at: oldClose, by: 'agent:lance' },
+            answer: {
+              text: 'Old',
+              by: 'agent:lance',
+              at: oldClose,
+              recommended: true,
+              edited: false,
+            },
+          })
+          seedClosed(fake, VESTA, 'd:dec-old', {
+            kind: 'decided',
+            firstSeenAt: oldClose,
+            seat: SEAT,
+            ask: 'Older than 72h decided?',
+            decision: 'Old decision.',
+            close: { cause: 'decided', at: oldClose, by: 'agent:vesta' },
+          })
+        },
+      }
+    )
+  })
 })
