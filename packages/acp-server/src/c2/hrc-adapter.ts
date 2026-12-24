@@ -11,6 +11,7 @@ import type { AnnotationRow, Attention, C2Host, SeatRow } from '@praesidium/c2-c
 import { scopePredicate } from '@praesidium/c2-core'
 
 import type { AcpHrcClient } from '../deps.js'
+import { messageContent } from '../mobile-message-files.js'
 import {
   type C2HrcCommandClient,
   type C2HrcCommandOptions,
@@ -623,6 +624,16 @@ export function createC2HrcHost(options: C2HrcHostOptions): C2HrcHost {
       followAbort.abort()
     },
     runtimeEnd: runtimeEnds.runtimeEnd,
+    /** Rev 5.23: c2-core reads this only when an asks line is due, so a reply to its own line earns no other. */
+    async lastPrompt({ hostSessionId, generation }) {
+      const { events } = await client.tailEvents({
+        limit: 1,
+        hostSessionId,
+        generation,
+        eventKind: 'turn.user_prompt',
+      })
+      return messageContent(events.at(-1)?.payload) ?? null
+    },
     ...(options.handoffSince !== undefined ? { handoffSince: options.handoffSince } : {}),
     async seats() {
       return (await shared()).seats

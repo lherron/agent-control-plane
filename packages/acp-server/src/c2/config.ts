@@ -36,7 +36,7 @@ export type AcpC2Config = {
    * `unknown_outcome`, never `not_submitted`, and is never retried.
    */
   literalInputTimeoutMs?: number | undefined
-  /** The controller's settle window after a start or remount (c2-core default 30 s). */
+  /** How long a turn must have ended before the backstop's asks line (card contract §7a; c2-core default 5 min). */
   settleMs?: number | undefined
   /** Unreviewed age before the review wake (card contract §4a; c2-core default 15 s). */
   reviewAfterMs?: number | undefined
