@@ -54,6 +54,42 @@ export async function withinOwnerRead<T>(read: Promise<T>, deadline: number): Pr
     if (timer !== undefined) clearTimeout(timer)
   }
 }
+
+/**
+ * Nodes that ran a read out of time. Later reads skip them and stay incomplete, so one node that is off
+ * cannot hold up every read of the others. One background read at a time finds out when a node is back.
+ */
+const NODE_RETRY_MS = 5_000
+const silentNodes = new WeakMap<AcpHrcClient, Map<string, { retryAt: number }>>()
+
+function skipSilentNode(
+  hrc: AcpHrcClient,
+  node: string,
+  selector: ReadMemberContinuitiesRequest | undefined
+): boolean {
+  const silent = silentNodes.get(hrc)
+  const state = silent?.get(node)
+  if (!silent || !state) return false
+  if (selector && hrc.readMemberContinuities && Date.now() >= state.retryAt) {
+    state.retryAt = Number.POSITIVE_INFINITY
+    hrc
+      .readMemberContinuities({ ...selector, nodes: node, limit: 1 })
+      .then(({ peerStatus }) => peerStatus[node]?.state !== 'unreachable')
+      .catch(() => false)
+      .then((back) => {
+        if (back) silent.delete(node)
+        else state.retryAt = Date.now() + NODE_RETRY_MS
+      })
+  }
+  return true
+}
+
+function noteSilentNode(hrc: AcpHrcClient, node: string): void {
+  const silent = silentNodes.get(hrc) ?? new Map<string, { retryAt: number }>()
+  silentNodes.set(hrc, silent)
+  if (!silent.has(node)) silent.set(node, { retryAt: 0 })
+}
+
 const TASK_ID = /^T-\d+(?:\.[A-Za-z0-9._-]+)?$/
 const THREAD_ID = /^W-\d+$/
 type MemberWork = MemberContinuityItem['work']
@@ -236,7 +272,9 @@ async function discover(
       if (page.nextCursor && page.nextCursor === cursor) return { items, complete: false }
       cursor = page.nextCursor
     } while (cursor)
-  } catch {
+  } catch (error) {
+    if (error instanceof OwnerReadTimeout && request.nodes && request.nodes !== 'local')
+      noteSilentNode(hrc, request.nodes)
     complete = false
   }
   return { items, complete }
@@ -404,6 +442,7 @@ async function readSelectors(
   return mergeDiscovery(
     await Promise.all(
       nodes.map(async (node) => {
+        if (skipSilentNode(hrc, node, selectors[0])) return { items: new Map(), complete: false }
         const pages: GraphRead[] = []
         for (let i = 0; i < selectors.length; i += 150) {
           const group = selectors.slice(i, i + 150)
