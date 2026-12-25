@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import type { MobileTimelineAtomRecord, MobileTimelineProjectionIdentity } from 'acp-state-store'
 import { HrcDomainError, HrcErrorCode, type HrcSessionRecord } from 'hrc-core'
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
@@ -8,6 +9,7 @@ import {
   inspectFile,
   messageContent,
   messageLinks,
+  viewedImagePath,
 } from '../mobile-message-files.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { loadWrkqProjectRegistry } from './agent-inspection.js'
@@ -33,6 +35,22 @@ function matches(record: HrcSessionRecord, identity: MobileTimelineProjectionIde
   )
 }
 
+type FileTarget = {
+  link: Omit<ReturnType<typeof messageLinks>[number], 'target'>
+  target: string
+  viewedAt?: string
+}
+
+/** The local files one HRC event names, in the order the file route indexes them. */
+function fileTargets(eventKind: string | undefined, payload: unknown, text: string, ts: string) {
+  if (eventKind === 'turn.message')
+    return messageLinks(payload, text).map(({ target, ...link }): FileTarget => ({ link, target }))
+  const path = eventKind === 'turn.tool_result' ? viewedImagePath(payload) : undefined
+  if (path === undefined) return []
+  const link = { index: 0, start: 0, length: 0, label: basename(path) }
+  return [{ link, target: path, viewedAt: ts } satisfies FileTarget]
+}
+
 // Only decorate outgoing copies. Retained pages, replay receipts and live
 // subscribers share the same immutable source atoms.
 export async function withMessageFiles(
@@ -42,30 +60,33 @@ export async function withMessageFiles(
   remote: boolean,
   client: ResolvedAcpServerDeps['workClient']
 ) {
-  const work: { file: MessageFile; target: string }[] = []
+  const work: { file: MessageFile; target: string; viewedAt: string | undefined }[] = []
   const result = atoms.map((atom) => {
     if (atom.sourceKind !== 'hrc') return atom
     const frame = atom.payload['frame'] as MobileTimelineFrame | undefined
     const block = frame?.blocks?.[0]
     if (
-      frame?.frameKind !== 'assistant_message' ||
-      frame.sourceEvents?.[0]?.eventKind !== 'turn.message' ||
-      block?.kind !== 'markdown' ||
-      typeof block.text !== 'string'
+      !(frame?.frameKind === 'assistant_message' && block?.kind === 'markdown') &&
+      !(frame?.frameKind === 'tool_result' && block?.kind === 'tool_result')
     )
       return atom
-    const links = messageLinks(block.payload, block.text)
-    if (!links.length) return atom
+    const targets = fileTargets(
+      frame.sourceEvents?.[0]?.eventKind,
+      block.payload,
+      typeof block.text === 'string' ? block.text : '',
+      frame.ts
+    )
+    if (!targets.length) return atom
     // stampHrcAtom encodes hrc:<incarnation>:<seq>, including retained pages.
     const ledgerIncarnationId = atom.atomId.slice(4, -String(atom.sourceSeq).length - 1)
-    const files = links.map(({ target, ...link }) => {
+    const files = targets.map(({ link, target, viewedAt }) => {
       const file: MessageFile = {
         ...link,
         hrcSeq: atom.sourceSeq,
         ledgerIncarnationId,
         status: remote ? 'remote' : 'pending',
       }
-      work.push({ file, target })
+      work.push({ file, target, viewedAt })
       return file
     })
     return {
@@ -87,7 +108,13 @@ export async function withMessageFiles(
       while (!stopped) {
         const item = work[next++]
         if (!item) return
-        const { info } = await inspectFile(item.target, record.scopeRef, checkouts)
+        const { info } = await inspectFile(
+          item.target,
+          record.scopeRef,
+          checkouts,
+          'metadata',
+          item.viewedAt
+        )
         if (!stopped) Object.assign(item.file, info)
       }
     }
@@ -117,6 +144,7 @@ const refusalStatus = {
   unsupported: 415,
   denied: 403,
   remote: 409,
+  changed: 409,
 } as const
 function failure(code: string, status: number) {
   return Response.json(
@@ -166,14 +194,12 @@ export const handleMobileMessageFile: RouteHandler = async ({ deps, params, url 
       laneRef,
       ledgerIncarnationId: incarnation,
       beforeHrcSeq: hrcSeq + 1,
-      eventKind: 'turn.message',
       limit: 1,
     })
     const event = tail.events[0]
     if (
       tail.ledgerIncarnationId !== incarnation ||
       !event ||
-      event.eventKind !== 'turn.message' ||
       event.hrcSeq !== hrcSeq ||
       event.hostSessionId !== hostSessionId ||
       event.generation !== generation ||
@@ -181,13 +207,19 @@ export const handleMobileMessageFile: RouteHandler = async ({ deps, params, url 
       event.laneRef.replace(/^lane:/, '') !== laneRef
     )
       notFound(missing)
-    const link = messageLinks(event.payload, messageContent(event.payload) ?? '')[index]
-    if (!link) notFound(missing)
+    const file = fileTargets(
+      event.eventKind,
+      event.payload,
+      messageContent(event.payload) ?? '',
+      event.ts
+    )[index]
+    if (!file) notFound(missing)
     const { data, info } = await inspectFile(
-      link.target,
+      file.target,
       record.scopeRef,
       checkoutReader(deps.workClient),
-      'download'
+      'download',
+      file.viewedAt
     )
     if (info.status !== 'ready' && info.status !== 'pending')
       return failure(info.status, refusalStatus[info.status])

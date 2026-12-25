@@ -162,8 +162,8 @@ The image GET uses the timeline's mobile bearer policy and returns raw PNG or
 JPEG with private immutable caching. It returns 404 when the selection,
 incarnation or sequence has no image. A temporarily unavailable session home
 returns a retryable 503. Timeline and history frames carry image metadata and
-retain sibling tool text. Claude Read supplies image bytes. The observed
-Codex image-view result carries a file path and has no image reference.
+retain sibling tool text. Claude Read supplies image bytes. A Codex
+`image_view` result carries only a file path, so it has `files` instead.
 
 ### Files linked in assistant messages
 
@@ -185,6 +185,13 @@ returns 404. File refusals have `{ok:false,code}` with `missing` (404),
 `denied` (403), `too_large` (413), `unsupported` (415) or `remote` (409).
 Skip remote links. Successful responses contain current bytes with
 `private, no-store`. Refresh on redisplay.
+
+A successful Codex `image_view` result carries the same `files` array on its
+tool-result block, with one entry at index 0, zero `start` and `length`, and
+the file name as its label. Only the four image types are served. If the file
+was written after the view, its status is `changed` and the GET refuses it with
+409, because those aren't the pixels the agent saw. The comparison uses the HRC
+event's time, which trails the view by up to about 50 ms.
 
 ACP recognizes up to 32 local inline links or images per message, with
 percent decoding, `:line` and `#L` fragments. Absolute paths and local

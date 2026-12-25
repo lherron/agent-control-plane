@@ -44,7 +44,15 @@ type Link = {
   target: string
 }
 type FileInfo = {
-  status: 'ready' | 'missing' | 'too_large' | 'unsupported' | 'remote' | 'denied' | 'pending'
+  status:
+    | 'ready'
+    | 'missing'
+    | 'changed'
+    | 'too_large'
+    | 'unsupported'
+    | 'remote'
+    | 'denied'
+    | 'pending'
   mime?: string
   bytes?: number
   width?: number
@@ -109,6 +117,15 @@ export function messageLinks(payload: unknown, text: string): Link[] {
     if (links.length === 32) break
   }
   return links
+}
+
+/** Codex image_view keeps only the path of the image it opened. */
+export function viewedImagePath(payload: unknown): string | undefined {
+  if (!isRecord(payload) || payload['toolName'] !== 'image_view' || payload['isError'] === true)
+    return undefined
+  const result = payload['result']
+  if (!isRecord(result) || !isRecord(result['details'])) return undefined
+  return readNonBlankStringField(result['details'], 'path')
 }
 
 const root = join(homedir(), 'praesidium')
@@ -342,13 +359,23 @@ async function embedImages(
   return Buffer.from(parts.join(''))
 }
 
+function writtenSince(stat: { mtimeMs: number; ctimeMs: number }, viewedAt: string | undefined) {
+  // An unreadable time compares false, so it counts as changed.
+  return (
+    viewedAt !== undefined &&
+    !(Math.max(stat.mtimeMs, stat.ctimeMs) <= new Date(viewedAt).getTime())
+  )
+}
+
 // Darwin sys/fcntl.h. O_NOFOLLOW alone protects only the last component.
 const O_NOFOLLOW_ANY = 0x20000000
 export async function inspectFile(
   target: string,
   scopeRef: string,
   checkouts: Checkouts,
-  mode: 'metadata' | 'download' | ImageBudget = 'metadata'
+  mode: 'metadata' | 'download' | ImageBudget = 'metadata',
+  // Set for an image an agent viewed: a later write means these aren't the bytes it saw.
+  viewedAt?: string
 ): Promise<{ info: FileInfo; data?: Buffer<ArrayBuffer> }> {
   try {
     const path = await allowedPath(target, scopeRef, checkouts)
@@ -360,11 +387,13 @@ export async function inspectFile(
     if (!mime) return { info: { status: 'unsupported' } }
     const image = mime.startsWith('image/')
     const html = mime === 'text/html'
-    if (typeof mode === 'object' && !image) return { info: { status: 'unsupported' } }
+    if ((typeof mode === 'object' || viewedAt !== undefined) && !image)
+      return { info: { status: 'unsupported' } }
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | O_NOFOLLOW_ANY)
     try {
       const stat = await handle.stat()
       if (!stat.isFile() || stat.nlink !== 1) return { info: { status: 'denied' } }
+      if (writtenSince(stat, viewedAt)) return { info: { status: 'changed' } }
       if (stat.size > (image || html ? 10 : 1) * MiB) return { info: { status: 'too_large' } }
       if (typeof mode === 'object') {
         const encoded = `data:${mime};base64,`.length + 4 * Math.ceil(stat.size / 3)
@@ -382,6 +411,8 @@ export async function inspectFile(
         if (!bytesRead) return { info: { status: 'missing' } }
         offset += bytesRead
       }
+      if (viewedAt !== undefined && writtenSince(await handle.stat(), viewedAt))
+        return { info: { status: 'changed' } }
       const info: FileInfo = { status: 'ready', mime, bytes: stat.size }
       if (image) {
         const [width, height] = dimensions(data, mime) ?? []
