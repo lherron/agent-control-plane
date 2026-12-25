@@ -185,6 +185,10 @@ e2e:
       bun run --filter 'acp-e2e' test
     '
 
+# `clean` and `build` in package.json share the checkout's .build.lock. `just install` and
+# dev-env.sh both build into packages/*/dist, and a clean landing in the middle of another
+# build left a dist without its .d.ts files that later builds then took as up to date.
+
 # Clean build artifacts
 clean:
     bun run clean

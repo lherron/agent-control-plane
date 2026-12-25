@@ -5,6 +5,7 @@ asp-lock.json
 *.log
 .DS_Store
 *.tsbuildinfo
+.build.lock
 .env.local
 .agentchat/
 .animata/
