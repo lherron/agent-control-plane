@@ -69,7 +69,7 @@ export function messageLinks(payload: unknown, text: string): Link[] {
   if (message['role'] !== 'assistant') return []
   const links: Link[] = []
   const tokens =
-    /^ {0,3}(?:`{3,}|~{3,})[^\n]*|^ {4}[^\n]*|\\.|`+|!?\[([^\]\n]{0,256})\]\((<[^>\n]{1,2048}>|(?:[^\s()<>]|\([^()\s]{1,128}\)){1,2048})(?:[ \t]+"[^"\n]{0,256}")?\)/gm
+    /^ {0,3}(?:`{3,}|~{3,})[^\n]*|^ {4}[^\n]*|\\.|`+|!?\[([^\]\n]{0,256})\]\([ \t]*(<[^>\n]{1,2048}>|(?:[^\s()<>]|\([^()\s]{1,128}\)){1,2048})(?:[ \t]+"[^"\n]{0,256}")?\)/gm
   let fence = ''
   let code = ''
   for (const match of text.matchAll(tokens)) {
@@ -248,6 +248,8 @@ const types = new Map([
   ['.md', 'text/markdown'],
   ['.markdown', 'text/markdown'],
   ['.json', 'application/json'],
+  ['.mp4', 'video/mp4'],
+  ['.mov', 'video/quicktime'],
 ])
 const plainNames = new Set(['justfile', 'Makefile', 'Dockerfile'])
 const plain =
@@ -404,6 +406,7 @@ export async function inspectFile(
     if (!mime) return { info: { status: 'unsupported' } }
     const image = mime.startsWith('image/')
     const html = mime === 'text/html'
+    const video = mime.startsWith('video/')
     if ((typeof mode === 'object' || viewedAt !== undefined) && !image)
       return { info: { status: 'unsupported' } }
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | O_NOFOLLOW_ANY)
@@ -411,7 +414,8 @@ export async function inspectFile(
       const stat = await handle.stat()
       if (!stat.isFile() || stat.nlink !== 1) return { info: { status: 'denied' } }
       if (writtenSince(stat, viewedAt)) return { info: { status: 'changed' } }
-      if (stat.size > (image || html ? 10 : 1) * MiB) return { info: { status: 'too_large' } }
+      if (stat.size > (video ? 64 : image || html ? 10 : 1) * MiB)
+        return { info: { status: 'too_large' } }
       if (typeof mode === 'object') {
         const encoded = `data:${mime};base64,`.length + 4 * Math.ceil(stat.size / 3)
         if (stat.size > mode.readsLeft || encoded > mode.encodedSpace)
@@ -419,9 +423,9 @@ export async function inspectFile(
         // Failed validation and short reads still consume the reserved work.
         mode.readsLeft -= stat.size
       }
-      const data = Buffer.alloc(
-        image && mode === 'metadata' ? Math.min(stat.size, 256 * 1024) : stat.size
-      )
+      // The start of a picture or clip is enough to describe it.
+      const prefix = mode !== 'metadata' ? undefined : video ? 12 : image ? 256 * 1024 : undefined
+      const data = Buffer.alloc(Math.min(stat.size, prefix ?? stat.size))
       let offset = 0
       while (offset < data.length) {
         const { bytesRead } = await handle.read(data, offset, data.length - offset, offset)
@@ -437,6 +441,9 @@ export async function inspectFile(
           return { info: { status: data.length < stat.size ? 'pending' : 'unsupported' } }
         if (width * height > 40000000) return { info: { status: 'too_large' } }
         Object.assign(info, { width, height })
+      } else if (video) {
+        if (data.length < 12 || data.toString('latin1', 4, 8) !== 'ftyp')
+          return { info: { status: 'unsupported' } }
       } else {
         if (data.includes(0)) return { info: { status: 'unsupported' } }
         try {

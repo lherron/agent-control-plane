@@ -194,7 +194,7 @@ was written after the view, its status is `changed` and the GET refuses it with
 event's time, which trails the view by up to about 50 ms.
 
 ACP recognizes up to 32 local inline links or images per message, with
-percent decoding, `:line` and `#L` fragments. Absolute paths and local
+percent decoding, `:line` and `#L` fragments, and spaces before the destination. Absolute paths and local
 `file:///` URLs can cross projects. ACP accepts files in these locations.
 
 - Canonical wrkq project checkouts under `~/praesidium`, including registered
@@ -222,8 +222,12 @@ in otherwise allowed content.
 PNG, JPEG, GIF and WebP have a 10 MiB and 40 megapixel limit. UTF-8 Markdown,
 JSON, source and plain text have a 1 MiB limit. ACP serves logs, CSV, TSV,
 JSONL, `.out` and files named exactly `justfile`, `Makefile` or `Dockerfile`
-as `text/plain`. Other types,
-including video, are unsupported.
+as `text/plain`. Other types are unsupported.
+
+ACP serves `.mp4` as `video/mp4` and `.mov` as `video/quicktime` up to 64 MiB
+when the file starts with an ISO `ftyp` box. Timeline metadata reads only that
+signature, so a ready entry has no `width` or `height`. The GET returns the
+whole file and has no Range support. Clients download the clip before playing.
 
 ACP serves UTF-8 `.html` and `.htm` as `text/html` up to 10 MiB, rejecting
 NULs. Timeline `bytes` and status describe the source alone. Only a file GET
