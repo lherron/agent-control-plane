@@ -9,7 +9,7 @@ import {
   inspectFile,
   messageContent,
   messageLinks,
-  viewedImagePath,
+  toolFilePaths,
 } from '../mobile-message-files.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { loadWrkqProjectRegistry } from './agent-inspection.js'
@@ -45,10 +45,13 @@ type FileTarget = {
 function fileTargets(eventKind: string | undefined, payload: unknown, text: string, ts: string) {
   if (eventKind === 'turn.message')
     return messageLinks(payload, text).map(({ target, ...link }): FileTarget => ({ link, target }))
-  const path = viewedImagePath(eventKind, payload)
-  if (path === undefined) return []
-  const link = { index: 0, start: 0, length: 0, label: basename(path) }
-  return [{ link, target: path, viewedAt: ts } satisfies FileTarget]
+  return toolFilePaths(eventKind, payload).map(
+    (path, index): FileTarget => ({
+      link: { index, start: 0, length: 0, label: basename(path) },
+      target: path,
+      viewedAt: ts,
+    })
+  )
 }
 
 // Only decorate outgoing copies. Retained pages, replay receipts and live

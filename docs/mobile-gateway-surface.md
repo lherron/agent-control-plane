@@ -193,6 +193,13 @@ was written after the view, its status is `changed` and the GET refuses it with
 409, because those aren't the pixels the agent saw. The comparison uses the HRC
 event's time, which trails the view by up to about 50 ms.
 
+Three calls carry `files` on their tool-call block: a Neon `read_file` of an
+image, Console `render_image` (`input.path`) and `SendUserFile`
+(`input.files`). The last two accept the four image types, `.mp4` and `.mov`,
+and `index` counts only accepted paths. The same `changed` rule applies from
+the call's time. A call is recorded before its tool runs, so clients should
+wait for a successful result before showing the files.
+
 ACP recognizes up to 32 local inline links or images per message, with
 percent decoding, `:line` and `#L` fragments, and spaces before the destination. Absolute paths and local
 `file:///` URLs can cross projects. ACP accepts files in these locations.
@@ -225,8 +232,10 @@ JSONL, `.out` and files named exactly `justfile`, `Makefile` or `Dockerfile`
 as `text/plain`. Other types are unsupported.
 
 ACP serves `.mp4` as `video/mp4` and `.mov` as `video/quicktime` up to 64 MiB
-when the file starts with an ISO `ftyp` box. Timeline metadata reads only that
-signature, so a ready entry has no `width` or `height`. The GET returns the
+when the file starts with an ISO `ftyp` box. Timeline metadata reads that
+signature and looks for the first sized track header in at most 32 top-level
+boxes and the first 256 KiB of `moov`. A ready entry without `width` and
+`height` is one where that search found nothing. The GET returns the
 whole file and has no Range support. Clients download the clip before playing.
 
 ACP serves UTF-8 `.html` and `.htm` as `text/html` up to 10 MiB, rejecting

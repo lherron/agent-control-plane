@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { constants } from 'node:fs'
-import { open, realpath } from 'node:fs/promises'
+import { type FileHandle, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { parseScopeRef } from 'agent-scope'
@@ -119,30 +119,44 @@ export function messageLinks(payload: unknown, text: string): Link[] {
   return links
 }
 
+const picture = /\.(?:png|jpe?g|gif|webp)$/i
+const clip = /\.(?:mp4|mov)$/i
+
 /**
- * The image one tool event opened. A Codex image_view result keeps only the path.
- * Neon's read_file result has no path, so its call names the image; other extensions
- * are ordinary reads and never become files a phone can fetch.
+ * The files one tool event opened or showed. A Codex image_view result keeps only the path.
+ * Neon's read_file result has no path, so its call names the image. render_image and
+ * SendUserFile name what they show in their call. Other extensions never become files a
+ * phone can fetch.
  */
-export function viewedImagePath(
-  eventKind: string | undefined,
-  payload: unknown
-): string | undefined {
-  if (!isRecord(payload)) return undefined
-  if (eventKind === 'turn.tool_call' && payload['toolName'] === 'read_file') {
+export function toolFilePaths(eventKind: string | undefined, payload: unknown): string[] {
+  if (!isRecord(payload)) return []
+  const toolName = payload['toolName']
+  if (eventKind === 'turn.tool_call') {
     const input = payload['input']
-    const path = isRecord(input) ? readNonBlankStringField(input, 'Path') : undefined
-    return path && /\.(?:png|jpe?g|gif|webp)$/i.test(path) ? path : undefined
+    if (!isRecord(input)) return []
+    if (toolName === 'read_file') {
+      const path = readNonBlankStringField(input, 'Path')
+      return path && picture.test(path) ? [path] : []
+    }
+    const shown =
+      toolName === 'mcp__console-defaults__render_image'
+        ? [input['path']]
+        : toolName === 'SendUserFile' && Array.isArray(input['files'])
+          ? input['files']
+          : []
+    return shown
+      .filter(
+        (path): path is string =>
+          typeof path === 'string' && (picture.test(path) || clip.test(path))
+      )
+      .slice(0, 32)
   }
-  if (
-    eventKind !== 'turn.tool_result' ||
-    payload['toolName'] !== 'image_view' ||
-    payload['isError'] === true
-  )
-    return undefined
+  if (eventKind !== 'turn.tool_result' || toolName !== 'image_view' || payload['isError'] === true)
+    return []
   const result = payload['result']
-  if (!isRecord(result) || !isRecord(result['details'])) return undefined
-  return readNonBlankStringField(result['details'], 'path')
+  if (!isRecord(result) || !isRecord(result['details'])) return []
+  const path = readNonBlankStringField(result['details'], 'path')
+  return path && !clip.test(path) ? [path] : []
 }
 
 const root = join(homedir(), 'praesidium')
@@ -295,6 +309,58 @@ function dimensions(b: Buffer, mime: string): number[] | undefined {
   }
 }
 
+/** A clip's displayed size from its first sized track header. Undefined when it isn't cheap to find. */
+async function clipDimensions(handle: FileHandle, size: number): Promise<number[] | undefined> {
+  // A box is its size, its type, then its content. Size 1 puts a 64-bit size after the type.
+  const box = (b: Buffer, at: number, end: number) => {
+    if (at + 8 > end) return
+    const wide = b.readUInt32BE(at) === 1
+    if (wide && at + 16 > end) return
+    const length = wide ? Number(b.readBigUInt64BE(at + 8)) : b.readUInt32BE(at) || end - at
+    const start = wide ? 16 : 8
+    if (length < start) return
+    return { type: b.toString('latin1', at + 4, at + 8), start, length }
+  }
+  let offset = 0
+  for (let n = 0; n < 32 && offset < size; n++) {
+    const head = Buffer.alloc(16)
+    const { bytesRead } = await handle.read(head, 0, 16, offset)
+    const top = box(head, 0, bytesRead)
+    if (!top) return
+    if (top.type !== 'moov') {
+      offset += head.readUInt32BE(0) === 0 ? size : top.length
+      continue
+    }
+    const left = head.readUInt32BE(0) === 0 ? size - offset : top.length
+    const moov = Buffer.alloc(Math.min(left, size - offset, 256 * 1024))
+    const { bytesRead: got } = await handle.read(moov, 0, moov.length, offset)
+    for (let at = top.start; at < got; ) {
+      const track = box(moov, at, got)
+      if (!track) return
+      const end = Math.min(at + track.length, got)
+      for (let inner = at + track.start; track.type === 'trak' && inner < end; ) {
+        const header = box(moov, inner, end)
+        if (!header) break
+        if (header.type === 'tkhd') {
+          const body = inner + header.start
+          // Version 1 has 64-bit times. The matrix comes 36 bytes before the size.
+          const sizeAt = body + (moov[body] === 1 ? 88 : 76)
+          if (sizeAt + 8 > Math.min(inner + header.length, end)) break
+          const width = Math.round(moov.readUInt32BE(sizeAt) / 65536)
+          const height = Math.round(moov.readUInt32BE(sizeAt + 4) / 65536)
+          const turned = moov.readInt32BE(sizeAt - 36) === 0 && moov.readInt32BE(sizeAt - 32) !== 0
+          if (width && height) return turned ? [height, width] : [width, height]
+          break
+        }
+        inner += header.length
+      }
+      at += track.length
+    }
+    return
+  }
+  return
+}
+
 const MiB = 1024 * 1024
 const htmlLimit = 25 * MiB
 
@@ -393,7 +459,7 @@ export async function inspectFile(
   scopeRef: string,
   checkouts: Checkouts,
   mode: 'metadata' | 'download' | ImageBudget = 'metadata',
-  // Set for an image an agent viewed: a later write means these aren't the bytes it saw.
+  // Set for a file an agent viewed or showed: a later write means these aren't those bytes.
   viewedAt?: string
 ): Promise<{ info: FileInfo; data?: Buffer<ArrayBuffer> }> {
   try {
@@ -407,7 +473,7 @@ export async function inspectFile(
     const image = mime.startsWith('image/')
     const html = mime === 'text/html'
     const video = mime.startsWith('video/')
-    if ((typeof mode === 'object' || viewedAt !== undefined) && !image)
+    if (!image && (typeof mode === 'object' || (viewedAt !== undefined && !video)))
       return { info: { status: 'unsupported' } }
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | O_NOFOLLOW_ANY)
     try {
@@ -444,6 +510,9 @@ export async function inspectFile(
       } else if (video) {
         if (data.length < 12 || data.toString('latin1', 4, 8) !== 'ftyp')
           return { info: { status: 'unsupported' } }
+        const [width, height] =
+          (mode === 'metadata' && (await clipDimensions(handle, stat.size))) || []
+        if (width && height) Object.assign(info, { width, height })
       } else {
         if (data.includes(0)) return { info: { status: 'unsupported' } }
         try {
