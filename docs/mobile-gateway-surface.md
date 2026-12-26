@@ -73,6 +73,9 @@ Routes:
 | `POST /v1/mobile/c2/threads/:id/thoughts` | http | Add a thought with optional staged images. |
 | `PATCH /v1/mobile/c2/threads/:id/thoughts/:commentId` | http | Edit or add to one of Lance's thoughts on an open thread. |
 | `GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId` | http | Read a thought image with `?commentId=C-…` or a thread note image with `?source=note`. |
+| `GET /v1/mobile/app-design/:project/comments` | http | List page comments and open counts by page. |
+| `POST /v1/mobile/app-design/:project/comments` | http | Save a comment under the current design task. |
+| `PATCH /v1/mobile/app-design/:project/comments/:id` | http | Complete or reopen a comment. |
 | `GET /v1/mobile/app-feedback/:project/target` | http | Read the project's current feedback thread ID and title. |
 | `POST /v1/mobile/app-feedback/:project/image-uploads` | http | Stage one PNG or JPEG for the project's feedback thought. |
 | `POST /v1/mobile/app-feedback/:project/thoughts` | http | Save an app feedback thought and schedule the thread seat wake. |
@@ -757,7 +760,7 @@ that entry loopback.
 `--scope` limits a device to one API. `api:signal-dial` reaches that relay and the
 project's app feedback. `api:foundry-ui` reaches the Foundry routes and its app
 feedback; a full bearer cannot use the Foundry routes. `api:vox` reaches only the
-app feedback of project `voxelworld`. Both are checked on loopback too. Other
+app feedback and design comments of project `voxelworld`. Both are checked on loopback too. Other
 mobile paths return `403 {"ok":false,"code":"scope_denied"}`. When the app sends
 `expectedScope` with its code, a mismatch returns 401 and leaves the code usable.
 
@@ -887,3 +890,17 @@ relay sets `X-Praesidium-Mobile-Device-Tag` alongside the existing
 and non-ASCII characters with UTF-8 percent encoding. Upstream readers can use
 `decodeURIComponent` to recover the tag. Client-supplied values for either header
 are discarded.
+
+## Vox design comments
+
+Only an `api:vox` bearer for `voxelworld` can use these routes, including on loopback.
+Missing credentials return 401. Other scopes and full access return 403.
+The project's `acp app design-thread` record holds `{v:1, workstreamId, commentsTask}`.
+Every request checks the open thread, its own seat's project, and the linked comments task's project and state.
+Absent registration or closed work returns 404 `no_open_design_thread`. Invalid bindings and owner failures return 503.
+
+- GET with `?page=gear` returns `{ok,target,threadTitle,comments,openCounts}`. Counts cover all pages with comments. A comment has `id, etag, at, text, state, page, appVersion, build` and any supplied `pageTitle, section, heading, quote`.
+- POST with `{requestId,target,text,page,appVersion,build}` and optional context returns `{ok,comment}`. Use the opaque target from GET. A different thread or comments task returns 409 `design_thread_changed` with `threadTitle`. Text accepts 16 KiB, quote accepts 2,000 characters, and other fields accept one line up to 120 characters. Repeat an identical request to recover a lost result or missing extension. Reusing the ID with changed content returns 409.
+- PATCH with `{state,expectEtag}` returns `{ok,comment}`. State is `open` or `done`. Matching state succeeds without writing. A stale fence otherwise returns 409 with the current comment.
+
+Each comment is a named subtask derived from the request ID. Its description carries the words and one context line. The `acp app design-comment` extension preserves the full quote and page context. Completed and cancelled comments read as done. Comments never wake the seat.

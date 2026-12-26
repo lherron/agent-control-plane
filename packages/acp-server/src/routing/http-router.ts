@@ -1,3 +1,4 @@
+import { APP_DESIGN_ROOT } from '../app-design-paths.js'
 import { APP_FEEDBACK_ROOT } from '../app-feedback-paths.js'
 import { errorResponse } from '../http.js'
 import { MOBILE_API_ROOT, discardUnreadRequestBody } from '../mobile-apis.js'
@@ -75,14 +76,17 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
         const url = new URL(request.url)
         const pathname = url.pathname
         drainOnRefusal ||=
-          pathname.startsWith(MOBILE_API_ROOT) || pathname.startsWith(APP_FEEDBACK_ROOT)
+          pathname.startsWith(APP_DESIGN_ROOT) ||
+          pathname.startsWith(MOBILE_API_ROOT) ||
+          pathname.startsWith(APP_FEEDBACK_ROOT)
         const matched = matchRoute(request.method, pathname)
         options?.onRoute?.(matched?.template ?? UNMATCHED_ROUTE)
 
         // Single enforcement point for the mobile surface: one decision function,
         // shared with the WS upgrade path in `acp-listener.ts`, ahead of the
         // route handlers so no handler carries auth code of its own.
-        if (mountedRoutesOnly && matched === undefined) return finish(routeNotFound())
+        if ((mountedRoutesOnly || pathname.startsWith(APP_DESIGN_ROOT)) && matched === undefined)
+          return finish(routeNotFound())
         const mobileAuth = authorizeMobileRequest({
           method: request.method,
           pathname,

@@ -1,4 +1,6 @@
+import { DESIGN_COMMENTS } from '../app-design-paths.js'
 import { APP_FEEDBACK_ROUTES, appFeedbackProject } from '../app-feedback-paths.js'
+import { handleDesignComments } from '../c2/design-comments.js'
 import {
   handleMobileThreadOpen,
   handleMobileThreadRead,
@@ -202,6 +204,9 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/fitkit/plays/:play/history', handleFitkitHistory),
     createParamRoute('GET', '/v1/fitkit/standards/:scope/:slug/revisions', handleFitkitRevisions),
     createParamRoute('GET', '/v1/fitkit/projects/:name', handleFitkitProject),
+    createParamRoute('GET', DESIGN_COMMENTS, handleDesignComments),
+    createParamRoute('POST', DESIGN_COMMENTS, handleDesignComments),
+    createParamRoute('PATCH', `${DESIGN_COMMENTS}/:id`, handleDesignComments),
     appFeedbackRoute(APP_FEEDBACK_ROUTES.target, handleAppFeedbackTarget),
     appFeedbackRoute(APP_FEEDBACK_ROUTES.upload, handleWorkspaceThoughtImageUpload),
     appFeedbackRoute(APP_FEEDBACK_ROUTES.thought, handleWorkspaceThought),

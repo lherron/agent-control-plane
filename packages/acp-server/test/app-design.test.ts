@@ -1,0 +1,65 @@
+import { expect, test } from 'bun:test'
+import { authorizeMobileRequest } from '../src/mobile-auth/gate.js'
+import { createMobileAuthStore } from '../src/mobile-auth/store.js'
+import { buildParamRoutes, matchParamRoute } from '../src/routing/param-routes.js'
+
+const root = '/v1/mobile/app-design/voxelworld'
+const routes = buildParamRoutes()
+for (const [method, path] of [
+  ['GET', 'comments'],
+  ['POST', 'comments'],
+  ['PATCH', 'comments/T-12345.vox-abc'],
+] as const) {
+  test(`Vox alone can use ${method} ${path}, even on loopback`, () => {
+    const store = createMobileAuthStore()
+    const token = (scope?: string) => {
+      const { code } = store.mintPairingCode(scope)
+      return `Bearer ${store.redeemPairingCode(code, 'test', scope)?.token}`
+    }
+    const url = `${root}/${path}`
+    expect(matchParamRoute(routes, method, url)).toBeDefined()
+    for (const address of ['127.0.0.1', '100.64.0.1']) {
+      const check = (authorization?: string, pathname = url) =>
+        authorizeMobileRequest({ method, pathname, peer: { address }, authorization, store }).kind
+      expect(check()).toBe('unauthorized')
+      expect(check(token())).toBe('scope_denied')
+      expect(check(token('api:foundry-ui'))).toBe('scope_denied')
+      const vox = token('api:vox')
+      expect(check(vox)).toBe('allow')
+      expect(check(vox, url.replace('voxelworld', 'other'))).toBe('scope_denied')
+      expect(check(vox, '/v2/mobile/sessions')).toBe('scope_denied')
+    }
+  })
+}
+test('message routes remain absent', () => {
+  for (const method of ['GET', 'POST'])
+    expect(matchParamRoute(routes, method, `${root}/messages`)).toBeUndefined()
+})
+
+test('design context preserves a long quotation but bounds the agent line', async () => {
+  const { parseDesignComment } = await import('../src/c2/design-comments.js')
+  const quote = `a\nb${'😀'.repeat(1997)}`
+  const body = {
+    page: 'gear',
+    pageTitle: 'Gear',
+    heading: 'Decided',
+    quote,
+    requestId: 'one',
+    target: 'target',
+    appVersion: '1',
+    build: '2',
+    text: 'words',
+  }
+  const result = parseDesignComment(body)
+  expect(result.context.quote).toBe(quote)
+  expect(result.description).toBe(`words\n\n— Vox · Gear › Decided · "a b${'😀'.repeat(117)}"`)
+  for (const change of [
+    { page: '' },
+    { quote: `${quote}a` },
+    { section: 'a\nb' },
+    { text: 'é'.repeat(8193) },
+    { heading: 'x'.repeat(121) },
+  ]) {
+    expect(() => parseDesignComment({ ...body, ...change })).toThrow()
+  }
+})

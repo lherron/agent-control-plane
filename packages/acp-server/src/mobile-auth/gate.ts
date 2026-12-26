@@ -1,3 +1,4 @@
+import { APP_DESIGN_ROOT, designProject } from '../app-design-paths.js'
 /**
  * The single mobile-surface authorization decision.
  *
@@ -11,7 +12,7 @@ import { writeLogLine } from 'acp-core'
 import { APP_FEEDBACK_ROOT, appFeedbackProject } from '../app-feedback-paths.js'
 import { MOBILE_API_ROOT, matchesMobileApiScope, mobileApiIdForScope } from '../mobile-apis.js'
 import { isLoopbackPeer } from '../routing/peer.js'
-import { FOUNDRY_UI_SCOPE, nativeMobileFeedbackProject } from './scopes.js'
+import { FOUNDRY_UI_SCOPE, VOX_SCOPE, nativeMobileFeedbackProject } from './scopes.js'
 
 import type { RequestPeer } from '../routing/peer.js'
 import type { MobileAuthStore } from './store.js'
@@ -73,7 +74,8 @@ export function classifyMobileRoute(pathname: string): MobileRouteClass | undefi
     /^\/v1\/mobile\/c2\/threads\/[^/]+\/thought-(?:image-uploads|images\/[^/]+)$/.test(pathname) ||
     pathname.startsWith('/v1/mobile/jobhunt/') ||
     pathname.startsWith(MOBILE_API_ROOT) ||
-    pathname.startsWith(APP_FEEDBACK_ROOT)
+    pathname.startsWith(APP_FEEDBACK_ROOT) ||
+    pathname.startsWith(APP_DESIGN_ROOT)
   ) {
     return 'strict'
   }
@@ -119,9 +121,11 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
   const device = token === undefined ? undefined : input.store.verifyToken(token)
   const scope = device?.scope
   const nativeProject = scope === undefined ? undefined : nativeMobileFeedbackProject(scope)
+  const design = input.pathname.startsWith(APP_DESIGN_ROOT)
   const feedback = input.pathname.startsWith(APP_FEEDBACK_ROOT)
   const nativeMethod = foundryMethod(input.pathname)
   if (
+    !design &&
     nativeMethod === undefined &&
     loopback &&
     nativeProject === undefined &&
@@ -131,8 +135,9 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
   }
   if (device !== undefined) {
     const feedbackProject = appFeedbackProject(input.method, input.pathname)
-    const scopeDenied =
-      nativeMethod !== undefined
+    const scopeDenied = design
+      ? scope !== VOX_SCOPE || designProject(input.method, input.pathname) !== nativeProject
+      : nativeMethod !== undefined
         ? scope !== FOUNDRY_UI_SCOPE || input.method !== nativeMethod
         : scope !== undefined &&
           !(nativeProject === undefined && matchesMobileApiScope(input.pathname, scope)) &&

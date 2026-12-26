@@ -33,7 +33,7 @@ export async function readAppFeedbackTarget(work: WorkClient, slug: string) {
   }
 }
 
-function contextField(raw: Record<string, unknown>, field: string): string {
+export function contextField(raw: Record<string, unknown>, field: string): string {
   const value = raw[field]
   if (typeof value === 'string') {
     const trimmed = value.trim()
