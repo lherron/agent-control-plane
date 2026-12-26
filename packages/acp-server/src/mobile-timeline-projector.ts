@@ -314,7 +314,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       return replaceFromRecent(identity, config, sources, 'archived_scan_incomplete')
     }
     const [hrc, wrkq] = await Promise.all([
-      readHrcAfter(deps, identity, active, sources.hrcHead, config.maxAtoms),
+      readHrcAfter(deps, identity, active, sources, config.maxAtoms),
       readWrkqAfter(deps, identity, active, sources.wrkqHead, config.maxAtoms),
     ])
     const staged = await mergeClosed(deps, identity, { ...sources, hrc, wrkq })

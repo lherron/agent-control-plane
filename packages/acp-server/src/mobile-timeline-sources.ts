@@ -407,12 +407,20 @@ export async function readHrcAfter(
   producers: TimelineProducers,
   identity: MobileTimelineProjectorIdentity,
   projection: MobileTimelineProjectionRecord,
-  head: number,
+  recent: ClosedSources,
   max: number
 ): Promise<HrcLifecycleEvent[]> {
-  const events: HrcLifecycleEvent[] = []
-  let before = head + 1
-  while (before > projection.hrcNewestSeq + 1 && events.length <= max) {
+  // The exact-generation tail already captured this head and passed the
+  // incarnation and presentation checks. A reconnect usually needs only
+  // those rows. A second 500-row tail can pull megabytes of old tool output.
+  const floor = projection.hrcNewestSeq
+  const oldestRecent = recent.hrc[0]?.hrcSeq
+  const events = recent.hrc.filter((row) => row.hrcSeq > floor && row.hrcSeq <= recent.hrcHead)
+  if (!recent.hrcHasMoreBefore || (oldestRecent !== undefined && oldestRecent <= floor + 1)) {
+    return events
+  }
+  let before = oldestRecent ?? recent.hrcHead + 1
+  while (before > floor + 1 && events.length <= max) {
     const { tail: page } = await readExactHrcTail(
       producers,
       identity,
@@ -423,10 +431,10 @@ export async function readHrcAfter(
       },
       projection.contractVersion
     )
-    const newer = page.events.filter((item) => item.hrcSeq > projection.hrcNewestSeq)
+    const newer = page.events.filter((item) => item.hrcSeq > floor)
     events.unshift(...newer)
     const oldest = page.events[0]?.hrcSeq
-    if (oldest === undefined || oldest <= projection.hrcNewestSeq || !page.truncated) break
+    if (oldest === undefined || oldest <= floor || !page.truncated) break
     before = oldest
   }
   return events.sort((lhs, rhs) => lhs.hrcSeq - rhs.hrcSeq)
