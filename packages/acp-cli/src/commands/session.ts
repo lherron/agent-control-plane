@@ -146,9 +146,11 @@ export async function runSessionCommand(
 
   if (subcommand === 'interrupt') {
     const sessionId = await resolveConcreteSessionId(parsed, deps)
+    const sessionRef = readSessionRefFlags(parsed)
     const response = await requester.requestJson<SessionInterruptResponse>({
       method: 'POST',
       path: `/v1/sessions/${encodeURIComponent(sessionId)}/interrupt`,
+      ...(sessionRef !== undefined ? { body: { sessionRef } } : {}),
     })
     return renderJsonOrTable(parsed, response, () => renderKeyValueTable(response))
   }

@@ -1,5 +1,6 @@
 import { json, notFound } from '../http.js'
 import { admissionStatusForQueueStatus } from '../input-admission/admission-status.js'
+import { interruptSeatRuntime } from '../seat-home.js'
 import { requireRunId } from './shared.js'
 
 import type { RouteHandler } from '../routing/route-context.js'
@@ -32,7 +33,7 @@ export const handleCancelRun: RouteHandler = async ({ params, deps }) => {
   })
 
   if (run.runtimeId !== undefined && deps.hrcClient !== undefined) {
-    await deps.hrcClient.interrupt(run.runtimeId)
+    await interruptSeatRuntime(deps.hrcClient, run, run.runtimeId)
   }
 
   return json({ run: updated })

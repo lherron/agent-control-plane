@@ -48,7 +48,7 @@ export async function threadSeats(
 ): Promise<ThreadSeat[]> {
   const [sessions, runtimes] = await Promise.all([
     client.listSessions({ all: true, latestGeneration: true, ...(scopeRef ? { scopeRef } : {}) }),
-    client.listRuntimes({ omitState: true, ...(scopeRef ? { scope: scopeRef } : {}) }),
+    client.listRuntimes({ omitState: true, ...(scopeRef ? { scopeRef } : {}) }),
   ])
   const eligible = new Set<string>()
   if (withWork && !scopeRef && client.listSessionsPage) {
@@ -182,6 +182,7 @@ export async function archiveThreadSeat(
 ): Promise<void> {
   if (seat.status !== 'active' || !seat.runtimeId || !seat.runtimeStatus) return
   await client.terminate(seat.runtimeId, {
+    scopeRef: seat.scopeRef,
     dropContinuation: false,
     actor: 'agent:lance',
     source: 'c2-threads',

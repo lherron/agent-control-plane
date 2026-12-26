@@ -26,6 +26,7 @@ import {
   requireTrimmedStringField,
 } from '../parsers/body.js'
 import type { RouteHandler } from '../routing/route-context.js'
+import { homeNodeId } from '../seat-home.js'
 import { federatedSessionReadFromStatus, requireHrcClient } from './mobile-hrc.js'
 import {
   INPUT_CONFLICT,
@@ -155,13 +156,6 @@ export type MobileReadSession = {
   /** Answered by the scope's home through HRC's federated read, not this node. */
   | { remote: true; item: RemoteSessionItem }
 )
-
-/** HRC answers `home` on the single-session get; the pinned hrc-core type lacks it. */
-function homeNodeId(session: object): string | undefined {
-  const home = (session as { home?: unknown }).home
-  const nodeId = isRecord(home) ? home['nodeId'] : undefined
-  return typeof nodeId === 'string' && nodeId.length > 0 ? nodeId : undefined
-}
 
 /**
  * T-10418 §5.2 — the read-only lookup behind timeline open and history ONLY.

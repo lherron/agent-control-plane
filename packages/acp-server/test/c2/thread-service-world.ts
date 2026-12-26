@@ -215,8 +215,10 @@ export function createWorld() {
 
   const hrc = {
     getStatus: () => ({ node: { nodeId: 'max3' } }),
-    listRuntimes: ({ scope }: { scope?: string } = {}) =>
-      runtimes.filter((r) => !scope || r.scopeRef === scope),
+    listRuntimes: ({ scope, scopeRef }: { scope?: string; scopeRef?: string } = {}) =>
+      runtimes.filter(
+        (r) => (!scope || r.scopeRef.startsWith(scope)) && (!scopeRef || r.scopeRef === scopeRef)
+      ),
     listRuns: ({ scopeRef, generation }: { scopeRef: string; generation: number }) =>
       runs.filter((r) => r['scopeRef'] === scopeRef && r['generation'] === generation),
     locateScope: (scopeRef: string) => ({

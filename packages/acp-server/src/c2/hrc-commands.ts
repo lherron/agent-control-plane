@@ -11,6 +11,7 @@ import type {
 import { boundedHrcCall, inputRefusal, isUnreachable, refusalOf } from './hrc-call.js'
 
 import type { AcpHrcClient } from '../deps.js'
+import { isRecord } from '../parsers/body.js'
 import { splitSessionRef } from './card-origins.js'
 
 export type C2HrcCommandClient = Pick<
@@ -95,6 +96,18 @@ async function steerC2Admission(
       receipt.door.downgradeReason = r['downgradeReason'] as string
   }
   return receipt
+}
+
+/** HRC marks a literal-input error `not_written` when nothing was typed. The fence codes already say so to c2-core. */
+function literalRefusal(error: unknown): Refusal {
+  const refusal = inputRefusal(error)
+  const detail = isRecord(refusal.detail) ? refusal.detail : {}
+  if (detail['deliveryEvidence'] !== 'not_written' || refusal.code.startsWith('stale_'))
+    return refusal
+  return {
+    code: 'not_submitted',
+    detail: { reason: refusal.code, ...detail, code: refusal.code },
+  }
 }
 
 function keyFields(key: Key) {
@@ -234,7 +247,7 @@ export function createC2HrcCommands(
       try {
         delivered = await boundedHrcCall(call, 'HRC literal input', options.literalInputTimeoutMs)
       } catch (error) {
-        return inputRefusal(error)
+        return literalRefusal(error)
       }
       const receipt: Receipt = {
         node: await node(),

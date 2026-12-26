@@ -1,5 +1,6 @@
 /** A thread's own seat on HRC: first-prompt admission, continuation resume, and its live session. */
 import { sessionRef } from '../handlers/mobile-session-projection.js'
+import { seatHomeNode } from '../seat-home.js'
 import { type SeatBinding, readSeatRecord, requireFixtureMark } from './thread-bindings.js'
 import type { ThreadContext } from './thread-context.js'
 import {
@@ -279,8 +280,9 @@ export async function liveSession(
   ctx: ThreadContext,
   scopeRef: string
 ): Promise<ThreadSession | undefined> {
-  const [seats, status] = await Promise.all([
+  const [seats, home, status] = await Promise.all([
     threadSeats(ctx.host(), scopeRef),
+    seatHomeNode(ctx.host(), { scopeRef, laneRef: 'main' }),
     ctx.host().getStatus({ includeSessions: false }),
   ])
   const seat = seats[0]
@@ -292,6 +294,6 @@ export async function liveSession(
     hostSessionId: seat.hostSessionId,
     generation: seat.generation,
     runtimeId: seat.runtimeId,
-    nodeId: status.node.nodeId,
+    nodeId: home ?? status.node.nodeId,
   }
 }

@@ -10,7 +10,7 @@
         }
       },
       "calls": [
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
@@ -28,7 +28,7 @@
       },
       "calls": [
         "hrc.listRuntimes([{\"all\":true,\"scope\":\"agent:cody:project:acp:task:W-00003\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00003\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00003\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00003\"}]) -> ok",
         "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:cody:project:acp:task:W-00003\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",
         "hrc.startRuntime([{\"hostSessionId\":\"hs-005\",\"intent\":{\"harness\":\"fake\"},\"allowStaleGeneration\":true,\"restartStyle\":\"reuse_pty\"}]) -> ok",
@@ -60,7 +60,7 @@
         "hrc.getSessionWork([\"agent:cody:project:acp:task:W-00004\"]) -> ok",
         "hrc.invoke([{\"target\":\"agent:cody:project:acp:task:W-00004/lane:main\",\"body\":\"This seat is Lance's thread W-00004. Read it with prae workstream get W-00004. Once you know what it is about, retitle it with prae workstream update. When Lance rules something here that binds the project, mail mable@acp:primary yourself, reply-required, at the time.\\n\\nstart me\",\"origin\":{\"principalRef\":\"agent:lance\"},\"runtimeIntent\":{\"harness\":\"fake\"},\"coldBirth\":{\"promptMode\":\"append-to-priming\"},\"turnPolicy\":\"open\",\"idempotencyKey\":\"open-3\"}]) -> ok",
         "hrc.listRuntimes([{\"all\":true,\"scope\":\"agent:cody:project:acp:task:W-00004\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00004\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00004\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00004\"}]) -> ok",
         "hrc.putSessionWork([{\"scopeRef\":\"agent:cody:project:acp:task:W-00004\",\"work\":{\"kind\":\"workstream\",\"workstreamId\":\"W-00004\"},\"ifMatch\":1},\"agent:lance\"]) -> ok",
         "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:cody:project:acp:task:W-00004\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",
@@ -119,9 +119,10 @@
         }
       },
       "calls": [
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
@@ -152,8 +153,9 @@
         }
       },
       "calls": [
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok"
@@ -261,14 +263,15 @@
       },
       "calls": [
         "hrc.ensureTarget([{\"sessionRef\":\"agent:vesta:project:c2:task:W-00001/lane:main\",\"runtimeIntent\":{\"harness\":\"fake\"}}]) -> ok",
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
         "hrc.invoke([{\"target\":\"hs-013\",\"body\":\"You are Lance's everything seat for W-00001: his single point of contact for this thread, acting with his authority for any of its work. Read it with prae workstream get W-00001.\\n\\nAnother seat holds its working binding (prae ext get W-00001 acp thread seat --json); direct that seat, decide in Lance's name, and bring him results and what still needs him.\\n\\nRunning own seat\\n\\nnote one\",\"origin\":{\"principalRef\":\"agent:lance\"},\"runtimeIntent\":{\"harness\":\"fake\"},\"coldBirth\":{\"promptMode\":\"append-to-priming\"},\"turnPolicy\":\"open\",\"idempotencyKey\":\"c2-thread-vesta-initial-W-00001\"}]) -> ok",
         "hrc.listRuns([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"laneRef\":\"main\",\"generation\":1}]) -> ok",
         "hrc.listRuns([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"laneRef\":\"main\",\"generation\":1}]) -> ok",
         "hrc.listRuntimes([{\"all\":true,\"scope\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
@@ -303,8 +306,9 @@
         }
       },
       "calls": [
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00001\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
@@ -335,15 +339,16 @@
       },
       "calls": [
         "hrc.ensureTarget([{\"sessionRef\":\"agent:vesta:project:c2:task:W-00009/lane:main\",\"runtimeIntent\":{\"harness\":\"fake\"}}]) -> ok",
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getSessionWork([\"agent:vesta:project:c2:task:W-00009\"]) -> ok",
         "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
         "hrc.invoke([{\"target\":\"hs-016\",\"body\":\"This seat is Lance's thread W-00009. Read it with prae workstream get W-00009.\\nC2 is the execution home. Use the thread and its owner task links to determine which projects the work covers. Leave coverage unset until the work calls for it.\\n\\nMobile thread\\n\\nmobile note\",\"origin\":{\"principalRef\":\"agent:lance\"},\"runtimeIntent\":{\"harness\":\"fake\"},\"coldBirth\":{\"promptMode\":\"append-to-priming\"},\"turnPolicy\":\"open\",\"idempotencyKey\":\"c2-thread-initial-W-00009\"}]) -> ok",
         "hrc.listRuns([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"laneRef\":\"main\",\"generation\":1}]) -> ok",
         "hrc.listRuns([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"laneRef\":\"main\",\"generation\":1}]) -> ok",
         "hrc.listRuntimes([{\"all\":true,\"scope\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\"}]) -> ok",
@@ -379,9 +384,10 @@
         }
       },
       "calls": [
+        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
         "hrc.steer([{\"target\":\"agent:cody:project:acp:task:W-00001/lane:main\",\"body\":\"Do it\",\"origin\":{\"principalRef\":\"agent:lance\"},\"idempotencyKey\":\"steer-1\"}]) -> ok",

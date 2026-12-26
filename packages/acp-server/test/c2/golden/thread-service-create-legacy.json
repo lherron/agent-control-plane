@@ -23,7 +23,7 @@
         "hrc.getSessionWork([\"agent:cody:project:acp:task:W-00090\"]) -> ok",
         "hrc.invoke([{\"target\":\"hs-009\",\"body\":\"This seat is Lance's thread W-00090. Read it with prae workstream get W-00090. Once you know what it is about, retitle it with prae workstream update. When Lance rules something here that binds the project, mail mable@acp:primary yourself, reply-required, at the time.\\n\\nfirst\",\"origin\":{\"principalRef\":\"agent:lance\"},\"runtimeIntent\":{\"harness\":\"fake\"},\"coldBirth\":{\"promptMode\":\"append-to-priming\"},\"turnPolicy\":\"open\",\"idempotencyKey\":\"c2-thread-initial-W-00090\"}]) -> ok",
         "hrc.listRuns([{\"scopeRef\":\"agent:cody:project:acp:task:W-00090\",\"laneRef\":\"main\",\"generation\":1}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scope\":\"agent:cody:project:acp:task:W-00090\"}]) -> ok",
+        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00090\"}]) -> ok",
         "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00090\"}]) -> ok",
         "hrc.putSessionWork([{\"scopeRef\":\"agent:cody:project:acp:task:W-00090\",\"work\":{\"kind\":\"workstream\",\"workstreamId\":\"W-00090\"},\"ifMatch\":1},\"agent:lance\"]) -> ok",
         "hrc.resolveRuntimeIntent([{\"scopeRef\":\"agent:cody:project:acp:task:W-00090\",\"runMode\":\"task\",\"interactive\":true,\"preferredMode\":\"headless\"}]) -> ok",

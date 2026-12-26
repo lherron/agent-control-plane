@@ -36,6 +36,7 @@ export const handleResetSession: RouteHandler = async ({ request, deps }) => {
 
   const cleared = await hrcClient.clearContext({
     hostSessionId: resolved.hostSessionId,
+    scopeRef: sessionRef.scopeRef,
   })
 
   return json({

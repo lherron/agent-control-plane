@@ -1,4 +1,5 @@
 import type { InputIntent } from 'acp-core'
+import { interruptSeatRuntime } from '../seat-home.js'
 import {
   type AdmissionAttempt,
   type AdmissionRecords,
@@ -37,6 +38,7 @@ export async function admitActiveRunControl(
     })
   }
   const runtimes = await deps.hrcClient.listRuntimes({
+    scopeRef: input.sessionRef.scopeRef,
     hostSessionId: resolved.hostSessionId,
   })
   const latest = runtimes.at(-1)
@@ -49,9 +51,9 @@ export async function admitActiveRunControl(
   }
 
   if (input.intent.action === 'interrupt') {
-    await deps.hrcClient.interrupt(latest.runtimeId)
+    await interruptSeatRuntime(deps.hrcClient, input.sessionRef, latest.runtimeId)
   } else {
-    await deps.hrcClient.terminate(latest.runtimeId)
+    await deps.hrcClient.terminate(latest.runtimeId, { scopeRef: input.sessionRef.scopeRef })
   }
 
   const currentState = {
