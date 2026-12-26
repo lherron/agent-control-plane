@@ -45,7 +45,7 @@ type FileTarget = {
 function fileTargets(eventKind: string | undefined, payload: unknown, text: string, ts: string) {
   if (eventKind === 'turn.message')
     return messageLinks(payload, text).map(({ target, ...link }): FileTarget => ({ link, target }))
-  const path = eventKind === 'turn.tool_result' ? viewedImagePath(payload) : undefined
+  const path = viewedImagePath(eventKind, payload)
   if (path === undefined) return []
   const link = { index: 0, start: 0, length: 0, label: basename(path) }
   return [{ link, target: path, viewedAt: ts } satisfies FileTarget]
@@ -67,7 +67,8 @@ export async function withMessageFiles(
     const block = frame?.blocks?.[0]
     if (
       !(frame?.frameKind === 'assistant_message' && block?.kind === 'markdown') &&
-      !(frame?.frameKind === 'tool_result' && block?.kind === 'tool_result')
+      !(frame?.frameKind === 'tool_result' && block?.kind === 'tool_result') &&
+      !(frame?.frameKind === 'tool_call' && block?.kind === 'tool_call')
     )
       return atom
     const targets = fileTargets(

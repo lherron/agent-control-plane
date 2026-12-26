@@ -119,9 +119,26 @@ export function messageLinks(payload: unknown, text: string): Link[] {
   return links
 }
 
-/** Codex image_view keeps only the path of the image it opened. */
-export function viewedImagePath(payload: unknown): string | undefined {
-  if (!isRecord(payload) || payload['toolName'] !== 'image_view' || payload['isError'] === true)
+/**
+ * The image one tool event opened. A Codex image_view result keeps only the path.
+ * Neon's read_file result has no path, so its call names the image; other extensions
+ * are ordinary reads and never become files a phone can fetch.
+ */
+export function viewedImagePath(
+  eventKind: string | undefined,
+  payload: unknown
+): string | undefined {
+  if (!isRecord(payload)) return undefined
+  if (eventKind === 'turn.tool_call' && payload['toolName'] === 'read_file') {
+    const input = payload['input']
+    const path = isRecord(input) ? readNonBlankStringField(input, 'Path') : undefined
+    return path && /\.(?:png|jpe?g|gif|webp)$/i.test(path) ? path : undefined
+  }
+  if (
+    eventKind !== 'turn.tool_result' ||
+    payload['toolName'] !== 'image_view' ||
+    payload['isError'] === true
+  )
     return undefined
   const result = payload['result']
   if (!isRecord(result) || !isRecord(result['details'])) return undefined
