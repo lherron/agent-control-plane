@@ -756,10 +756,10 @@ that entry loopback.
 
 `--scope` limits a device to one API. `api:signal-dial` reaches that relay and the
 project's app feedback. `api:foundry-ui` reaches the Foundry routes and its app
-feedback, and is checked on loopback too; a full bearer cannot use the Foundry
-routes. Other mobile paths return `403 {"ok":false,"code":"scope_denied"}`. When
-the app sends `expectedScope` with its code, a mismatch returns 401 and leaves the
-code usable.
+feedback; a full bearer cannot use the Foundry routes. `api:vox` reaches only the
+app feedback of project `voxelworld`. Both are checked on loopback too. Other
+mobile paths return `403 {"ok":false,"code":"scope_denied"}`. When the app sends
+`expectedScope` with its code, a mismatch returns 401 and leaves the code usable.
 
 Refusals are logged as `mobile.unauthorized`, with the credential class `absent`,
 `malformed` or `invalid`, or as `mobile.scope_denied`. Tokens are never logged.

@@ -2,7 +2,10 @@ import { mobileApiIdForScope } from '../mobile-apis.js'
 
 export const FOUNDRY_UI_SCOPE = 'api:foundry-ui'
 
-const nativeFeedbackProjects = new Map<string, string>([[FOUNDRY_UI_SCOPE, 'foundry-ui']])
+const nativeFeedbackProjects = new Map<string, string>([
+  [FOUNDRY_UI_SCOPE, 'foundry-ui'],
+  ['api:vox', 'voxelworld'],
+])
 
 export function nativeMobileFeedbackProject(scope: string): string | undefined {
   return nativeFeedbackProjects.get(scope)
