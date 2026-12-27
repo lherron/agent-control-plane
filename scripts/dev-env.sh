@@ -28,6 +28,9 @@
 #   env-down  teardown; env-up after a crashed env-down still works
 #   run -- …  owns the environment for one command and always tears it down
 #
+# Image uploads and session routes need an HRC client in the scratch ACP. Set
+# ACP_REAL_HRC_LAUNCHER=1 on `up` or `run`; it talks to the scratch HRC only.
+#
 # `just verify` — the declared landing gate — executes through `run`. So this
 # script is load-bearing for landing, not a convenience: if it stops
 # provisioning or reaping honestly, the gate stops meaning anything. Keep it
@@ -71,6 +74,7 @@ PORT_FILE="${ROOT}/acp.port"
 HRC_SOCKET="${HRC_RUN_DIR}/hrc.sock"
 KERNEL_SOCKET=""
 WRKQ_DB_FILE="${DB_DIR}/wrkq.db"
+WRKQ_ATTACHMENTS="${DB_DIR}/attachments"
 WRKF_HOOK_CATALOG_FILE="${ROOT}/empty-hook-catalog.json"
 MOBILE_AUTH_FILE="${ROOT}/mobile-auth.json"
 
@@ -85,6 +89,7 @@ SCRATCH_WRKQ_ENV=(
   "WRKQ_PROJECT_ROOT=agent-control-plane"
   "WRKQ_DB=${WRKQ_DB_FILE}"
   "HRC_WRKQ_DB=${WRKQ_DB_FILE}"
+  "WRKQ_ATTACH_DIR=${WRKQ_ATTACHMENTS}"
   "WRKQ_DB_PATH="
   "WRKQD_TOKEN="
   "WRKQD_TOKEN_FILE="
@@ -386,7 +391,7 @@ EOF
 # real wrkf create their OWN throwaway DBs per test; this one exists so the
 # daemon has a locator that is not the canonical ~/praesidium/var/db/wrkq.db.
 provision_wrkq_db() {
-  mkdir -p "${DB_DIR}"
+  mkdir -p "${WRKQ_ATTACHMENTS}"
   if [[ ! -f "${WRKQ_DB_FILE}" ]]; then
     log "initializing ephemeral wrkq db (${WRKQ_DB_FILE})"
     "${WRKQADM_BIN:-wrkqadm}" --db "${WRKQ_DB_FILE}" init >/dev/null
@@ -629,6 +634,7 @@ export ASP_AGENTS_ROOT='${AGENTS_DIR}'
 export ASP_PROJECT='agent-control-plane'
 export WRKQ_DB='${WRKQ_DB_FILE}'
 export HRC_WRKQ_DB='${WRKQ_DB_FILE}'
+export WRKQ_ATTACH_DIR='${WRKQ_ATTACHMENTS}'
 export WRKQ_DB_PATH=''
 export WRKQD_TOKEN=''
 export WRKQD_TOKEN_FILE=''
