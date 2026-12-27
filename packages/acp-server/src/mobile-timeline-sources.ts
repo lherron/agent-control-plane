@@ -445,11 +445,19 @@ export async function readWrkqAfter(
   producers: TimelineProducers,
   identity: MobileTimelineProjectorIdentity,
   projection: MobileTimelineProjectionRecord,
-  head: number,
+  recent: ClosedSources,
   max: number
 ): Promise<CollaborationMessage[]> {
+  // The member page captured this head before the lifetime check. Reuse it
+  // only when it proves coverage of the entire gap, including sparse rooms.
+  const head = recent.wrkqHead
+  const floor = projection.messageNewestSeq
+  const oldest = recent.wrkq[0]?.messageSeq
+  if (!recent.wrkqHasMoreBefore || (oldest !== undefined && oldest <= floor + 1)) {
+    return recent.wrkq.filter((row) => row.messageSeq > floor && row.messageSeq <= head)
+  }
   const messages: CollaborationMessage[] = []
-  let after = projection.messageNewestSeq
+  let after = floor
   while (after < head && messages.length <= max) {
     const page = await producers.collaborationLedger.pageMessagesByMember({
       memberRef: identity.memberRef,

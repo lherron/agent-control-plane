@@ -315,7 +315,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     }
     const [hrc, wrkq] = await Promise.all([
       readHrcAfter(deps, identity, active, sources, config.maxAtoms),
-      readWrkqAfter(deps, identity, active, sources.wrkqHead, config.maxAtoms),
+      readWrkqAfter(deps, identity, active, sources, config.maxAtoms),
     ])
     const staged = await mergeClosed(deps, identity, { ...sources, hrc, wrkq })
     const atoms = staged.flatMap(({ atom }) => (atom === undefined ? [] : [atom]))
