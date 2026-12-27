@@ -1,5 +1,5 @@
 /**
- * T-16600 — phone text to a seat homed on another node.
+ * T-16600, T-17581 — phone text and Stop for a seat homed on another node.
  *
  * HRC finds the home and runs the steer there when it carries both fences and
  * an idempotency key, so this sends the same key every time and lets the home
@@ -9,12 +9,14 @@
 import { HrcDomainError, type HrcSteerRefusalDetail, splitSessionRef } from 'hrc-core'
 
 import type { AcpHrcClient } from '../deps.js'
+import { json } from '../http.js'
 import type {
   MobileImageInputStore,
   MobileInputFailure,
   StoredMobileInput,
 } from '../mobile-image-input-store.js'
 import { INPUT_UNCERTAIN } from '../mobile-image-input-store.js'
+import { homeNodeId } from '../seat-home.js'
 import {
   INPUT_CONFLICT,
   INVALID_IMAGE_FENCE,
@@ -29,7 +31,7 @@ import {
   savedInputResponse,
   steerReceipt,
 } from './mobile-input-outcomes.js'
-import { sessionRef } from './mobile-session-projection.js'
+import { latestRuntimeForSession, sessionRef } from './mobile-session-projection.js'
 
 // HRC waits up to 30 s for the home, which may have to start a process.
 const REMOTE_STEER_TIMEOUT_MS = 40_000
@@ -151,4 +153,102 @@ export async function deliverRemoteMobileInput(
     settled = settleRefusal(error, attempt.remote?.unsettled === true)
   }
   return savedInputResponse(storeSettled(store, attempt, settled))
+}
+
+/** The home did not act, so nothing was stopped. The phone shows only the message. */
+function interruptRefusal(error: unknown): MobileInputFailure {
+  if (error instanceof HrcDomainError) {
+    const { code } = error
+    if (code.startsWith('session_home_')) {
+      const message = "The seat's machine could not be reached. Nothing was stopped."
+      return { status: 503, code, message }
+    }
+    if (code === 'peer_upgrade_required') {
+      const message = "The seat's machine needs an HRC update. Nothing was stopped."
+      return { status: 409, code, message }
+    }
+  }
+  const reason = error instanceof Error ? error.message : String(error)
+  return {
+    status: 422,
+    code: 'interrupt_failed',
+    message: `The seat could not be stopped: ${reason}`,
+  }
+}
+
+/** HRC names `targetNode` when it could not get the home's answer; the home may have acted. */
+function interruptUnanswered(error: unknown): boolean {
+  if (!(error instanceof HrcDomainError)) return true
+  return error.code === 'runtime_unavailable' && error.detail['targetNode'] !== undefined
+}
+
+export async function interruptRemoteMobileSeat(
+  hrc: AcpHrcClient,
+  host: string,
+  body: Record<string, unknown>,
+  clientInputId: string
+): Promise<Response> {
+  const refuse = (failure: MobileInputFailure) => inputError(failure, clientInputId)
+  const target = canonicalTarget(body['sessionRef'])
+  if (target === undefined) {
+    return refuse({ ...INVALID_INPUT, message: 'Stopping a remote seat requires its sessionRef.' })
+  }
+  const fences = exactInputFence(body['fences'])
+  if (fences?.expectedHostSessionId !== host) {
+    return refuse({
+      ...INVALID_IMAGE_FENCE,
+      message: 'Stopping a remote seat requires both fences.',
+    })
+  }
+
+  const { scopeRef, laneRef } = splitSessionRef(target)
+  let runtimeId: string
+  let node: string | undefined
+  try {
+    const current = await hrc.getSessionByContinuity?.({ scopeRef, laneRef })
+    node = current === undefined ? undefined : homeNodeId(current)
+    if (current === undefined || node === undefined) {
+      return refuse({
+        status: 422,
+        code: 'interrupt_failed',
+        message: "The seat's machine is not known. Nothing was stopped.",
+      })
+    }
+    const { hostSessionId, generation } = current.generation
+    if (hostSessionId !== host || generation !== fences.expectedGeneration) {
+      return refuse({
+        ...STALE_CONTEXT,
+        message: 'This seat has moved on to a newer conversation. Nothing was stopped.',
+      })
+    }
+    const runtime = latestRuntimeForSession(
+      { hostSessionId, generation },
+      await hrc.listRuntimes({ scopeRef, hostSessionId })
+    )
+    if (runtime === undefined) {
+      return refuse({
+        status: 422,
+        code: 'not_interruptible',
+        message: 'This seat is not running.',
+      })
+    }
+    runtimeId = runtime.runtimeId
+  } catch (error) {
+    return refuse(interruptRefusal(error))
+  }
+
+  try {
+    await hrc.interrupt(runtimeId, { node })
+    return json({ ok: true, clientInputId })
+  } catch (error) {
+    return refuse(
+      interruptUnanswered(error)
+        ? {
+            status: 503,
+            code: 'interrupt_uncertain',
+            message: 'The stop could not be confirmed. If the seat is still working, try again.',
+          }
+        : interruptRefusal(error)
+    )
+  }
 }

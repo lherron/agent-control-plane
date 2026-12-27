@@ -177,11 +177,12 @@ export function projectRemoteSession(
 ): MobileSessionSummary {
   const { peer } = source
   const thin = projectThinSession(item, { isLocal: false, readable: source.federatedRead })
-  // The home says whether it runs a steer forwarded from this node (T-16600).
+  // The home says whether it runs a steer forwarded from this node (T-16600). A home
+  // that does also runs a forwarded interrupt, which HRC gained earlier (T-17581).
   const input = item.effectiveStatus === 'active' && item.capabilities?.fencedSteer === true
   return {
     ...thin,
-    capabilities: { ...thin.capabilities, input, literalInput: input },
+    capabilities: { ...thin.capabilities, input, literalInput: input, interrupt: input },
     projectionState: peerProjectionState(peer),
     ...(peer?.checkedAt !== undefined ? { projectionCheckedAt: peer.checkedAt } : {}),
     ...(peer?.state === 'healthy' && peer.checkedAt !== undefined

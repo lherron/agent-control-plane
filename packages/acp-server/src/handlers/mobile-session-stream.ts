@@ -8,6 +8,7 @@ import { type HrcLifecycleEvent, splitSessionRef } from 'hrc-core'
 import type { CollaborationMessage } from 'wrkq-lib'
 import type { AcpHrcClient } from '../deps.js'
 import type { RelayedBoundedEventRecord } from '../hrc-relay-record.js'
+import { AcpHttpError } from '../http.js'
 import {
   MOBILE_COLLABORATION_MATCH_WINDOW_MS,
   isCollaborationParticipant,
@@ -25,15 +26,22 @@ import {
   timelineSourceContract,
 } from '../mobile-timeline-sources.js'
 import { isRecord } from '../parsers/body.js'
+import { DASHBOARD_SESSION_REFRESH_COALESCE_MS } from './dashboard-session-refresh.js'
 import { withMessageFiles } from './mobile-message-files.js'
 import {
   type MobileReadSession,
+  type RemoteSessionItem,
   resolveMobileSessionForRead,
   sessionHomeRefusal,
 } from './mobile-session-access.js'
 import { readHistoryLifetime, remoteCurrentLifetime } from './mobile-session-generations.js'
 import { projectRemoteSession } from './mobile-session-page.js'
-import { projectEvent, projectSession, sessionRef } from './mobile-session-projection.js'
+import {
+  type MobileSessionSummary,
+  projectEvent,
+  projectSession,
+  sessionRef,
+} from './mobile-session-projection.js'
 import {
   type MobileTimelineFrame,
   type ProjectedCollaborationFrame,
@@ -53,6 +61,27 @@ import {
   sendMobileJsonEnvelope,
 } from './mobile-ws.js'
 import { recordDisposition } from './session-disposition.js'
+
+/** Events after which a seat may have started or stopped working. */
+const TURN_STATE_EVENT =
+  /^(?:turn\.(?:accepted|started|completed|failed|interrupted|finished|reaped)|runtime\.(?:busy|idle|interrupted|terminated|crashed|dead|stale))$/
+
+/** The home just answered, and only a declared federated read gets here. */
+function overlayRemoteSession(
+  projected: MobileSessionSummary,
+  item: RemoteSessionItem
+): MobileSessionSummary {
+  return {
+    ...projected,
+    ...projectRemoteSession(item, {
+      peer: { state: 'healthy', checkedAt: new Date().toISOString() },
+      federatedRead: true,
+    }),
+    // This stream's frames and cursors are in the home's ledger.
+    lastHrcSeq: projected.lastHrcSeq,
+    lastActivityAt: projected.lastActivityAt,
+  }
+}
 
 export async function openMobileSessionWebSocket(
   ws: MobileWebSocketLike,
@@ -84,6 +113,9 @@ export async function openMobileSessionWebSocket(
   let timelineIdentity: MobileTimelineProjectorIdentity | undefined
   let lastDeliveredOrdinal: string | null = null
   let snapshotTimeline: ((fallbackIncarnation?: string) => Promise<void>) | undefined
+  let readRemoteSession:
+    | ((lastHrcSeq: number) => Promise<MobileSessionSummary | undefined>)
+    | undefined
 
   const closeFailedStream = (error: unknown): void => {
     if (abortController.signal.aborted) return
@@ -168,21 +200,39 @@ export async function openMobileSessionWebSocket(
       includeSessionDetails,
     })
     const session = resolved.remote
-      ? {
-          ...projectedSession,
-          // The home just answered, and only a declared federated read gets here.
-          ...projectRemoteSession(resolved.item, {
-            peer: { state: 'healthy', checkedAt: new Date().toISOString() },
-            federatedRead: true,
-          }),
-          // This stream's frames and cursors are in the home's ledger.
-          lastHrcSeq: projectedSession.lastHrcSeq,
-          lastActivityAt: projectedSession.lastActivityAt,
-        }
+      ? overlayRemoteSession(projectedSession, resolved.item)
       : {
           ...projectedSession,
           ...(await recordDisposition(hrcClient, record, projectedSession, runtime)),
         }
+    if (resolved.remote) {
+      readRemoteSession = async (lastHrcSeq) => {
+        let current: MobileReadSession
+        try {
+          current = await resolveMobileSessionForRead(hrcClient, {
+            hostSessionId: pathHostSessionId,
+            sessionRef: requestedSessionRef,
+          })
+        } catch (error) {
+          // The seat moved on to a newer conversation; this timeline keeps its last state.
+          if (error instanceof AcpHttpError) return undefined
+          throw error
+        }
+        if (!current.remote) return undefined
+        const [run] = await hrcClient.listRuns({ ...exact, limit: 1 })
+        const projected = projectSession({
+          record: current.record,
+          run,
+          raw,
+          includeSessionDetails,
+        })
+        return {
+          ...overlayRemoteSession(projected, current.item),
+          // The phone keeps the highest; an update must not fall behind its snapshot.
+          lastHrcSeq: Math.max(lastHrcSeq, session.lastHrcSeq),
+        }
+      }
+    }
     if (deps.stateStore === undefined || deps.collaborationLedger === undefined) {
       sendMobileErrorEnvelope(ws, 'timeline_unavailable', 'timeline projection is not configured')
       ws.close(1011, 'timeline unavailable')
@@ -477,6 +527,34 @@ export async function openMobileSessionWebSocket(
       { once: true }
     )
 
+    // T-17581: the dashboard carries no live state for a seat on another node, so its own
+    // timeline tells the phone when a turn starts or ends.
+    let deliveredHrcSeq = options.fromSeq ?? 0
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined
+    let refreshes = Promise.resolve()
+    const refreshRemoteSession = (): void => {
+      if (readRemoteSession === undefined || refreshTimer !== undefined || signal.aborted) return
+      const read = readRemoteSession
+      refreshTimer = setTimeout(() => {
+        refreshTimer = undefined
+        refreshes = refreshes
+          .then(async () => {
+            if (signal.aborted) return
+            const hrcSeq = deliveredHrcSeq
+            const session = await read(hrcSeq)
+            if (session === undefined || signal.aborted) return
+            sendMobileJsonEnvelope(ws, {
+              type: 'session_updated',
+              generatedAt: new Date().toISOString(),
+              hrcSeq,
+              session,
+            })
+          })
+          .catch(closeFailedStream)
+      }, DASHBOARD_SESSION_REFRESH_COALESCE_MS)
+    }
+    signal.addEventListener('abort', () => clearTimeout(refreshTimer), { once: true })
+
     const followReady = Promise.withResolvers<boolean>()
     const pumpEvents = async (): Promise<string | undefined> => {
       if (
@@ -547,6 +625,8 @@ export async function openMobileSessionWebSocket(
           })
           signal.addEventListener('abort', unsubscribe, { once: true })
           await drainLiveAtoms()
+          // A turn may have ended between the snapshot's run read and its last event.
+          refreshRemoteSession()
           followReady.resolve(true)
           continue
         }
@@ -593,6 +673,8 @@ export async function openMobileSessionWebSocket(
           )
         }
         await processLiveEvent(record.event)
+        deliveredHrcSeq = Math.max(deliveredHrcSeq, record.event.hrcSeq)
+        if (TURN_STATE_EVENT.test(record.event.eventKind)) refreshRemoteSession()
       }
       if (signal.aborted) return
       // The HRC stream ended without our abort (e.g. HRC restarted). The message

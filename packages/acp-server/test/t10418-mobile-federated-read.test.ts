@@ -1,6 +1,7 @@
 /**
  * T-10418 §5 — remote timeline and history read through HRC's home-routed
- * reads; input and interrupt stay local-only whatever the caller claims.
+ * reads. Input and interrupt reach the home only when the caller names a remote
+ * row (T-16600, T-17581).
  *
  * The fake HRC here models a seat homed on svc: this node holds no session row
  * for it and no runtime, and only the scope-keyed reads answer.
@@ -339,12 +340,12 @@ describe('T-10418 remote timeline', () => {
     expect(closes.at(-1)?.code).toBe(1013)
   })
 
-  test('T-16600: the snapshot accepts text only when the home serves a fenced steer', async () => {
+  test('T-16600, T-17581: the snapshot offers text and Stop only when the home serves a fenced steer', async () => {
     for (const fencedSteer of [true, false]) {
       const { client } = remoteHomeClient({ capability: true, fencedSteer })
       const { sent } = await openTimeline(client, REMOTE_QUERY)
       expect(sent.find((e) => e['type'] === 'snapshot')?.['session']).toMatchObject({
-        capabilities: { literalInput: fencedSteer, interrupt: false, queueInput: false },
+        capabilities: { literalInput: fencedSteer, interrupt: fencedSteer, queueInput: false },
       })
     }
   })
@@ -600,7 +601,7 @@ describe('T-10418 remote history, health and control isolation', () => {
     }
   })
 
-  test('F12: input and interrupt for a remote-only hostSessionId are refused 422 and never reach the home', async () => {
+  test('F12: input and interrupt that do not name a remote row are refused 422 and never reach the home', async () => {
     const { client, calls } = remoteHomeClient({ capability: true })
     await withWiredServer(
       async ({ request, json }) => {

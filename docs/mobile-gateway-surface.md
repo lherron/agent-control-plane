@@ -50,7 +50,7 @@ Routes:
 | `GET /v1/mobile/messages/watch` | http/ws | Message watch stream. |
 | `POST /v1/mobile/sessions` | http | Provision a new session — a suffix-roster slot for the quick-pick lanes, or the one exact scope the operator named. The client supplies a stable `requestId` per button press; transport retries reuse it. |
 | `POST /v1/mobile/sessions/:hostSessionId/input` | http | Submit input to a session. With `sourceKind: remote_runtime_projection`, text goes to the seat's home node and needs `sessionRef` and both fences; the row's `capabilities.literalInput` says whether that home supports it. After `input_not_admitted` or `input_uncertain`, sending the same body again is safe until an outcome carries `final: true`. |
-| `POST /v1/mobile/sessions/:hostSessionId/interrupt` | http | Interrupt a session. |
+| `POST /v1/mobile/sessions/:hostSessionId/interrupt` | http | Interrupt a session. With `sourceKind: remote_runtime_projection` it runs on the seat's home node and needs `sessionRef` and both fences; the row's `capabilities.interrupt` says whether that home supports it. After `interrupt_uncertain`, sending it again is safe. |
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
 | `POST /v2/mobile/sessions/:hostSessionId/restart` | http | Fenced session restart, including a model and effort change. |
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
@@ -811,9 +811,11 @@ imported from `hrc-core`, meaning this surface is federation-aware — it can
 represent remote-node session/runtime projections (`remote_runtime_projection`
 source kind), not just this node's local sessions. For a session on another
 node, timeline and history reads work when the local HRC declares federated
-session reads, and text input works when the session row's
-`capabilities.literalInput` is true. Image input, interrupt and the
-diagnostics stream are local only. Refusals use the code `remote_control_unavailable`.
+session reads, text input works when the session row's
+`capabilities.literalInput` is true, and interrupt when its
+`capabilities.interrupt` is. Its timeline also sends `session_updated` when a
+turn starts or ends, because the dashboard has no live state for it. Image
+input and the diagnostics stream are local only. Refusals use the code `remote_control_unavailable`.
 
 ## 2. `packages/gateway-ios` — standalone dev binary (exploratory surface)
 

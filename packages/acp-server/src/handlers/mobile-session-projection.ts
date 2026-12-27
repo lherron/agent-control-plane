@@ -198,7 +198,7 @@ export function sessionRef(scopeRef: string, laneRef: string): string {
 }
 
 export function latestRuntimeForSession(
-  session: HrcSessionRecord,
+  session: Pick<HrcSessionRecord, 'hostSessionId' | 'generation'>,
   runtimes: HrcRuntimeSnapshot[]
 ): HrcRuntimeSnapshot | undefined {
   const matches = runtimes.filter(

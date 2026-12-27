@@ -314,7 +314,7 @@ describe('POST /v1/mobile/sessions/:hostSessionId/interrupt', () => {
     )
   })
 
-  test('refuses remote projection interrupt before invoking local HRC methods', async () => {
+  test('refuses a remote interrupt that does not name its seat, without reading this node', async () => {
     let getSessionCalls = 0
     const hrcClient = {
       getSession: async () => {
@@ -333,12 +333,12 @@ describe('POST /v1/mobile/sessions/:hostSessionId/interrupt', () => {
             sourceKind: 'remote_runtime_projection',
           },
         })
-        expect(response.status).toBe(422)
+        expect(response.status).toBe(400)
         const body = await json<{ ok: boolean; code: string; clientInputId: string }>(response)
         expect(body).toEqual(
           expect.objectContaining({
             ok: false,
-            code: 'remote_control_unavailable',
+            code: 'invalid_input',
             clientInputId: 'cli-remote-interrupt',
           })
         )

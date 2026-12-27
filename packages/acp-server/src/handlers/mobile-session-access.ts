@@ -46,7 +46,7 @@ import {
   savedInputResponse,
   steerReceipt,
 } from './mobile-input-outcomes.js'
-import { deliverRemoteMobileInput } from './mobile-remote-input.js'
+import { deliverRemoteMobileInput, interruptRemoteMobileSeat } from './mobile-remote-input.js'
 import {
   isMobileDesktopRuntime,
   latestRuntimeForSession,
@@ -165,8 +165,8 @@ export type MobileReadSession = {
  * by scope and lane through HRC's home-routed `sessions/get`, so a local
  * shadow is never selected. The home's active host session must be the one
  * requested (otherwise the generation rolled). Runtime inventory is never
- * consulted, so a runtime-less continuity still resolves. Input and interrupt
- * keep `resolveMobileSessionByHostSessionId` and can never reach this.
+ * consulted, so a runtime-less continuity still resolves. Local input and
+ * interrupt keep `resolveMobileSessionByHostSessionId` and never reach this.
  */
 export async function resolveMobileSessionForRead(
   hrcClient: AcpHrcClient,
@@ -682,7 +682,7 @@ export const handleMobileInterrupt: RouteHandler = async ({ deps, request, param
   const clientInputId = requireTrimmedStringField(body, 'clientInputId')
 
   if (isRemoteProjectionSource(body['sourceKind'])) {
-    return remoteControlUnavailable(clientInputId)
+    return interruptRemoteMobileSeat(hrcClient, hostSessionId, body, clientInputId)
   }
 
   try {
