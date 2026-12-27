@@ -52,7 +52,7 @@ test('design context preserves a long quotation but bounds the agent line', asyn
   }
   const result = parseDesignComment(body)
   expect(result.context.quote).toBe(quote)
-  expect(result.description).toBe(`words\n\n— Vox · Gear › Decided · "a b${'😀'.repeat(117)}"`)
+  expect(result.description).toBe(`words\n\n— Vox · Gear › Decided · "a b${'😀'.repeat(116)}…"`)
   for (const change of [
     { page: '' },
     { quote: `${quote}a` },

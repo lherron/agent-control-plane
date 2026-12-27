@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
-import type { WorkClient } from '@wrkq/client'
+import { type WorkClient, WorkRpcError } from '@wrkq/client'
+import { writeLogLine } from 'acp-core'
 import type { RouteHandler } from '../routing/route-context.js'
 import { contextField, withFeedbackContext } from './app-feedback-target.js'
 import { designTarget } from './design-target.js'
 import { threadContext } from './thread-context.js'
 import {
+  LANCE,
   TERMINAL,
   type Thread,
   ThreadRequestError,
@@ -42,7 +44,9 @@ export function parseDesignComment(raw: Body) {
   const location = [context.pageTitle ?? context.page, context.heading ?? context.section]
     .filter(Boolean)
     .join(' › ')
-  const excerpt = quote && [...quote.replace(/[\r\n\p{Zl}\p{Zp}]+/gu, ' ')].slice(0, 120).join('')
+  const chars = quote && [...quote.replace(/[\r\n\p{Zl}\p{Zp}]+/gu, ' ')]
+  const excerpt =
+    chars && (chars.length > 120 ? `${chars.slice(0, 119).join('')}…` : chars.join(''))
   const description = withFeedbackContext(
     text,
     `— Vox · ${location}${excerpt ? ` · "${excerpt}"` : ''}`
@@ -124,6 +128,7 @@ async function createComment(
   if (!task) {
     try {
       task = await work.wrkq.task.create({
+        principalRef: LANCE,
         subtaskOwner: owner,
         slug,
         title: `Vox · ${context.pageTitle ?? context.page}`,
@@ -141,7 +146,7 @@ async function createComment(
   const existing = await unlessMissing(work.wrkq.ext.show(key(id)))
   if (existing) return comment(task, existing.ext.body)
   try {
-    await work.wrkq.ext.put({ ...key(id), body: context, ifMatch: 0 })
+    await work.wrkq.ext.put({ ...key(id), body: context, principalRef: LANCE, ifMatch: 0 })
   } catch (error) {
     if (!ownerConflict(error)) throw error
     return comment(task, (await work.wrkq.ext.show(key(id))).ext.body)
@@ -167,6 +172,7 @@ async function patchComment(work: WorkClient, owner: string, id: string, raw: Bo
   if (task.etag === expectEtag && comment(task, context).state !== state) {
     try {
       task = await work.wrkq.task.update({
+        actor: LANCE,
         task: id,
         expectEtag,
         patch: { state: state === 'done' ? 'completed' : 'open' },
@@ -203,6 +209,31 @@ export const handleDesignComments: RouteHandler = async ({ request, url, deps, p
   } catch (error) {
     if (error instanceof ThreadRequestError)
       return reply({ ok: false, code: error.message }, error.status)
+    // Owner error messages can include input. Only emit known codes.
+    const reason =
+      error instanceof WorkRpcError
+        ? (error.domainCode ?? 'wrkq_unavailable')
+        : error instanceof Error &&
+            [
+              'invalid_project',
+              'invalid_registration',
+              'invalid_workstream',
+              'invalid_design_binding',
+              'human_work_client_unavailable',
+            ].includes(error.message)
+          ? error.message
+          : 'owner_unavailable'
+    writeLogLine({
+      level: 'error',
+      component: 'app-design',
+      event: 'design.unavailable',
+      data: {
+        project: params['project'],
+        operation: `${request.method} comments`,
+        outcome: 'design_unavailable',
+        reason,
+      },
+    })
     return reply({ ok: false, code: 'design_unavailable' }, 503)
   }
 }

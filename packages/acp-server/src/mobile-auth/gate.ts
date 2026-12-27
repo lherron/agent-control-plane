@@ -1,4 +1,3 @@
-import { APP_DESIGN_ROOT, designProject } from '../app-design-paths.js'
 /**
  * The single mobile-surface authorization decision.
  *
@@ -9,6 +8,7 @@ import { APP_DESIGN_ROOT, designProject } from '../app-design-paths.js'
 
 import { writeLogLine } from 'acp-core'
 
+import { APP_DESIGN_ROOT, designProject } from '../app-design-paths.js'
 import { APP_FEEDBACK_ROOT, appFeedbackProject } from '../app-feedback-paths.js'
 import { MOBILE_API_ROOT, matchesMobileApiScope, mobileApiIdForScope } from '../mobile-apis.js'
 import { isLoopbackPeer } from '../routing/peer.js'
