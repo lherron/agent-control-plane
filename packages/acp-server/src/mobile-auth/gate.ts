@@ -12,7 +12,12 @@ import { APP_DESIGN_ROOT, designProject } from '../app-design-paths.js'
 import { APP_FEEDBACK_ROOT, appFeedbackProject } from '../app-feedback-paths.js'
 import { MOBILE_API_ROOT, matchesMobileApiScope, mobileApiIdForScope } from '../mobile-apis.js'
 import { isLoopbackPeer } from '../routing/peer.js'
-import { FOUNDRY_UI_SCOPE, VOX_SCOPE, nativeMobileFeedbackProject } from './scopes.js'
+import {
+  FOUNDRY_UI_SCOPE,
+  VOX_SCOPE,
+  nativeMobileFeedbackProject,
+  voxSessionRoute,
+} from './scopes.js'
 
 import type { RequestPeer } from '../routing/peer.js'
 import type { MobileAuthStore } from './store.js'
@@ -140,6 +145,7 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
       : nativeMethod !== undefined
         ? scope !== FOUNDRY_UI_SCOPE || input.method !== nativeMethod
         : scope !== undefined &&
+          !(scope === VOX_SCOPE && voxSessionRoute(input.method, input.pathname)) &&
           !(nativeProject === undefined && matchesMobileApiScope(input.pathname, scope)) &&
           (feedbackProject === undefined ||
             feedbackProject !== (nativeProject ?? mobileApiIdForScope(scope)))

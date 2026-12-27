@@ -73,6 +73,7 @@ Routes:
 | `POST /v1/mobile/c2/threads/:id/thoughts` | http | Add a thought with optional staged images. |
 | `PATCH /v1/mobile/c2/threads/:id/thoughts/:commentId` | http | Edit or add to one of Lance's thoughts on an open thread. |
 | `GET /v1/mobile/c2/threads/:id/thought-images/:attachmentId` | http | Read a thought image with `?commentId=C-…` or a thread note image with `?source=note`. |
+| `POST /v1/mobile/app-design/:project/open` | http | Open the working seat of the registered design thread. |
 | `GET /v1/mobile/app-design/:project/comments` | http | List page comments and open counts by page. |
 | `POST /v1/mobile/app-design/:project/comments` | http | Save a comment under the current design task. |
 | `PATCH /v1/mobile/app-design/:project/comments/:id` | http | Complete or reopen a comment. |
@@ -181,8 +182,8 @@ concurrently with a 35 ms response budget. A `pending` entry can still be
 fetched. Metadata is computed on response copies so it can change on replay.
 
 Send `sessionRef`, `generation` and `ledgerIncarnationId` as query parameters
-on the file GET. Off loopback this requires an unscoped paired bearer even
-when general enforcement is disabled. ACP rereads the exact assistant event
+on the file GET. Off loopback this requires an unscoped or `api:vox` paired
+bearer even when general enforcement is disabled. ACP rereads the exact assistant event
 and selects the same link occurrence. A stale fence or absent occurrence
 returns 404. File refusals have `{ok:false,code}` with `missing` (404),
 `denied` (403), `too_large` (413), `unsupported` (415) or `remote` (409).
@@ -728,11 +729,11 @@ bearer unless the gate lists it as open.
 |---|---|---|
 | `exempt` | `GET /v1/mobile/health`, `GET /v1/mobile/pairing` | Open. A device needs them before it is paired. |
 | `pair` | `POST /v1/mobile/pair` | The pairing code is the credential. |
-| `strict` | Jobhunt, the API relay, app feedback, linked files, thread images, the C2 refresh trace and the Foundry routes | A paired bearer, even with enforcement off. |
+| `strict` | Jobhunt, the API relay, app feedback, app design, linked files, thread images, the C2 refresh trace and the Foundry routes | A paired bearer, even with enforcement off. |
 | `bearer` | Everything else | A paired bearer while enforcement is on. |
 
 A missing and an invalid bearer get the same `401 {"ok":false,"code":"unauthorized"}`.
-Loopback callers need no bearer, except on the Foundry routes. Creating a thread
+Loopback callers need no bearer, except on the Foundry and app-design routes. Creating a thread
 with `imageUploadIds` follows the strict rule too. `GET /v1/mobile/pairing` must
 never return a pairing code: the route is open, and the iOS app would redeem it.
 
@@ -757,11 +758,11 @@ change over HTTP and WebSocket, on `/v1` and `/v2`, from the tailnet with and
 without a token. Gateway-discord connects to the first `ACP_HOST` entry, so keep
 that entry loopback.
 
-`--scope` limits a device to one API. `api:signal-dial` reaches that relay and the
-project's app feedback. `api:foundry-ui` reaches the Foundry routes and its app
-feedback; a full bearer cannot use the Foundry routes. `api:vox` reaches only the
-app feedback and design comments of project `voxelworld`. Both are checked on loopback too. Other
-mobile paths return `403 {"ok":false,"code":"scope_denied"}`. When the app sends
+`--scope` limits a device to registered routes. `api:signal-dial` reaches that relay
+and its project's app feedback. `api:foundry-ui` reaches Foundry and its own
+feedback. A full bearer cannot use Foundry or app design. Foundry and Vox
+credentials are checked on loopback too. A route outside the device's scope
+returns `403 {"ok":false,"code":"scope_denied"}`. When the app sends
 `expectedScope` with its code, a mismatch returns 401 and leaves the code usable.
 
 Refusals are logged as `mobile.unauthorized`, with the credential class `absent`,
@@ -890,6 +891,32 @@ relay sets `X-Praesidium-Mobile-Device-Tag` alongside the existing
 and non-ASCII characters with UTF-8 percent encoding. Upstream readers can use
 `decodeURIComponent` to recover the tag. Client-supplied values for either header
 are discarded.
+
+## Vox session access and design Open
+
+The `api:vox` bearer reaches app feedback and app design for `voxelworld` only.
+It can read and control **any agent session** through the following methods.
+Treat this key as access to every agent on the machine. Revoke it if lost.
+
+| Method | Path |
+| --- | --- |
+| GET | `/v2/mobile/sessions`, `/v1/mobile/history`, `/v1/mobile/session-generations` |
+| GET with WebSocket upgrade | `/v2/mobile/dashboard`, `/v1/mobile/sessions/:host/timeline` |
+| POST | `/v1/mobile/sessions/:host/input`, `…/uploads`, `…/interrupt` |
+| GET | `/v1/mobile/sessions/:host/inputs`, `…/inputs/:id`, `…/uploads/:id`, `…/images/:hrcSeq`, `…/files/:hrcSeq/:index` |
+| POST | `/v2/mobile/sessions/:host/restart`, `…/revival` |
+| GET | `/v2/mobile/sessions/:host/revival`, `…/revival/requests/:id` |
+
+A plain dashboard GET returns 426. Session creation, attach info, diagnostics,
+v1 restart, C2 threads and cards, direct messages, other apps and auth administration
+remain outside the Vox scope.
+
+`POST /v1/mobile/app-design/voxelworld/open` takes `{requestId}`. It reads the
+project registration and checks the open workstream and its voxelworld seat.
+It uses the mobile thread Open handler to start, resume or return that seat,
+including the same `session` object and errors. A retry can reuse its request ID
+for two minutes. Use a fresh ID after `session_changed`. A closed comments task
+does not block Open.
 
 ## Vox design comments
 

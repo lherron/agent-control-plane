@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto'
-import { type WorkClient, WorkRpcError } from '@wrkq/client'
-import { writeLogLine } from 'acp-core'
+import type { WorkClient } from '@wrkq/client'
 import type { RouteHandler } from '../routing/route-context.js'
 import { contextField, withFeedbackContext } from './app-feedback-target.js'
-import { designTarget } from './design-target.js'
+import { designFailure, designTarget, reply } from './design-target.js'
 import { threadContext } from './thread-context.js'
 import {
   LANCE,
@@ -188,10 +187,6 @@ async function patchComment(work: WorkClient, owner: string, id: string, raw: Bo
     : reply({ ok: false, code: 'etag_conflict', comment: current }, 409)
 }
 
-function reply(body: Body, status = 200) {
-  return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
-}
-
 export const handleDesignComments: RouteHandler = async ({ request, url, deps, params }) => {
   try {
     const raw = request.method === 'GET' ? {} : record(await request.json().catch(() => null))
@@ -207,33 +202,6 @@ export const handleDesignComments: RouteHandler = async ({ request, url, deps, p
       return reply({ ok: false, code: 'design_thread_changed', threadTitle }, 409)
     return reply({ ok: true, comment: await createComment(work, owner, input) })
   } catch (error) {
-    if (error instanceof ThreadRequestError)
-      return reply({ ok: false, code: error.message }, error.status)
-    // Owner error messages can include input. Only emit known codes.
-    const reason =
-      error instanceof WorkRpcError
-        ? (error.domainCode ?? 'wrkq_unavailable')
-        : error instanceof Error &&
-            [
-              'invalid_project',
-              'invalid_registration',
-              'invalid_workstream',
-              'invalid_design_binding',
-              'human_work_client_unavailable',
-            ].includes(error.message)
-          ? error.message
-          : 'owner_unavailable'
-    writeLogLine({
-      level: 'error',
-      component: 'app-design',
-      event: 'design.unavailable',
-      data: {
-        project: params['project'],
-        operation: `${request.method} comments`,
-        outcome: 'design_unavailable',
-        reason,
-      },
-    })
-    return reply({ ok: false, code: 'design_unavailable' }, 503)
+    return designFailure(error, params['project'] ?? '', `${request.method} comments`)
   }
 }
