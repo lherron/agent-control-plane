@@ -1,5 +1,6 @@
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteHandler } from '../routing/route-context.js'
+import { messageWithImages } from './message-images.js'
 import { object } from './thread-exchange-ledger.js'
 import {
   askVesta,
@@ -82,7 +83,21 @@ function exchangeRoute(operation: Operation): RouteHandler {
       if (operation === 'ask') {
         const ask = parseAsk(body)
         actionId = ask.requestId
-        const result = await askVesta(work, thread, vesta, ask, () => threads.workspace(id, true))
+        const result = await askVesta(
+          work,
+          thread,
+          vesta,
+          ask,
+          () => threads.workspace(id, true),
+          // A second attempt after confirmed failure still references the first attempt's uploads.
+          () =>
+            messageWithImages(
+              deps,
+              { ...body, requestId: `${ask.exchangeId}/1` },
+              `${vesta}/lane:main`,
+              ask.text
+            )
+        )
         return Response.json(result, { status: result.ok ? 200 : 503 })
       }
       if (operation === 'link') {

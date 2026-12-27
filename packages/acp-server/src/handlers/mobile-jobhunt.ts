@@ -1,4 +1,6 @@
 import { writeLogLine } from 'acp-core'
+import { messageWithImages } from '../c2/message-images.js'
+import { ThreadRequestError } from '../c2/thread-records.js'
 
 import { AcpHttpError } from '../http.js'
 import {
@@ -83,7 +85,9 @@ export function resolveJobhuntConfig(options: JobhuntOptions = {}): JobhuntConfi
   }
 }
 
-async function postBody(request: Request): Promise<Buffer> {
+async function postBody(
+  request: Request
+): Promise<{ body: Buffer; parsed: Record<string, unknown> }> {
   const reader = request.body?.getReader()
   const chunks: Uint8Array[] = []
   let size = 0
@@ -113,7 +117,7 @@ async function postBody(request: Request): Promise<Buffer> {
   if (!isRecord(parsed)) {
     throw new AcpHttpError(400, 'invalid_request', 'POST body must be a JSON object')
   }
-  return body
+  return { body, parsed }
 }
 
 function handler(route: Route): RouteHandler {
@@ -136,7 +140,27 @@ function handler(route: Route): RouteHandler {
       if (spec.id !== undefined && (id === undefined || !spec.id.pattern.test(id))) {
         return fail(400, 'invalid_request', `Invalid ${spec.id.label}`)
       }
-      const body = post ? await postBody(context.request) : undefined
+      const input = post ? await postBody(context.request) : undefined
+      let body = input?.body
+      if (route === 'ask' && input && 'imageUploadIds' in input.parsed) {
+        const question = input.parsed['question']
+        if (typeof question !== 'string' || !question.trim())
+          return fail(400, 'invalid_request', 'A question is required.', { submitted: false })
+        try {
+          const text = await messageWithImages(
+            context.deps,
+            input.parsed,
+            'agent:jobhunt:project:jobhunt:task:primary/lane:main',
+            question
+          )
+          body = Buffer.from(JSON.stringify({ question: text }))
+        } catch (error) {
+          if (!(error instanceof ThreadRequestError)) throw error
+          return fail(error.status, error.message, 'Could not attach photos to this question.', {
+            submitted: false,
+          })
+        }
+      }
       const config = context.deps.jobhuntConfig
       if (config.baseUrl === undefined) {
         return fail(

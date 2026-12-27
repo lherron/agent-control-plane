@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { writeLogLine } from 'acp-core'
+import { messageWithImages } from '../c2/message-images.js'
+import { ThreadRequestError } from '../c2/thread-records.js'
 import { formatSessionIdentityHandle } from './shared.js'
 
 import {
@@ -53,6 +55,7 @@ const ALLOWED_FIELDS = new Set([
   'force',
   'scopeConfirmation',
   'initialPrompt',
+  'imageUploadIds',
 ])
 const MOBILE_RESTART_STYLE: RestartStyle = 'reuse_pty'
 
@@ -331,7 +334,7 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
   const projectId = requireTrimmedStringField(body, 'projectId')
   const requestId = requireTrimmedStringField(body, 'requestId')
   const idempotencyKey = deriveMobileSessionIdempotencyKey(requestId)
-  const initialPrompt = parseMobileInitialPrompt(body)
+  let initialPrompt = parseMobileInitialPrompt(body)
   const taskId = resolveMobileTaskId(body)
   const scopeConfirmation = parseScopeConfirmation(body, taskId)
   const force = parseMobileForce(body)
@@ -347,6 +350,33 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
   // agentId and projectId request fields before any placement or HRC call.
   parseScopeRef(baseScopeRef)
   const baseSession = normalizeSessionRef({ scopeRef: baseScopeRef, laneRef: 'main' })
+  if ('imageUploadIds' in body) {
+    const confirmed = scopeConfirmation?.confirmedTaskId
+    const scope = confirmed
+      ? buildScopeRef({ agentId, projectId, taskId: confirmed })
+      : baseScopeRef
+    try {
+      initialPrompt =
+        (await messageWithImages(
+          deps,
+          body,
+          formatSessionRef({ scopeRef: scope, laneRef: 'main' }),
+          initialPrompt ?? ''
+        )) || undefined
+    } catch (error) {
+      if (!(error instanceof ThreadRequestError)) throw error
+      return json(
+        {
+          ok: false,
+          requestId,
+          code: error.message,
+          message: error.message,
+          attemptState: 'not_claimed',
+        },
+        error.status
+      )
+    }
+  }
   if (force !== undefined) {
     return await handleForcePrimary({
       deps,

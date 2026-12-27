@@ -1,5 +1,6 @@
 import type { WorkClient } from '@wrkq/client'
 import type { AcpHrcClient } from '../deps.js'
+import { parseThoughtImageUploads } from './thread-thought-images.js'
 
 import { seatRecord } from './thread-bindings.js'
 import {
@@ -144,6 +145,7 @@ function proposalsIn(body: string) {
 }
 
 type Attempt = {
+  imageUploadIds?: string[]
   attempt: number
   text: string
   prior: string | null
@@ -252,13 +254,26 @@ function groupAttempts(entries: ExchangeLedger, thread: Thread, target: string) 
         attempt: reservation.attempt,
         prior: reservation.prior,
         text: reservation.text,
+        ...(reservation.imageUploadIds ? { imageUploadIds: reservation.imageUploadIds } : {}),
         at: row.createdAt,
         seq: row.messageSeq,
       })
     if (!id || !entry) continue
     const attempts = groups.get(id) ?? new Map<number, Attempt>()
     const previous = attempts.get(entry.attempt)
-    attempts.set(entry.attempt, previous ? { ...entry, seq: previous.seq } : entry)
+    attempts.set(
+      entry.attempt,
+      previous
+        ? {
+            ...entry,
+            seq: previous.seq,
+            // Preserve the original caption from the reservation. Only the delivered envelope has paths.
+            ...(previous.imageUploadIds
+              ? { text: previous.text, imageUploadIds: previous.imageUploadIds }
+              : {}),
+          }
+        : entry
+    )
     groups.set(id, attempts)
   }
   return groups
@@ -289,7 +304,12 @@ export function projectExchanges(
           exchangeId,
           prior: first.prior,
           state,
-          ask: { text: first.text, at: first.at, envelope: first.envelope?.id ?? null },
+          ask: {
+            text: first.text,
+            ...(first.imageUploadIds ? { imageUploadIds: first.imageUploadIds } : {}),
+            at: first.at,
+            envelope: first.envelope?.id ?? null,
+          },
           attempts: attempts.map((attempt) => ({
             requestId: `${exchangeId}/${attempt.attempt}`,
             envelope: attempt.envelope?.id ?? null,
@@ -395,6 +415,7 @@ export async function exchangePage(
 }
 
 type AskInput = {
+  imageUploadIds?: string[]
   requestId: string
   exchangeId: string
   attempt: number
@@ -425,7 +446,15 @@ export function parseAsk(raw: Record<string, unknown>): AskInput {
     prior === exchangeId
   )
     throw new ThreadRequestError('invalid_attempt')
-  return { requestId, exchangeId, attempt, prior, text }
+  const ids = parseThoughtImageUploads(raw['imageUploadIds'])
+  return {
+    requestId,
+    exchangeId,
+    attempt,
+    prior,
+    text,
+    ...(ids.length ? { imageUploadIds: ids } : {}),
+  }
 }
 
 export function boundedPacket(workspace: Record<string, unknown>, prior?: ProjectedExchange) {
@@ -494,7 +523,8 @@ export async function askVesta(
   thread: Thread,
   vesta: string,
   ask: AskInput,
-  workspace: () => Promise<Record<string, unknown>>
+  workspace: () => Promise<Record<string, unknown>>,
+  render: () => Promise<string>
 ) {
   const target = seatHandle(vesta)
   const view = await readExchanges(work, thread, vesta)
@@ -502,7 +532,12 @@ export async function askVesta(
   const latest = exchange?.attempts.at(-1)
   const prior = view.exchanges.find((row) => row.exchangeId === ask.prior)
   if (ask.prior && !prior) throw new ThreadRequestError('prior_exchange_not_found', 404)
-  if (exchange && (exchange.ask.text !== ask.text || exchange.prior !== ask.prior))
+  if (
+    exchange &&
+    (exchange.ask.text !== ask.text ||
+      JSON.stringify(exchange.ask.imageUploadIds) !== JSON.stringify(ask.imageUploadIds) ||
+      exchange.prior !== ask.prior)
+  )
     throw new ThreadRequestError('attempt_conflict', 409)
   if (exchange?.attempts.some((row) => row.requestId === ask.requestId)) {
     if (exchange.attempts.some((row) => row.requestId === ask.requestId && row.envelope))
@@ -518,6 +553,7 @@ export async function askVesta(
   )
     throw new ThreadRequestError('attempt_not_available', 409)
 
+  const delivered = await render()
   const packet = boundedPacket(await workspace(), prior)
   const reserved = await writeNote(
     work,
@@ -530,6 +566,7 @@ export async function askVesta(
       attempt: ask.attempt,
       prior: ask.prior,
       text: ask.text,
+      ...(ask.imageUploadIds ? { imageUploadIds: ask.imageUploadIds } : {}),
     }
   )
   if (reserved.created) {
@@ -538,7 +575,7 @@ export async function askVesta(
       thread,
       view.entries,
       exchangeKey(thread, 'ask', ask.requestId),
-      `c2-ask/1 exchange=${ask.exchangeId} attempt=${ask.attempt} prior=${ask.prior ?? 'none'} thread=${thread.id}\n${ask.text}${PACKET_LINE}${packet}`,
+      `c2-ask/1 exchange=${ask.exchangeId} attempt=${ask.attempt} prior=${ask.prior ?? 'none'} thread=${thread.id}\n${delivered}${PACKET_LINE}${packet}`,
       target,
       false
     )
@@ -546,7 +583,12 @@ export async function askVesta(
   const fresh = (await readExchanges(work, thread, vesta)).exchanges.find(
     (row) => row.exchangeId === ask.exchangeId
   )
-  if (fresh && (fresh.ask.text !== ask.text || fresh.prior !== ask.prior))
+  if (
+    fresh &&
+    (fresh.ask.text !== ask.text ||
+      JSON.stringify(fresh.ask.imageUploadIds) !== JSON.stringify(ask.imageUploadIds) ||
+      fresh.prior !== ask.prior)
+  )
     throw new ThreadRequestError('attempt_conflict', 409)
   return fresh?.attempts.some((row) => row.requestId === ask.requestId && row.envelope)
     ? { ok: true as const, exchange: await resolveAnswerSources(work, thread, fresh) }

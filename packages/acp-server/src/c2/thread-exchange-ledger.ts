@@ -29,7 +29,14 @@ export function exchangeKey(thread: Pick<Thread, 'id'>, action: string, id: stri
 }
 
 export type LedgerNote =
-  | { kind: 'ask'; exchangeId: string; attempt: number; prior: string | null; text: string }
+  | {
+      kind: 'ask'
+      exchangeId: string
+      attempt: number
+      prior: string | null
+      text: string
+      imageUploadIds?: string[]
+    }
   | {
       kind: 'accept'
       exchangeId: string

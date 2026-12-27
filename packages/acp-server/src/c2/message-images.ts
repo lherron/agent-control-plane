@@ -31,6 +31,27 @@ export async function messageWithImages(
   const seat = await deps.hrcClient
     ?.resolveSession({ sessionRef, create: false })
     .catch(() => undefined)
+  if (seat && !seat.found) {
+    const scope = sessionRef.split('/lane:')[0]
+    const location = scope && (await deps.hrcClient?.locateScope(scope).catch(() => undefined))
+    if (!location || location.authority.state === 'unknown')
+      throw new ThreadRequestError('image_target_unknown', 422)
+    if (location.authority.state === 'bound') {
+      if (!location.authority.isLocal)
+        throw new ThreadRequestError('remote_seat_images_unsupported', 422)
+    } else if (location.federationConfigured) {
+      const { designation, declared, localNodeId } = location
+      const home =
+        designation.outcome === 'designated'
+          ? designation.record.homeNodeId
+          : 'nodeId' in declared
+            ? declared.nodeId
+            : undefined
+      if (!home || designation.outcome === 'unknown')
+        throw new ThreadRequestError('image_target_unknown', 422)
+      if (home !== localNodeId) throw new ThreadRequestError('remote_seat_images_unsupported', 422)
+    }
+  }
   if (!seat) throw new ThreadRequestError('image_target_unknown', 422)
   if (seat.found && seat.homeNodeId)
     throw new ThreadRequestError('remote_seat_images_unsupported', 422)

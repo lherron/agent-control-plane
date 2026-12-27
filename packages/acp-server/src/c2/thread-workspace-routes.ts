@@ -10,6 +10,7 @@ import {
 } from './app-feedback-target.js'
 import { existingC2Service } from './cards.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
+import { EXCHANGE_ID } from './thread-exchange-ledger.js'
 import { pinWorkspaceSource } from './thread-extensions.js'
 import { readThreadNoteImage, threadCreateUploadScope } from './thread-note-images.js'
 import { deferVestaWake, pendingVestaWake } from './thread-open.js'
@@ -480,7 +481,21 @@ export const handleThreadCreateImageUpload: RouteHandler = async ({
     return Response.json({ ok: false, outcome: 'loopback_required' }, { status: 403 })
   try {
     const requestId = params['requestId']
-    if (!validThreadRequestId(requestId)) throw new ThreadRequestError('requestId_required')
+    // The exchange ID and attempt travel as one percent-encoded path component.
+    const [exchange, attempt, extra] = requestId?.split('/') ?? []
+    if (
+      !requestId ||
+      !(
+        validThreadRequestId(requestId) ||
+        (exchange &&
+          EXCHANGE_ID.test(exchange) &&
+          attempt &&
+          /^[1-9][0-9]*$/.test(attempt) &&
+          Number.isSafeInteger(Number(attempt)) &&
+          extra === undefined)
+      )
+    )
+      throw new ThreadRequestError('requestId_required')
     if (!deps.mobileImageInputStore) throw new ThreadRequestError('upload_unavailable', 503)
     return await storeMobileImageUpload(
       request,
