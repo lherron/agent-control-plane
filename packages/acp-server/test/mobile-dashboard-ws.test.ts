@@ -360,6 +360,12 @@ describe('WS /v2/mobile/dashboard federation projection', () => {
       url: 'http://acp.local/v2/mobile/dashboard',
       version: 2,
     })
+    // The phone leaves once the feed is live, so any close would come from the failed peer.
+    client.watch = (options) =>
+      (async function* () {
+        if (options?.follow === true) ws.data.abortController.abort()
+        yield event(1)
+      })()
 
     await openMobileWebSocket(ws)
 
@@ -771,6 +777,17 @@ describe('WS /v1/mobile/dashboard', () => {
     const { ws } = createDashboardSocket({ hrcClient: client })
 
     await expect(openMobileWebSocket(ws)).rejects.toThrow('hrc went away')
+  })
+
+  test('closes with 1012 when the HRC event stream ends, but not when the phone left', async () => {
+    const ended = createDashboardSocket({ hrcClient: createDashboardClient([event(1)]) })
+    await openMobileWebSocket(ended.ws)
+    expect(ended.closed).toEqual([{ code: 1012, reason: 'dashboard stream ended' }])
+
+    const left = createDashboardSocket({ hrcClient: createDashboardClient([event(1)]) })
+    left.ws.data.abortController.abort()
+    await openMobileWebSocket(left.ws)
+    expect(left.closed).toEqual([])
   })
 
   test('emits replay_gap_too_large and closes when replay count exceeds policy', async () => {

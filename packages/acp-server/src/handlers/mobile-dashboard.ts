@@ -486,6 +486,9 @@ export async function openMobileDashboardWebSocket(
     clearInterval(pingTimer)
   }
   if (refreshError !== undefined) throw refreshError
+  // HRC ended the stream without our abort, for example in a restart. Close, or the
+  // phone sits on an open, silent socket; it reconnects and takes a fresh snapshot.
+  if (!abortController.signal.aborted) ws.close(1012, 'dashboard stream ended')
 }
 
 export const handleMobileDashboard: RouteHandler = async () =>
