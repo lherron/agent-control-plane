@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { OpDeclaration } from '../../src/plugin-pages/discovery.js'
 import type { PluginPage } from '../../src/plugin-pages/manifest.js'
 import { withWiredServer } from '../fixtures/wired-server.js'
 import { DISCOVERY_LINE, type PluginFixture, createPluginFixture, echoLine } from './fixtures.js'
@@ -50,8 +51,18 @@ async function withServer(
   )
 }
 
+type CatalogMount = {
+  available: boolean
+  ops: Record<string, (OpDeclaration & { deadlineSeconds: number }) | null>
+}
+
+type CatalogPage = Pick<PluginPage, 'id' | 'title' | 'icon'> & {
+  pageRevision: string
+  mounts: Record<string, CatalogMount>
+}
+
 type CatalogSummary = {
-  pages: Pick<PluginPage, 'id'>[]
+  pages: CatalogPage[]
   revision: string
 }
 
@@ -69,30 +80,33 @@ describe('plugin catalog', () => {
       { pipeline: { 'index.html': '<p>hi</p>' } }
     )
     await withServer(async (request) => {
-      const first = (await (await request('GET', '/v1/mobile/plugins')).json()) as any
+      const first = (await (await request('GET', '/v1/mobile/plugins')).json()) as CatalogSummary
       expect(first.pages).toHaveLength(1)
       const page = first.pages[0]
+      if (!page) throw new Error('Missing pipeline page')
       expect(page).toMatchObject({
         id: 'jobhunt:pipeline',
         title: 'Pipeline',
         icon: 'list.bullet.rectangle',
       })
       expect(page.pageRevision).toMatch(/^[0-9a-f]{64}$/)
-      expect(page.mounts.jobhunt.available).toBe(true)
-      expect(page.mounts.jobhunt.ops['hunt.pipeline']).toEqual({
+      const jobhunt = page.mounts['jobhunt']
+      if (!jobhunt) throw new Error('Missing jobhunt mount')
+      expect(jobhunt.available).toBe(true)
+      expect(jobhunt.ops['hunt.pipeline']).toEqual({
         holds: false,
         timeout: null,
         deadlineSeconds: 65,
       })
-      expect(page.mounts.jobhunt.ops['render.long']).toEqual({
+      expect(jobhunt.ops['render.long']).toEqual({
         holds: true,
         timeout: 120,
         deadlineSeconds: 135,
       })
       // An op the kernel does not declare is listed with no declaration.
-      expect(page.mounts.jobhunt.ops['lost.write']).toBeNull()
+      expect(jobhunt.ops['lost.write']).toBeNull()
       // A mount with no live kernel (cardo exit 75) is reported unavailable, the page kept.
-      expect(page.mounts.gone).toEqual({ available: false, ops: { 'hunt.pipeline': null } })
+      expect(page.mounts['gone']).toEqual({ available: false, ops: { 'hunt.pipeline': null } })
       expect(first.revision).toMatch(/^[0-9a-f]{64}$/)
 
       // A second root added to Loggia's config shows up on the next read, no restart.
@@ -195,8 +209,8 @@ describe('plugin page bundle', () => {
           .join('')
       )
       expect(bundle.revision).toBe(expected)
-      const catalog = (await (await request('GET', '/v1/mobile/plugins')).json()) as any
-      expect(catalog.pages[0].pageRevision).toBe(expected)
+      const catalog = (await (await request('GET', '/v1/mobile/plugins')).json()) as CatalogSummary
+      expect(catalog.pages[0]?.pageRevision).toBe(expected)
       expect((await request('GET', '/v1/mobile/plugins/jobhunt/pages/nope')).status).toBe(404)
     })
   })
