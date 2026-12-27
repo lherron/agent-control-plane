@@ -415,6 +415,12 @@ export class MobileImageInputStore {
   routeImagePath(scope: string, id: string) {
     const row = this.findUpload(scope, id, Date.now())
     if (!row) return undefined
+    try {
+      if (!statSync(this.path(uploadMetadata(row))).isFile()) return undefined
+    } catch (error) {
+      if (isMissing(error)) return undefined
+      throw error
+    }
     this.db.run('UPDATE mobile_uploads SET retain_until=max(retain_until,?) WHERE upload_id=?', [
       Date.now() + POST_SEND_RETENTION_MS,
       id,

@@ -5,8 +5,10 @@
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RequestLogFields, RouteHandler } from '../routing/route-context.js'
 import { existingC2Service } from './cards.js'
+import { messageWithImages } from './message-images.js'
 import { isTraceUuid } from './refresh-trace.js'
 import { LONG_POLL_MAX_MS } from './snapshot-cache.js'
+import { ThreadRequestError } from './thread-records.js'
 import { snapshotFenceCounts, waitingFeed } from './waiting-snapshot.js'
 
 /** §12.1: every v1 card route answers 410 and executes nothing, so an old phone fails closed. */
@@ -107,6 +109,37 @@ function cardsAction(scoped: boolean): RouteHandler {
     }
     const service = existingC2Service(deps)
     if (!service) return unavailable()
+    if ('imageUploadIds' in body) {
+      const { kind, key, text = '' } = body
+      if (kind !== 'answer' && kind !== 'compose')
+        return badRequest('photos require answer or compose')
+      if (typeof text !== 'string' || (kind === 'answer' && !text.trim()))
+        return badRequest('invalid_text')
+      if (
+        !key ||
+        typeof key !== 'object' ||
+        !('sessionRef' in key) ||
+        typeof key.sessionRef !== 'string'
+      )
+        return badRequest('sessionRef required')
+      try {
+        body['text'] = await messageWithImages(deps, body, key.sessionRef, text)
+        body['imageUploadIds'] = undefined
+      } catch (error) {
+        if (!(error instanceof ThreadRequestError)) throw error
+        return Response.json(
+          {
+            ok: false,
+            requestId: body['requestId'],
+            outcome: 'not_submitted',
+            replayed: false,
+            reason: error.message,
+            code: error.message,
+          },
+          { status: error.status }
+        )
+      }
+    }
     const result = await service.act(scoped ? { ...body, threadId } : body)
     return Response.json(result.body, { status: result.status })
   }

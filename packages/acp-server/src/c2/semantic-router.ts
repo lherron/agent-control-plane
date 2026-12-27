@@ -6,6 +6,7 @@ import type { MobileImageInputStore } from '../mobile-image-input-store.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import { SeatRestartRefusal, routeAnswers } from '../seat-restart-client.js'
+import { renderImageMessage } from './message-images.js'
 import { threadCreateUploadScope } from './thread-note-images.js'
 import { deferVestaWake } from './thread-open.js'
 import { ThreadRequestError, readThread, unlessMissing } from './thread-records.js'
@@ -274,9 +275,7 @@ async function deliver(input: Input, raw: Fields) {
     if (!hrc) throw new ThreadRequestError('hrc_unavailable', 503)
     const saved = store.lookup(hostSessionId, key)
     if (saved?.outcome.state !== 'accepted') {
-      const message =
-        saved?.outcome.text ??
-        [text, ...imagePaths(input).map((path, i) => `Image ${i + 1}: ${path}`)].join('\n')
+      const message = saved?.outcome.text ?? renderImageMessage(text, imagePaths(input))
       await deliverRemoteMobileInput(
         hrc,
         store,

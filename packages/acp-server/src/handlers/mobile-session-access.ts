@@ -8,6 +8,7 @@ import {
   parseFence,
   splitSessionRef,
 } from 'hrc-core'
+import { renderImageMessage } from '../c2/message-images.js'
 import type { AcpHrcClient } from '../deps.js'
 import { badRequest, json } from '../http.js'
 import {
@@ -612,12 +613,10 @@ export const handleMobileInput: RouteHandler = async ({ deps, request, params })
       generation,
       (attachments) => {
         if (image === undefined) return text
-        const imageLines = attachments.map(
-          (attachment, index) => `Image ${index + 1}: ${store.path(attachment)}`
+        return renderImageMessage(
+          caption,
+          attachments.map((attachment) => store.path(attachment))
         )
-        return caption.length === 0
-          ? imageLines.join('\n')
-          : `${caption}\n\n${imageLines.join('\n')}`
       }
     )
     if (prepared === undefined) {
