@@ -30,6 +30,7 @@ Routes:
 |---|---|---|
 | `GET /v1/mobile/health` | http | Health/capability probe. |
 | `GET /v1/mobile/quota` | http | Read Codex, Claude, and Antigravity subscription quota from the local kernel. |
+| `GET /v1/mobile/load` | http | Read the load averages and core count of the machine running ACP. |
 | `GET /v1/mobile/pairing`, `POST /v1/mobile/pair` | http | Device pairing. |
 | `GET /v1/mobile/jobhunt/triage` | http | Forward to Jobhunt `GET /api/hunt/mobile/triage`. |
 | `GET /v1/mobile/jobhunt/leads/:id` | http | Forward to Jobhunt `GET /api/hunt/mobile/leads/:id`. |
@@ -132,6 +133,12 @@ since the kernel module started is named in `notChecked`, and `accounts` can be 
 `cached` value, a repeated `cached`, or `cached` with `maxAge` returns HTTP 400.
 A kernel too old for cached reads returns the 503 above; ACP does not fall back
 to a normal read.
+
+### Machine load
+
+`GET /v1/mobile/load` uses the shared mobile bearer gate. It returns `averages`,
+the 1, 5 and 15 minute load averages, and `cores` for the machine running ACP.
+The response is `no-store`; HRC Mobile reads it every five seconds while its menu is open.
 
 ### Session timeline coverage
 

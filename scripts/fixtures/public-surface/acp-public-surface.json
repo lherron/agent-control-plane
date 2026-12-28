@@ -77,6 +77,7 @@
       "GET /v1/mobile/jobhunt/triage",
       "GET /v1/mobile/jobhunt/wordings",
       "GET /v1/mobile/jobhunt/wordings/:id",
+      "GET /v1/mobile/load",
       "GET /v1/mobile/messages/watch",
       "GET /v1/mobile/pairing",
       "GET /v1/mobile/plugins",

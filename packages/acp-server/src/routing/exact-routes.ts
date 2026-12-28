@@ -56,6 +56,7 @@ import {
   handleJobhuntTriage,
   handleJobhuntWordings,
 } from '../handlers/mobile-jobhunt.js'
+import { handleMobileLoad } from '../handlers/mobile-load.js'
 import {
   handleMobileDmTargets,
   handleMobileMessagesQuery,
@@ -219,6 +220,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/session-generations')]: handleMobileSessionGenerations,
     [exactRouteKey('GET', '/v1/mobile/projects')]: handleMobileProjects,
     [exactRouteKey('GET', '/v1/mobile/quota')]: handleMobileQuota,
+    [exactRouteKey('GET', '/v1/mobile/load')]: handleMobileLoad,
     [exactRouteKey('GET', '/v1/mobile/foundry/jobs')]: handleMobileFoundryJobs,
     [exactRouteKey('GET', '/v1/mobile/dm/targets')]: handleMobileDmTargets,
     [exactRouteKey('POST', '/v1/mobile/messages/query')]: handleMobileMessagesQuery,
