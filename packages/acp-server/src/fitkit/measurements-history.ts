@@ -235,12 +235,14 @@ export class MeasurementHistory {
         !owner ||
         !matchesSelection ||
         !ownerDays?.has(date) ||
-        (date === lastOwnerDay && date !== today) ||
-        pairs.some((pair) => pair.since > date)
+        (date === lastOwnerDay && date !== today)
       ) {
         return unknown
       }
-      return pairs.reduce((sum, { project, check }) => {
+      // Each check counts from the day its record starts, so a new one leaves earlier days intact.
+      const recorded = pairs.filter((pair) => pair.since <= date)
+      if (pairs.length > 0 && recorded.length === 0) return unknown
+      return recorded.reduce((sum, { project, check }) => {
         const row = owner.rows.get(exactKey(project, check, date)) ?? zero
         return {
           open: sum.open + row.open,
@@ -249,7 +251,9 @@ export class MeasurementHistory {
         }
       }, zero)
     })
-    const fullyCovered = buckets.every((entry) => entry.open !== null)
+    const fullyCovered =
+      buckets.every((entry) => entry.open !== null) &&
+      pairs.every((pair) => pair.since <= (dates[0] as string))
     const coverage: Coverage = {
       state:
         owner === undefined

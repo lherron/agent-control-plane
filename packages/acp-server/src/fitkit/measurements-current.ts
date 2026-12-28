@@ -28,6 +28,14 @@ function checkView(item: Definition) {
         return subject.trim() && label?.trim() ? [[subject, label] as const] : []
       })
     : []
+  const findingClasses = Array.isArray(display['classes'])
+    ? display['classes'].filter(isRow).flatMap((value) => {
+        const subject = string(value['subject'])
+        const meaning = string(value['meaning'])
+        if (!subject?.trim() || !meaning?.trim()) return []
+        return [{ class: string(value['class']) ?? null, subject, meaning }]
+      })
+    : []
   const kind = action['kind']
   const shape = probe['shape']
   return {
@@ -41,6 +49,7 @@ function checkView(item: Definition) {
     unit: string(display['unit']) ?? null,
     ...(rules.length > 0 ? { rules: Object.fromEntries(rules) } : {}),
     ...(classLabels.length > 0 ? { classLabels: Object.fromEntries(classLabels) } : {}),
+    ...(findingClasses.length > 0 ? { findingClasses } : {}),
     thresholds: Object.fromEntries(
       Object.entries(thresholds).filter(([, value]) => number(value) !== undefined)
     ),
