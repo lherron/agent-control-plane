@@ -16,6 +16,7 @@ The transport is:
 - the v2 snapshot and long poll. `view=waiting` selects waiting and answerable feed items and their live dependencies, with exact entries and the same global revision. Repeated `retain` values use the URL-encoded `<seat.sessionRef>#<itemId>` from the mobile feed. The client clears `after` when selection changes. More than 32 distinct retained identities selects full;
 - the paint trace. The snapshot logs aggregate fence readiness, the module's `home.state` as `homeState` and its `complete` as `memberOwnersComplete`, and `traceId` (or a UUID `X-Request-Id`) joins the applied snapshot to its paint report;
 - actions with receipts and replay. `capabilities.actions` is the module's list (answer, compose, jump, delegate, rotate, elucidate, release, delete, snooze). `delete` (rev 5.12, T-14844) is c2-core's: its preflight, the asks CAS put without the row, the `delete` ledger act and the item closing `deleted`;
+- photos on an `answer` or `compose` (T-17773). `imageUploadIds` name uploads staged under the action's `requestId`; ACP appends their local paths to the text before c2 admission. A missing photo, a remote seat or an absent image store is `not_submitted` with the reason;
 - read-only reconciliation;
 - row explanations (`c2.detail` HTML);
 - the acted line to Vesta;
@@ -71,14 +72,16 @@ Read-only live checks:
 
 Actions run only against C2-owner-provided disposable fixture seats (the 18471 fixture instance, or a fixture seat the C2 owner has cleared in production scope), never against a real seat's rows.
 
-Scratch-only driving is narrow. acp-server hosts the controller only when `ACP_REAL_HRC_LAUNCHER=1` wires an HRC client, and dev-env does not set that flag. A dev-env acp-server therefore has no C2 service. Even with `ACP_C2_VESTA_SEAT` set to a fixture Vesta, it answers as follows (T-12334; T-12767 for the last three v2 routes):
+Scratch-only driving is narrow. acp-server hosts the controller only when `ACP_REAL_HRC_LAUNCHER=1` wires an HRC client, and dev-env does not set that flag by default. A default dev-env acp-server therefore has no C2 service. Even with `ACP_C2_VESTA_SEAT` set to a fixture Vesta, it answers as follows (T-12334; T-12767 for the last three v2 routes):
 - `GET /v1/mobile/c2/v2/snapshot`: 503 `home_unavailable` within 0 ms, because the route needs the C2 service, not only a kernel;
 - `POST /v1/mobile/c2/v2/actions` (an `answer` and a `delete` both, T-14892), `GET /v1/mobile/c2/v2/actions/:requestId` and `GET /v1/mobile/c2/v2/artifacts/:id`: 503 `home_unavailable`, with nothing executed;
 - `GET /v1/mobile/c2/cards` and `POST /v1/mobile/c2/actions`: 410 `wire_version_unsupported` with `wire: 2`;
 - `GET /v1/c2/cards/members?v=2`: 200 with `status: "unavailable"` and no entries (T-15954);
 - `acp c2 scope show --vesta-seat <fixture>` against the scratch HRC: `unknown_host_session` (exit 1), because a fixture seat with no home has no host session.
 
-A positive scratch snapshot or action needs the real launcher and a homed fixture Vesta. The fixture agents have `harness = "codex"`, so a birth would start a real provider session. That is outside upkeep authority.
+Launched with that flag, a fixture Vesta and a kernel fixture that refuses `c2.view`, the snapshot is still 503 `home_unavailable`. Photos on a `delete` are 400, and an `answer` naming an unstaged photo is 404 `image_not_found` with `not_submitted` (T-17862).
+
+A positive scratch snapshot or action needs that flag, a kernel fixture that serves `c2.view`, and a homed fixture Vesta. The fixture agents have `harness = "codex"`, so a birth would start a real provider session. That is outside upkeep authority.
 
 ## Gotchas
 
