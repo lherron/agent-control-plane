@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { writeLogLine } from 'acp-core'
-import { messageWithImages } from '../c2/message-images.js'
+import {
+  messageWithImages,
+  renderImageMessage,
+  resolveUploadedImagePaths,
+} from '../c2/message-images.js'
 import { ThreadRequestError } from '../c2/thread-records.js'
 import { formatSessionIdentityHandle } from './shared.js'
 
@@ -179,8 +183,10 @@ export function buildMobileStartRequest(input: {
   initialPrompt?: string | undefined
   idempotencyKey: string
   scopeConfirmation?: MobileScopeConfirmation | undefined
+  localOnly?: boolean | undefined
 }): StartRuntimeRequest {
   const intent = claimStartPrompt(input.runtimeIntent, input.initialPrompt)
+  const localOnly = input.localOnly ? { localOnly: true } : {}
   if (input.conflictPolicy === 'suffix') {
     return {
       baseSessionRef: input.sessionRef,
@@ -192,6 +198,7 @@ export function buildMobileStartRequest(input: {
       summonIntent: 'implicit',
       idempotencyKey: input.idempotencyKey,
       restartStyle: MOBILE_RESTART_STYLE,
+      ...localOnly,
     }
   }
   return {
@@ -201,6 +208,7 @@ export function buildMobileStartRequest(input: {
     summonIntent: 'implicit',
     idempotencyKey: input.idempotencyKey,
     restartStyle: MOBILE_RESTART_STYLE,
+    ...localOnly,
   }
 }
 
@@ -287,6 +295,19 @@ function mobileSessionErrorResponse(input: {
   taskId: string
 }): Response | undefined {
   const { code }: { code: string } = input.error
+  if (code === HrcErrorCode.SCOPE_NOT_LOCAL) {
+    return json(
+      {
+        ok: false,
+        requestId: input.requestId,
+        code: 'remote_seat_images_unsupported',
+        message: 'remote_seat_images_unsupported',
+        attemptState: 'not_claimed',
+        detail: input.error.detail,
+      },
+      422
+    )
+  }
   if (code === 'successor_provision_conflict') {
     const refused = restartRefusal(input.error)
     return json({ ...refused.body, requestId: input.requestId }, refused.status)
@@ -350,19 +371,28 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
   // agentId and projectId request fields before any placement or HRC call.
   parseScopeRef(baseScopeRef)
   const baseSession = normalizeSessionRef({ scopeRef: baseScopeRef, laneRef: 'main' })
+  let hasImages = false
   if ('imageUploadIds' in body) {
     const confirmed = scopeConfirmation?.confirmedTaskId
     const scope = confirmed
       ? buildScopeRef({ agentId, projectId, taskId: confirmed })
       : baseScopeRef
     try {
-      initialPrompt =
-        (await messageWithImages(
-          deps,
-          body,
-          formatSessionRef({ scopeRef: scope, laneRef: 'main' }),
-          initialPrompt ?? ''
-        )) || undefined
+      if (force !== undefined) {
+        initialPrompt =
+          (await messageWithImages(
+            deps,
+            body,
+            formatSessionRef({ scopeRef: scope, laneRef: 'main' }),
+            initialPrompt ?? ''
+          )) || undefined
+      } else {
+        const paths = resolveUploadedImagePaths(deps, body)
+        hasImages = paths.length > 0
+        if (hasImages) {
+          initialPrompt = renderImageMessage(initialPrompt ?? '', paths) || undefined
+        }
+      }
     } catch (error) {
       if (!(error instanceof ThreadRequestError)) throw error
       return json(
@@ -458,6 +488,7 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
         runtimeIntent,
         initialPrompt,
         idempotencyKey,
+        ...(hasImages ? { localOnly: true } : {}),
       })
     )
     // Both claim-and-start shapes report the scope they actually claimed; the

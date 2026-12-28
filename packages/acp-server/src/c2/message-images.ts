@@ -9,6 +9,24 @@ export function renderImageMessage(text: string, paths: string[]): string {
   return text.trim() ? `${text}\n\n${lines}` : lines
 }
 
+export function resolveUploadedImagePaths(
+  deps: RouteContext['deps'],
+  body: Record<string, unknown>
+): string[] {
+  const ids = parseThoughtImageUploads(body['imageUploadIds'])
+  if (!ids.length) return []
+  const requestId = body['requestId']
+  if (typeof requestId !== 'string' || !requestId)
+    throw new ThreadRequestError('requestId_required')
+  const store = deps.mobileImageInputStore
+  if (!store) throw new ThreadRequestError('images_unavailable', 422)
+  return ids.map((id) => {
+    const path = store.routeImagePath(threadCreateUploadScope(requestId), id)
+    if (!path) throw new ThreadRequestError('image_not_found', 404)
+    return path
+  })
+}
+
 // Resolve without creating a seat. HRC marks a foreign resolve with homeNodeId.
 export async function messageWithImages(
   deps: RouteContext['deps'],
@@ -16,18 +34,8 @@ export async function messageWithImages(
   sessionRef: string,
   text: string
 ): Promise<string> {
-  const ids = parseThoughtImageUploads(body['imageUploadIds'])
-  if (!ids.length) return text
-  const requestId = body['requestId']
-  if (typeof requestId !== 'string' || !requestId)
-    throw new ThreadRequestError('requestId_required')
-  const store = deps.mobileImageInputStore
-  if (!store) throw new ThreadRequestError('images_unavailable', 422)
-  const paths = ids.map((id) => {
-    const path = store.routeImagePath(threadCreateUploadScope(requestId), id)
-    if (!path) throw new ThreadRequestError('image_not_found', 404)
-    return path
-  })
+  const paths = resolveUploadedImagePaths(deps, body)
+  if (!paths.length) return text
   const seat = await deps.hrcClient
     ?.resolveSession({ sessionRef, create: false })
     .catch(() => undefined)

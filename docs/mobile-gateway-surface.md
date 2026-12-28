@@ -620,7 +620,7 @@ supplied generation and host-session fences before sending. An explicit
 
 `POST /v1/mobile/sessions` accepts `agentId`, `projectId`, `requestId`, and
 optional `taskId`, `viewerWindow`, `harness`, `model`, `reasoningEffort`,
-`force`, `scopeConfirmation`, and `initialPrompt`. The server derives an HRC idempotency
+`force`, `scopeConfirmation`, `initialPrompt`, and `imageUploadIds`. The server derives an HRC idempotency
 key from `requestId`, names the
 `agent:<agentId>:project:<projectId>:task:<taskId>` scope, and returns the scope
 HRC actually claimed. `taskId` is trimmed and defaults to `primary`; it is not
@@ -667,6 +667,18 @@ runtime evidence and a force restart whose launch failed. Other reasons are
 HRC's error code or submission refusal reason, HRC's `expired` or `cancelled`
 disposition when it supplies no reason, or `steer_failed` for an untyped
 failure. A request without a nonempty prompt omits the response field.
+
+`imageUploadIds` names up to four photos staged on
+`POST /v1/mobile/c2/threads/create-image-uploads/:requestId` under the same
+`requestId`. On ordinary (non-`force`) creation with photos, ACP validates and
+resolves the local upload paths, appends them to `initialPrompt`, and sends
+`localOnly: true` on HRC `POST /v1/runtimes/start`. HRC checks placement before
+forwarding or claiming anything and refuses `422 scope_not_local` if the scope
+or any roster member is homed on another node; ACP maps `scope_not_local` to
+HTTP `422` `remote_seat_images_unsupported` with `attemptState: "not_claimed"`.
+Starts without photos omit `localOnly`. `force` starts with photos keep ACP's
+preflight locality check because they call the seat-restart route instead of
+`/v1/runtimes/start`.
 
 Reaching HRC is not the same as landing a session. Suffix starts additionally
 require every member of the claimed roster family (`<taskId>`, `<taskId>-nova`,
