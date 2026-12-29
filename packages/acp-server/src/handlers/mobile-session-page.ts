@@ -20,6 +20,7 @@ import {
   projectSession,
   sessionRef,
 } from './mobile-session-projection.js'
+import { nodeHostnames } from './node-hostnames.js'
 import { pageItemDisposition } from './session-disposition.js'
 
 const MOBILE_SESSION_PAGE_SIZE = 50
@@ -30,6 +31,8 @@ export type MobileSessionPageInfo = {
   eventHighWater: Record<string, number>
   complete: boolean
   peerStatus: Record<string, string>
+  /** Peer node id to its machine's hostname, where known. */
+  nodeNames?: Record<string, string> | undefined
 }
 
 export type MobileSessionFacets = Omit<SessionFacetsResponse, 'peerStatus'> & {
@@ -334,10 +337,13 @@ export async function loadMobileSessionPage(
     seen.add(key)
     return true
   })
-  const local = await readLocalSessionInputs(
-    hrcClient,
-    items.filter((item) => item.nodeId === localNodeId).map((item) => item.hostSessionId)
-  )
+  const [local, nodeNames] = await Promise.all([
+    readLocalSessionInputs(
+      hrcClient,
+      items.filter((item) => item.nodeId === localNodeId).map((item) => item.hostSessionId)
+    ),
+    nodeHostnames(status.node.peers ?? []),
+  ])
   const sessions = items.map((item) =>
     projectIndexedSession({
       item,
@@ -357,6 +363,7 @@ export async function loadMobileSessionPage(
       eventHighWater: page.eventHighWater,
       complete: page.complete,
       peerStatus: flattenPeerStatus(page.peerStatus),
+      ...(Object.keys(nodeNames).length > 0 ? { nodeNames } : {}),
     },
     facets: {
       total: facets.total,

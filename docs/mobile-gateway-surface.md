@@ -57,7 +57,7 @@ Routes:
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
 | `GET /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index` | http | Read a linked assistant file by event and occurrence. |
 | `GET /v1/mobile/sessions/:hostSessionId/images/:hrcSeq` | http | Fetch the raw image of an exact timeline tool result using its `ledgerIncarnationId`. |
-| `GET /v2/mobile/sessions` | http | Paginated session index. |
+| `GET /v2/mobile/sessions` | http | Paginated session index. `pageInfo.nodeNames` maps each peer node ID to its machine's hostname (`svc` to `mini`), read from the peer's HRC endpoint; a name that can't be found within 250 ms is left out. The v2 dashboard snapshot carries the same `pageInfo`. |
 | `GET /v2/mobile/sessions/:hostSessionId/revival?generation=N` | http | Read Continue and Recap eligibility for the exact selected host and generation. |
 | `POST /v2/mobile/sessions/:hostSessionId/revival` | http | Continue a retained native session or start a fresh recap of the selected reaped session. |
 | `GET /v2/mobile/sessions/:hostSessionId/revival/requests/:requestId?generation=N` | http | Read the receipt for an exact revival attempt. |
