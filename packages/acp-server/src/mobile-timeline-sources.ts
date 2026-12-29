@@ -24,6 +24,7 @@ import {
 } from './mobile-timeline-errors.js'
 
 const PRODUCER_PAGE_LIMIT = 500
+const FIRST_CATCH_UP_PAGE = 100
 
 export const INPUT_PRESENTATION_GAP = {
   reason: 'input_presentation_incomplete',
@@ -65,6 +66,10 @@ export function assertTimelineSourceContract(
       'HRC input presentation view changed; reopen the timeline'
     )
   }
+}
+
+export function encodedBytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), 'utf8')
 }
 
 /** One exact session generation, the WRKQ member it speaks as, and its collaboration lifetime. */
@@ -401,14 +406,17 @@ export async function readOlderSources(
 
 /**
  * HRC rows above the projection's high-water through `head`, oldest-first.
- * Reads at most one row past `max` so the caller can see the limit was exceeded.
+ * Reads at most one row past `maxAtoms`, and no page after the rows pass
+ * `maxBytes`, so the caller can see either limit was exceeded. HRC returns full
+ * tool results, images included, so pages start small: a dense gap crosses the
+ * byte ceiling within a few hundred rows.
  */
 export async function readHrcAfter(
   producers: TimelineProducers,
   identity: MobileTimelineProjectorIdentity,
   projection: MobileTimelineProjectionRecord,
   recent: ClosedSources,
-  max: number
+  { maxAtoms, maxBytes }: { maxAtoms: number; maxBytes: number }
 ): Promise<HrcLifecycleEvent[]> {
   // The exact-generation tail already captured this head and passed the
   // incarnation and presentation checks. A reconnect usually needs only
@@ -420,12 +428,14 @@ export async function readHrcAfter(
     return events
   }
   let before = oldestRecent ?? recent.hrcHead + 1
-  while (before > floor + 1 && events.length <= max) {
+  let pageLimit = FIRST_CATCH_UP_PAGE
+  let bytes = events.reduce((sum, row) => sum + encodedBytes(row), 0)
+  while (before > floor + 1 && events.length <= maxAtoms && bytes <= maxBytes) {
     const { tail: page } = await readExactHrcTail(
       producers,
       identity,
       {
-        limit: Math.min(PRODUCER_PAGE_LIMIT, max + 1 - events.length),
+        limit: Math.min(pageLimit, maxAtoms + 1 - events.length),
         beforeHrcSeq: before,
         ledgerIncarnationId: projection.hrcLedgerIncarnationId,
       },
@@ -436,6 +446,8 @@ export async function readHrcAfter(
     const oldest = page.events[0]?.hrcSeq
     if (oldest === undefined || oldest <= floor || !page.truncated) break
     before = oldest
+    bytes += newer.reduce((sum, row) => sum + encodedBytes(row), 0)
+    pageLimit = Math.min(PRODUCER_PAGE_LIMIT, pageLimit * 2)
   }
   return events.sort((lhs, rhs) => lhs.hrcSeq - rhs.hrcSeq)
 }

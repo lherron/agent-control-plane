@@ -15,6 +15,7 @@ import {
   type ClosedSources,
   type MobileTimelineProjectorIdentity,
   type TimelineProducers,
+  encodedBytes,
   readPredecessorPrompts,
 } from './mobile-timeline-sources.js'
 
@@ -73,10 +74,6 @@ type Selection = {
 type SourceItem =
   | { source: 'hrc'; value: HrcLifecycleEvent }
   | { source: 'wrkq'; value: CollaborationMessage }
-
-export function encodedBytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), 'utf8')
-}
 
 export function stampHrcAtom(
   projected: MobileTimelineProjectionTemplate | undefined,

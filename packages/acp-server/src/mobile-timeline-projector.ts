@@ -34,7 +34,6 @@ import {
   type ScanBudget,
   type ScanLimits,
   type TimelineRowProjection,
-  encodedBytes,
   frontierAboveHead,
   mergeClosed,
   predecessorMatches,
@@ -51,6 +50,7 @@ import {
   type TimelineProducers,
   type TimelineSourceContract,
   checkHistoryHrcView,
+  encodedBytes,
   endAtLifetimeStart,
   readHrcAfter,
   readOlderSources,
@@ -314,7 +314,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       return replaceFromRecent(identity, config, sources, 'archived_scan_incomplete')
     }
     const [hrc, wrkq] = await Promise.all([
-      readHrcAfter(deps, identity, active, sources, config.maxAtoms),
+      readHrcAfter(deps, identity, active, sources, config),
       readWrkqAfter(deps, identity, active, sources, config.maxAtoms),
     ])
     const staged = await mergeClosed(deps, identity, { ...sources, hrc, wrkq })

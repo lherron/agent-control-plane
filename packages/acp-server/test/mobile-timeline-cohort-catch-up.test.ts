@@ -215,6 +215,36 @@ describe('mobile timeline catch-up bounds', () => {
     })
   })
 
+  test('stops reading HRC catch-up once its rows pass the byte ceiling', () =>
+    withProjector(async (fx) => {
+      fx.events.push(event(1, 'seed', '2026-08-30T01:00:01.000Z'))
+      const first = await fx.projector.open(IDENTITY, { target: 50 })
+      for (let seq = 2; seq <= 1_500; seq += 1) {
+        fx.events.push(event(seq, 'x'.repeat(1_000), '2026-08-30T01:00:02.000Z'))
+      }
+      fx.reads.hrc = 0
+      const reset = await fx.projector.open(IDENTITY, { target: 50, maxBytes: 150_000 })
+      expect(reset.projectionEpoch).not.toBe(first.projectionEpoch)
+      expect(reset.resetReason).toBe('catch_up_limit_exceeded')
+      expect(reset.atoms.at(-1)?.sourceSeq).toBe(1_500)
+      // The recent tail and one catch-up page already prove the ceiling is passed.
+      expect(fx.reads.hrc).toBe(2)
+    }))
+
+  test('drains an HRC catch-up of many pages exactly once', () =>
+    withProjector(async (fx) => {
+      fx.events.push(event(1, 'seed', '2026-08-30T01:00:01.000Z'))
+      const first = await fx.projector.open(IDENTITY, { target: 50 })
+      for (let seq = 2; seq <= 1_500; seq += 1) {
+        fx.events.push(event(seq, `event-${seq}`, '2026-08-30T01:00:02.000Z'))
+      }
+      const caughtUp = await fx.projector.open(IDENTITY, { target: 50 })
+      expect(caughtUp.projectionEpoch).toBe(first.projectionEpoch)
+      expect(
+        fx.state.mobileTimeline.listNewest(first.projectionEpoch, 2_000).map((a) => a.sourceSeq)
+      ).toEqual(Array.from({ length: 1_500 }, (_, index) => index + 1))
+    }))
+
   test('drains wrkq catch-up beyond 500 exactly once and ignores regressing live timestamps', () =>
     withProjector(async (fx) => {
       fx.messages.push(message(1, 'seed', '2026-08-30T01:00:01.000Z'))
