@@ -164,6 +164,11 @@ const artifacts = join(root, 'var/wrkq-artifacts')
 
 const scratch = join(root, 'var/scratch')
 const worktrees = join(root, 'under-construction')
+// Neon writes what it makes for a conversation here. The rest of its home holds settings,
+// logs and transcripts, so nothing beside this folder is served.
+const neonFiles = new RegExp(
+  `^${RegExp.escape(join(root, 'var/spaces-repo/antigravity-homes'))}/[0-9a-f]{64}/antigravity-cli/brain/[0-9a-f-]{36}(?=/)`
+)
 
 // launchd may omit TMPDIR. Trust only Darwin's per-user temp directory.
 function darwinTempRoot() {
@@ -221,13 +226,14 @@ async function allowedPath(
   }
   // Expand only the two Darwin aliases. Never normalize a message path before validation.
   path = path.replace(/^\/(?=tmp\/|var\/folders\/)/, '/private/')
-  const temp = tempRoots.find((dir) => dir && path.startsWith(`${dir}/`))
+  const flat =
+    tempRoots.find((dir) => dir && path.startsWith(`${dir}/`)) ?? neonFiles.exec(path)?.[0]
   const base = relativeArtifact
     ? artifacts
-    : (temp ?? [artifacts, scratch, worktrees].find((dir) => path.startsWith(`${dir}/`)) ?? root)
+    : (flat ?? [artifacts, scratch, worktrees].find((dir) => path.startsWith(`${dir}/`)) ?? root)
   if (!relativeArtifact && !path.startsWith(`${base}/`)) return
   const parts = path.slice(relativeArtifact?.[0].length ?? base.length + 1).split('/')
-  if (parts.length < (temp ? 1 : 2) || parts.some(excluded)) return
+  if (parts.length < (flat ? 1 : 2) || parts.some(excluded)) return
   const name = parts.at(-1) ?? ''
   if (
     /\.(?:json|toml|ya?ml|txt|log|csv|tsv|jsonl|out|md|markdown)$/i.test(name) &&
