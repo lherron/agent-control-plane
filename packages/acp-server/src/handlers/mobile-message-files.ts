@@ -1,56 +1,25 @@
-import { basename } from 'node:path'
 import type { MobileTimelineAtomRecord, MobileTimelineProjectionIdentity } from 'acp-state-store'
 import { HrcDomainError, HrcErrorCode, type HrcSessionRecord } from 'hrc-core'
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 import { AcpHttpError, notFound } from '../http.js'
 import {
   type MessageFile,
-  canonicalCheckouts,
-  inspectFile,
+  checkoutReader,
+  fileTargets,
   messageContent,
-  messageLinks,
-  toolFilePaths,
 } from '../mobile-message-files.js'
 import type { RouteHandler } from '../routing/route-context.js'
-import { loadWrkqProjectRegistry } from './agent-inspection.js'
+import { inspectViewedFile } from '../viewed-pictures.js'
 import { requireHrcClient } from './mobile-hrc.js'
 import { resolveMobileSessionForRead } from './mobile-session-access.js'
 import { sessionRef } from './mobile-session-projection.js'
 import type { MobileTimelineFrame } from './mobile-timeline.js'
-
-// Share one registry read within a response. Artifact-only pages need none.
-function checkoutReader(client: ResolvedAcpServerDeps['workClient']) {
-  let roots: ReturnType<typeof canonicalCheckouts> | undefined
-  return () => {
-    roots ??= loadWrkqProjectRegistry(client).then(canonicalCheckouts)
-    return roots
-  }
-}
 
 function matches(record: HrcSessionRecord, identity: MobileTimelineProjectionIdentity) {
   return (
     record.hostSessionId === identity.hostSessionId &&
     record.generation === identity.generation &&
     sessionRef(record.scopeRef, record.laneRef) === identity.sessionRef
-  )
-}
-
-type FileTarget = {
-  link: Omit<ReturnType<typeof messageLinks>[number], 'target'>
-  target: string
-  viewedAt?: string
-}
-
-/** The local files one HRC event names, in the order the file route indexes them. */
-function fileTargets(eventKind: string | undefined, payload: unknown, text: string, ts: string) {
-  if (eventKind === 'turn.message')
-    return messageLinks(payload, text).map(({ target, ...link }): FileTarget => ({ link, target }))
-  return toolFilePaths(eventKind, payload).map(
-    (path, index): FileTarget => ({
-      link: { index, start: 0, length: 0, label: basename(path) },
-      target: path,
-      viewedAt: ts,
-    })
   )
 }
 
@@ -112,7 +81,9 @@ export async function withMessageFiles(
       while (!stopped) {
         const item = work[next++]
         if (!item) return
-        const { info } = await inspectFile(
+        const { info } = await inspectViewedFile(
+          { hostSessionId: identity.hostSessionId, hrcSeq: item.file.hrcSeq },
+          item.file.index,
           item.target,
           record.scopeRef,
           checkouts,
@@ -218,7 +189,9 @@ export const handleMobileMessageFile: RouteHandler = async ({ deps, params, url 
       event.ts
     )[index]
     if (!file) notFound(missing)
-    const { data, info } = await inspectFile(
+    const { data, info } = await inspectViewedFile(
+      event,
+      index,
       file.target,
       record.scopeRef,
       checkoutReader(deps.workClient),

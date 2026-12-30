@@ -37,6 +37,7 @@ import {
   resolveCapSocketPath,
 } from './server-config.js'
 import { StoreCommitBus } from './store-commit-bus.js'
+import { startViewedPictures } from './viewed-pictures.js'
 import { createWrkfClientLifecycle } from './wrkf/client-lifecycle.js'
 import type { CommitWaker } from './wrkq-commit-waker.js'
 
@@ -267,6 +268,9 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     commitBus,
   })
 
+  const stopViewedPictures =
+    resolvedDeps.hrcClient && startViewedPictures(resolvedDeps.hrcClient, resolvedDeps.workClient)
+
   fitkit.start()
 
   let closed = false
@@ -282,6 +286,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       }
 
       closed = true
+      stopViewedPictures?.()
       await acpServer.close?.()
       if (wakeDispatcher !== undefined) {
         await wakeDispatcher.stop()

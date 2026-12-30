@@ -6,6 +6,8 @@ import { basename, dirname, extname, join, normalize } from 'node:path'
 import { parseScopeRef } from 'agent-scope'
 import { SAXParser } from 'parse5-sax-parser'
 import { mapLimit } from './c2/map-limit.js'
+import type { ResolvedAcpServerDeps } from './deps.js'
+import { loadWrkqProjectRegistry } from './handlers/agent-inspection.js'
 import { matchesMobileImageSignature } from './mobile-image-signature.js'
 import { isRecord, readNonBlankStringField } from './parsers/body.js'
 
@@ -63,7 +65,7 @@ export type MessageFile = Omit<Link, 'target'> &
 
 // A bounded subset of inline Markdown. String indices are UTF-16 offsets, including
 // repeated destinations. Skip code and escaped openers without rewriting the text.
-export function messageLinks(payload: unknown, text: string): Link[] {
+function messageLinks(payload: unknown, text: string): Link[] {
   if (!isRecord(payload) || !text.includes('](')) return []
   const message = isRecord(payload['message']) ? payload['message'] : payload
   if (message['role'] !== 'assistant') return []
@@ -121,6 +123,7 @@ export function messageLinks(payload: unknown, text: string): Link[] {
 
 const picture = /\.(?:png|jpe?g|gif|webp)$/i
 const clip = /\.(?:mp4|mov)$/i
+export const isPictureOrClip = (path: string) => picture.test(path) || clip.test(path)
 
 /**
  * The files one tool event opened or showed. A Codex image_view result keeps only the path.
@@ -128,7 +131,7 @@ const clip = /\.(?:mp4|mov)$/i
  * SendUserFile name what they show in their call. Other extensions never become files a
  * phone can fetch.
  */
-export function toolFilePaths(eventKind: string | undefined, payload: unknown): string[] {
+function toolFilePaths(eventKind: string | undefined, payload: unknown): string[] {
   if (!isRecord(payload)) return []
   const toolName = payload['toolName']
   if (eventKind === 'turn.tool_call') {
@@ -145,10 +148,7 @@ export function toolFilePaths(eventKind: string | undefined, payload: unknown): 
           ? input['files']
           : []
     return shown
-      .filter(
-        (path): path is string =>
-          typeof path === 'string' && (picture.test(path) || clip.test(path))
-      )
+      .filter((path): path is string => typeof path === 'string' && isPictureOrClip(path))
       .slice(0, 32)
   }
   if (eventKind !== 'turn.tool_result' || toolName !== 'image_view' || payload['isError'] === true)
@@ -157,6 +157,30 @@ export function toolFilePaths(eventKind: string | undefined, payload: unknown): 
   if (!isRecord(result) || !isRecord(result['details'])) return []
   const path = readNonBlankStringField(result['details'], 'path')
   return path && !clip.test(path) ? [path] : []
+}
+
+type FileTarget = {
+  link: Omit<Link, 'target'>
+  target: string
+  viewedAt?: string
+}
+
+/** The local files one HRC event names, in the order the file route indexes them. */
+export function fileTargets(
+  eventKind: string | undefined,
+  payload: unknown,
+  text: string,
+  ts: string
+) {
+  if (eventKind === 'turn.message')
+    return messageLinks(payload, text).map(({ target, ...link }): FileTarget => ({ link, target }))
+  return toolFilePaths(eventKind, payload).map(
+    (path, index): FileTarget => ({
+      link: { index, start: 0, length: 0, label: basename(path) },
+      target: path,
+      viewedAt: ts,
+    })
+  )
 }
 
 const root = join(homedir(), 'praesidium')
@@ -178,7 +202,7 @@ const tempRoots = ['/private/tmp', darwinTempRoot()]
 
 // Canonicalize registry entries only. A registered alias may point at a
 // checkout under clients/. The message must name the actual checkout path.
-export async function canonicalCheckouts(
+async function canonicalCheckouts(
   entries: readonly { slug?: string | null | undefined; root?: string | null | undefined }[]
 ) {
   const paths = await mapLimit(entries, 8, async (entry) => {
@@ -192,6 +216,15 @@ export async function canonicalCheckouts(
 }
 
 type Checkouts = () => ReturnType<typeof canonicalCheckouts>
+
+// Share one registry read within a response. Artifact-only pages need none.
+export function checkoutReader(client: ResolvedAcpServerDeps['workClient']): Checkouts {
+  let roots: ReturnType<typeof canonicalCheckouts> | undefined
+  return () => {
+    roots ??= loadWrkqProjectRegistry(client).then(canonicalCheckouts)
+    return roots
+  }
+}
 
 function excluded(part: string) {
   return (
@@ -229,7 +262,7 @@ async function allowedPath(
   path = path.replace(/^\/(?=tmp\/|var\/folders\/)/, '/private/')
   const base =
     tempRoots.find((dir) => dir && path.startsWith(`${dir}/`)) ??
-    (picture.test(path) || clip.test(path) ? codexPictures.exec(path)?.[0] : undefined)
+    (isPictureOrClip(path) ? codexPictures.exec(path)?.[0] : undefined)
   if (!base) return
   const parts = path.slice(base.length + 1).split('/')
   if (parts.some(excluded)) return
@@ -445,17 +478,30 @@ function writtenSince(stat: { mtimeMs: number; ctimeMs: number }, viewedAt: stri
 
 // Darwin sys/fcntl.h. O_NOFOLLOW alone protects only the last component.
 const O_NOFOLLOW_ANY = 0x20000000
+type Inspected = { info: FileInfo; data?: Buffer<ArrayBuffer> }
+type Mode = 'metadata' | 'download' | ImageBudget
+
 export async function inspectFile(
   target: string,
   scopeRef: string,
   checkouts: Checkouts,
-  mode: 'metadata' | 'download' | ImageBudget = 'metadata',
+  mode: Mode = 'metadata',
   // Set for a file an agent viewed or showed: a later write means these aren't those bytes.
   viewedAt?: string
-): Promise<{ info: FileInfo; data?: Buffer<ArrayBuffer> }> {
+): Promise<Inspected & { path?: string }> {
+  const path = await allowedPath(target, scopeRef, checkouts).catch(() => undefined)
+  if (!path || process.platform !== 'darwin') return { info: { status: 'denied' } }
+  return { path, ...(await inspectAllowedFile(path, scopeRef, checkouts, mode, viewedAt)) }
+}
+
+export async function inspectAllowedFile(
+  path: string,
+  scopeRef: string,
+  checkouts: Checkouts,
+  mode: Mode = 'metadata',
+  viewedAt?: string
+): Promise<Inspected> {
   try {
-    const path = await allowedPath(target, scopeRef, checkouts)
-    if (!path || process.platform !== 'darwin') return { info: { status: 'denied' } }
     const ext = extname(path).toLowerCase()
     const mime =
       types.get(ext) ??

@@ -211,6 +211,13 @@ and `index` counts only accepted paths. The same `changed` rule applies from
 the call's time. A call is recorded before its tool runs, so clients should
 wait for a successful result before showing the files.
 
+ACP follows HRC's events and keeps a clone of each picture or clip as a local
+seat views, shows or links it, in `var/state/acp-server/viewed-pictures`. When
+the original is `missing`, or `changed` since the view, metadata and the file
+GET describe and serve the clone as `ready`. Without a clone, those statuses
+stand. After a start or a break in the stream ACP looks back over the last 200
+tool and message events. Clones go after 14 days, or oldest first above 10 GB.
+
 A `context.compacted` event is a `session_status` frame whose block has that
 status. Each keeps its own place in the timeline and never replaces another
 status row. The payload may carry `data.preTokens` and `data.postTokens`.
