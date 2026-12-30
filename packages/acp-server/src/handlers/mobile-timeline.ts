@@ -300,6 +300,19 @@ export function projectPrimaryEvent(
           },
         ],
       }
+    case 'context.compacted':
+      return {
+        ...base,
+        frameKind: 'session_status',
+        blocks: [
+          {
+            kind: 'status',
+            text: 'Context compacted',
+            status: event.eventKind,
+            payload: event.payload,
+          },
+        ],
+      }
     case 'runtime.stale':
     case 'context.cleared':
       return {
@@ -580,9 +593,9 @@ export function mobileTimelineProjector(deps: ResolvedAcpServerDeps, hrcClient: 
         frame.frameKind === 'turn_status' ||
         frame.frameKind === 'session_status' ||
         frame.frameKind === 'input_ack'
-      // Status rows with an evidence origin are history: they append under their
-      // own frame id and never replace current status or assert a complete prefix.
-      if (statusFrame && hasHrcEvidenceOrigin(event)) {
+      // Compactions and status rows with an evidence origin are history: they append
+      // under their own frame id and never replace current status or assert a complete prefix.
+      if (event.eventKind === 'context.compacted' || (statusFrame && hasHrcEvidenceOrigin(event))) {
         return {
           logicalFrameId: frame.frameId,
           operation: 'append',

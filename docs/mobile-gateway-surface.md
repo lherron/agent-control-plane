@@ -211,6 +211,10 @@ and `index` counts only accepted paths. The same `changed` rule applies from
 the call's time. A call is recorded before its tool runs, so clients should
 wait for a successful result before showing the files.
 
+A `context.compacted` event is a `session_status` frame whose block has that
+status. Each keeps its own place in the timeline and never replaces another
+status row. The payload may carry `data.preTokens` and `data.postTokens`.
+
 ACP recognizes up to 32 local inline links or images per message, with
 percent decoding, `:line` and `#L` fragments, and spaces before the destination. Absolute paths and local
 `file:///` URLs can cross projects. ACP accepts files in these locations.
