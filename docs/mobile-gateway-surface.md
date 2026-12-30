@@ -216,17 +216,20 @@ percent decoding, `:line` and `#L` fragments, and spaces before the destination.
 `file:///` URLs can cross projects. ACP accepts files in these locations.
 
 - Canonical wrkq project checkouts under `~/praesidium`, including registered
-  checkouts such as `var/agents`. Other runtime data such as `var/state`,
-  `var/logs` and `var/run` stays excluded.
+  checkouts such as `var/agents`. Other runtime data such as `var/logs` and
+  `var/run` stays excluded.
+- Pictures and clips only: `~/praesidium/var/state/<slug>` for a registered
+  project, and the conversation folders where Codex keeps pictures it makes
+  (`generated_images` in a Codex home, `~/.codex/visualizations`). Every other
+  file there, and every other folder in `var/state`, is `denied`.
 - Task directories in `~/praesidium/var/wrkq-artifacts`, project directories
   in `~/praesidium/var/scratch` and worktrees in `~/praesidium/under-construction`.
 - Darwin's `/tmp` and the current user's `/var/folders/…/T` directory, including
   both `/private` spellings. ACP expands these aliases lexically. Only registry
   roots are canonicalized.
 
-Relative task artifact locators
-such as `../var/wrkq-artifacts/T-16401/sections.png` name the global task
-directory. Other relative paths, including those starting with `./`, resolve
+Relative locators such as `../var/wrkq-artifacts/T-16401/sections.png` and
+`../var/state/<slug>/…` name the shared folders. Other relative paths, including those starting with `./`, resolve
 against the canonical wrkq checkout under `~/praesidium` for the exact project
 in the verified HRC session scope. ACP ignores the runtime working directory.
 A missing project or eligible checkout, or any `..` component in a repo link,
@@ -234,7 +237,8 @@ gives `denied`. A relative link to a file present only in a worktree gives
 `missing`, as does an absolute link to a removed scratch file.
 The Darwin reader rejects symlinks in all
 components, special files, multiple hard links, hidden and sensitive names,
-and nonportable path components. Name filters cannot detect secrets embedded
+and nonportable path components. A folder named `keys` is allowed for pictures
+and clips, which are key frames. Name filters cannot detect secrets embedded
 in otherwise allowed content.
 
 PNG, JPEG, GIF and WebP have a 10 MiB and 40 megapixel limit. UTF-8 Markdown,

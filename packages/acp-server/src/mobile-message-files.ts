@@ -169,6 +169,10 @@ const worktrees = join(root, 'under-construction')
 const neonFiles = new RegExp(
   `^${RegExp.escape(join(root, 'var/spaces-repo/antigravity-homes'))}/[0-9a-f]{64}/antigravity-cli/brain/[0-9a-f-]{36}(?=/)`
 )
+// Codex keeps the pictures it makes for a conversation here, beside its settings and logs.
+const codexPictures = new RegExp(
+  `^(?:(?:${RegExp.escape(join(root, 'var/spaces-repo/codex-homes'))}/[-a-zA-Z0-9_]+|${RegExp.escape(join(homedir(), '.codex'))})/generated_images|${RegExp.escape(join(homedir(), '.codex/visualizations'))}/\\d{4}/\\d{2}/\\d{2})/[0-9a-f-]{36}(?=/)`
+)
 
 // launchd may omit TMPDIR. Trust only Darwin's per-user temp directory.
 function darwinTempRoot() {
@@ -198,7 +202,9 @@ export async function canonicalCheckouts(
 
 type Checkouts = () => ReturnType<typeof canonicalCheckouts>
 
-function excluded(part: string) {
+function excluded(part: string, media: boolean) {
+  // A folder of key frames, not of key material.
+  if (media && /^keys?$/i.test(part)) return false
   return (
     !/^[-a-zA-Z0-9_ ()+.@,]+$/.test(part) ||
     part.startsWith('.') ||
@@ -215,8 +221,10 @@ async function allowedPath(
   checkouts: Checkouts
 ): Promise<string | undefined> {
   let path = target.replace(/^file:\/\/(?=\/)/i, '')
-  const relativeArtifact = /^(?:\.\.?\/)*var\/wrkq-artifacts\//.exec(path)
-  if (!relativeArtifact && !path.startsWith('/')) {
+  const media = picture.test(path) || clip.test(path)
+  // Agents link shared folders relative to their checkout, wherever that is.
+  path = path.replace(/^(?:\.\.?\/)*(?=var\/(?:wrkq-artifacts|state)\/)/, `${root}/`)
+  if (!path.startsWith('/')) {
     const { projectId } = parseScopeRef(scopeRef)
     if (!projectId) return
     const checkout = (await checkouts()).find((entry) => entry.slug === projectId)
@@ -227,13 +235,14 @@ async function allowedPath(
   // Expand only the two Darwin aliases. Never normalize a message path before validation.
   path = path.replace(/^\/(?=tmp\/|var\/folders\/)/, '/private/')
   const flat =
-    tempRoots.find((dir) => dir && path.startsWith(`${dir}/`)) ?? neonFiles.exec(path)?.[0]
-  const base = relativeArtifact
-    ? artifacts
-    : (flat ?? [artifacts, scratch, worktrees].find((dir) => path.startsWith(`${dir}/`)) ?? root)
-  if (!relativeArtifact && !path.startsWith(`${base}/`)) return
-  const parts = path.slice(relativeArtifact?.[0].length ?? base.length + 1).split('/')
-  if (parts.length < (flat ? 1 : 2) || parts.some(excluded)) return
+    tempRoots.find((dir) => dir && path.startsWith(`${dir}/`)) ??
+    neonFiles.exec(path)?.[0] ??
+    (media ? codexPictures.exec(path)?.[0] : undefined)
+  const base =
+    flat ?? [artifacts, scratch, worktrees].find((dir) => path.startsWith(`${dir}/`)) ?? root
+  if (!path.startsWith(`${base}/`)) return
+  const parts = path.slice(base.length + 1).split('/')
+  if (parts.length < (flat ? 1 : 2) || parts.some((part) => excluded(part, media))) return
   const name = parts.at(-1) ?? ''
   if (
     /\.(?:json|toml|ya?ml|txt|log|csv|tsv|jsonl|out|md|markdown)$/i.test(name) &&
@@ -243,10 +252,14 @@ async function allowedPath(
   )
     return
 
-  if (relativeArtifact && !/^T-\d+$/.test(parts[0] ?? '')) return
   if (base === root) {
-    if (/^var$/i.test(parts[0] ?? '') && /^(?:state|logs|run)$/i.test(parts[1] ?? '')) return
     const roots = await checkouts()
+    if (/^var$/i.test(parts[0] ?? '') && /^(?:state|logs|run)$/i.test(parts[1] ?? '')) {
+      // Projects keep renders in var/state/<slug>. Services keep databases and sign-ins beside them.
+      const render =
+        media && parts.length > 3 && parts[1] === 'state' && roots.some((r) => r.slug === parts[2])
+      return render ? join(root, ...parts) : undefined
+    }
     if (
       !roots.some(
         ({ dir }) => dir.toLowerCase() !== `${root}/var`.toLowerCase() && path.startsWith(`${dir}/`)
