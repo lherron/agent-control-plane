@@ -779,7 +779,7 @@
 
     "@vladfrangu/async_event_emitter": ["@vladfrangu/async_event_emitter@2.4.7", "http://mini:4873/@vladfrangu/async_event_emitter/-/async_event_emitter-2.4.7.tgz", {}, "sha512-Xfe6rpCTxSxfbswi/W/Pz7zp1WWSNn4A0eW4mLkQUewCrXXtMj31lCg+iQyTkh/CkusZSq9eDflu7tjEDXUY6g=="],
 
-    "@wrkq/client": ["@wrkq/client@0.1.0-dev.20261229080113", "http://mini:4873/@wrkq/client/-/client-0.1.0-dev.20261229080113.tgz", {}, "sha512-iOzVZhen6xOFxeDP5S5PyQ5Knr1rPOFaDECn/1tcvj3NU0/0ka/iOaBz5rcdABaB7GcNKEPKIZADQtxb7LwtWQ=="],
+    "@wrkq/client": ["@wrkq/client@0.1.0-dev.20261230105412", "http://mini:4873/@wrkq/client/-/client-0.1.0-dev.20261230105412.tgz", {}, "sha512-yTpUsKcz95e0lawrEeW8TVbwAdzsuKM0c0rmdC94YgyL6c1mTpM4bhEr6frOLn2TheP/mEg0Sp5R+1AUKPEJSQ=="],
 
     "acp-admin-store": ["acp-admin-store@workspace:packages/acp-admin-store"],
 
