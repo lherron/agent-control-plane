@@ -170,6 +170,10 @@ export class FitkitSnapshotService {
     return this.owner.residents()
   }
 
+  readObservation(resident: Resident, signal: AbortSignal): Promise<OwnerRow> {
+    return this.owner.readObservation(resident, signal)
+  }
+
   writeMeasurements(
     resident: Resident,
     check: string,

@@ -88,6 +88,7 @@ export function ownerErrorCode(error: unknown): string {
 }
 
 type DirectOperation =
+  | 'observer.snapshot'
   | 'fitkit.status'
   | 'fitkit.profile'
   | 'fitkit.definitions'
@@ -243,6 +244,10 @@ export class FitkitOwner {
         return { project, root }
       })
       .sort((left, right) => left.project.localeCompare(right.project))
+  }
+
+  readObservation(resident: Resident, signal: AbortSignal): Promise<OwnerRow> {
+    return this.direct(resident, 'observer.snapshot', {}, signal)
   }
 
   async writeMeasurements(

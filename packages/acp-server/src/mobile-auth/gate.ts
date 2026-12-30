@@ -37,6 +37,7 @@ const EXEMPT_PATHS = new Set(['/v1/mobile/health', '/v1/mobile/pairing'])
 const PAIR_PATH = '/v1/mobile/pair'
 const FOUNDRY_READ_PATHS = new Set([
   '/v1/mobile/foundry/jobs',
+  '/v1/mobile/foundry/observations',
   '/v1/mobile/fitkit/grid',
   '/v2/mobile/fitkit/measurements',
   '/v2/mobile/fitkit/measurements/activity',

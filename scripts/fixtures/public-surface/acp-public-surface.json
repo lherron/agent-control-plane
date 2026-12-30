@@ -67,6 +67,7 @@
       "GET /v1/mobile/dm/targets",
       "GET /v1/mobile/fitkit/grid",
       "GET /v1/mobile/foundry/jobs",
+      "GET /v1/mobile/foundry/observations",
       "GET /v1/mobile/health",
       "GET /v1/mobile/history",
       "GET /v1/mobile/jobhunt/leads/:id",

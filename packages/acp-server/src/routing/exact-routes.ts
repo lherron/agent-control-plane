@@ -50,6 +50,7 @@ import {
 } from '../handlers/mobile-auth-admin.js'
 import { handleMobileDashboard } from '../handlers/mobile-dashboard.js'
 import { handleMobileFoundryJobs } from '../handlers/mobile-foundry-jobs.js'
+import { handleMobileFoundryObservations } from '../handlers/mobile-foundry-observations.js'
 import {
   handleJobhuntResumes,
   handleJobhuntSummary,
@@ -222,6 +223,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/quota')]: handleMobileQuota,
     [exactRouteKey('GET', '/v1/mobile/load')]: handleMobileLoad,
     [exactRouteKey('GET', '/v1/mobile/foundry/jobs')]: handleMobileFoundryJobs,
+    [exactRouteKey('GET', '/v1/mobile/foundry/observations')]: handleMobileFoundryObservations,
     [exactRouteKey('GET', '/v1/mobile/dm/targets')]: handleMobileDmTargets,
     [exactRouteKey('POST', '/v1/mobile/messages/query')]: handleMobileMessagesQuery,
     [exactRouteKey('POST', '/v1/mobile/messages/dm')]: handleMobileSemanticDm,
