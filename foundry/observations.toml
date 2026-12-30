@@ -1,0 +1,492 @@
+# Authored-via-analysis neutral observations for Foundry.
+# Kept telegraph-short so architecture and behaviour cards scan at a glance.
+version = 1
+
+[[entities]]
+id = "service:acp-server"
+kind = "service"
+name = "acp-server"
+value = "HTTP + WebSocket"
+path = "packages/acp-server/src/serve-runtime.ts"
+symbol = "startAcpServeBin"
+
+[[entities.edges]]
+relation = "steers"
+target_id = "project:hrc-runtime"
+target_label = "hrc-runtime"
+
+[[entities.edges]]
+relation = "calls"
+target_id = "project:wrkq"
+target_label = "wrkq"
+
+[[entities.edges]]
+relation = "serves-to"
+target_id = "project:taskboard"
+target_label = "taskboard"
+
+[[entities.edges]]
+relation = "serves-to"
+target_id = "project:hrc-ios"
+target_label = "hrc-ios"
+
+[[entities]]
+id = "client:foundry-owner"
+kind = "client"
+name = "Foundry owner client"
+value = "foundry CLI"
+path = "packages/acp-server/src/fitkit/owner.ts"
+symbol = "FitkitOwner"
+
+[[entities.edges]]
+relation = "part-of"
+target_id = "service:acp-server"
+target_label = "acp-server"
+
+[[entities.edges]]
+relation = "calls"
+target_id = "cli:foundry-kernel"
+target_label = "foundry-kernel"
+
+[[entities]]
+id = "route:agent-pulpit"
+kind = "route"
+name = "agent pulpit"
+value = "HTTP API"
+path = "packages/acp-server/src/handlers/agent-pulpit-messages.ts"
+symbol = "handleCreateAgentPulpitMessage"
+
+[[entities.edges]]
+relation = "serves-to"
+target_id = "project:foundry"
+target_label = "foundry incidents"
+
+[[entities.edges]]
+relation = "writes"
+target_id = "store:acp-interface-db"
+target_label = "interface store"
+
+[[entities]]
+id = "gateway:discord"
+kind = "gateway"
+name = "gateway-discord"
+value = "Discord bot"
+path = "packages/gateway-discord/src/app.ts"
+symbol = "GatewayDiscordApp"
+
+[[entities.edges]]
+relation = "calls"
+target_id = "service:acp-server"
+target_label = "acp-server"
+
+[[entities.edges]]
+relation = "ingests"
+target_id = "project:wrkq"
+target_label = "wrkq room mail"
+
+[[entities.edges]]
+relation = "routes-to"
+target_id = "external:discord"
+target_label = "Discord"
+
+[[entities]]
+id = "gateway:ios"
+kind = "gateway"
+name = "gateway-ios"
+value = "standalone gateway"
+path = "packages/gateway-ios/src/module.ts"
+symbol = "createGatewayIosModule"
+
+[[entities.edges]]
+relation = "calls"
+target_id = "project:hrc-runtime"
+target_label = "hrc-runtime"
+
+[[entities]]
+id = "store:acp-interface-db"
+kind = "store"
+name = "interface store"
+value = "SQLite WAL"
+path = "packages/acp-interface-store/src/open-store.ts"
+symbol = "openInterfaceStore"
+
+[[entities.edges]]
+relation = "owned-by"
+target_id = "service:acp-server"
+target_label = "acp-server"
+
+[[entities]]
+id = "store:acp-state-db"
+kind = "store"
+name = "state store"
+value = "SQLite WAL"
+path = "packages/acp-state-store/src/open-store.ts"
+symbol = "openAcpStateStore"
+
+[[entities.edges]]
+relation = "owned-by"
+target_id = "service:acp-server"
+target_label = "acp-server"
+
+# --- Behaviour: mobile-pairing ---
+
+[[states]]
+machine = "mobile-pairing"
+name = "no_code"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "createMobileAuthStore"
+
+[[states]]
+machine = "mobile-pairing"
+name = "code_live"
+summary = "one code, memory-only"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "mintPairingCode"
+
+[[states]]
+machine = "mobile-pairing"
+name = "paired"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "redeemPairingCode"
+
+[[states]]
+machine = "mobile-pairing"
+name = "revoked"
+summary = "device row deleted"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "revokeDevice"
+
+[[transitions]]
+machine = "mobile-pairing"
+trigger = "POST auth/pairing-code"
+from = "no_code"
+to = "code_live"
+guard = "loopback && valid_scope"
+effect = "mint code"
+path = "packages/acp-server/src/handlers/mobile-auth-admin.ts"
+symbol = "handleMintMobilePairingCode"
+
+[[transitions]]
+machine = "mobile-pairing"
+trigger = "POST auth/pairing-code"
+from = "code_live"
+to = "code_live"
+guard = "loopback && valid_scope"
+effect = "void prior code"
+path = "packages/acp-server/src/handlers/mobile-auth-admin.ts"
+symbol = "handleMintMobilePairingCode"
+
+[[transitions]]
+machine = "mobile-pairing"
+trigger = "POST mobile/pair"
+from = "code_live"
+to = "paired"
+guard = "matches && !expired && scope_ok"
+effect = "issue token once"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "redeemPairingCode"
+
+[[transitions]]
+machine = "mobile-pairing"
+trigger = "POST mobile/pair"
+from = "code_live"
+to = "no_code"
+guard = "matches && expired"
+effect = "drop code"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "redeemPairingCode"
+
+[[transitions]]
+machine = "mobile-pairing"
+trigger = "POST mobile/pair (refused)"
+from = "code_live"
+to = "code_live"
+guard = "!matches || (!expired && !scope_ok)"
+effect = "401, keep code"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "redeemPairingCode"
+
+[[transitions]]
+machine = "mobile-pairing"
+trigger = "POST auth/devices/revoke"
+from = "paired"
+to = "revoked"
+guard = "loopback && known_device"
+effect = "delete token hash"
+path = "packages/acp-server/src/handlers/mobile-auth-admin.ts"
+symbol = "handleRevokeMobileAuthDevice"
+
+# --- Behaviour: pulpit-delivery ---
+
+[[states]]
+machine = "pulpit-delivery"
+name = "absent"
+path = "packages/acp-server/src/handlers/agent-pulpit-messages.ts"
+symbol = "handleCreateAgentPulpitMessage"
+
+[[states]]
+machine = "pulpit-delivery"
+name = "queued"
+path = "packages/acp-interface-store/src/repos/delivery-request-repo.ts"
+symbol = "enqueueIdempotent"
+
+[[states]]
+machine = "pulpit-delivery"
+name = "delivering"
+summary = "lease currently uncalled"
+path = "packages/acp-interface-store/src/repos/delivery-request-repo.ts"
+symbol = "leaseNext"
+
+[[states]]
+machine = "pulpit-delivery"
+name = "delivered"
+path = "packages/acp-interface-store/src/repos/delivery-request-repo.ts"
+symbol = "ack"
+
+[[states]]
+machine = "pulpit-delivery"
+name = "failed"
+path = "packages/acp-interface-store/src/repos/delivery-request-repo.ts"
+symbol = "fail"
+
+[[transitions]]
+machine = "pulpit-delivery"
+trigger = "POST agent-pulpit/messages"
+from = "absent"
+to = "queued"
+guard = "active_binding && new_key"
+effect = "store request"
+path = "packages/acp-server/src/handlers/agent-pulpit-messages.ts"
+symbol = "handleCreateAgentPulpitMessage"
+
+[[transitions]]
+machine = "pulpit-delivery"
+trigger = "leaseNext"
+from = "queued"
+to = "delivering"
+guard = "oldest_queued"
+effect = "lease request"
+path = "packages/acp-interface-store/src/repos/delivery-request-repo.ts"
+symbol = "leaseNext"
+
+[[transitions]]
+machine = "pulpit-delivery"
+trigger = "POST deliveries/:id/ack"
+from = "queued"
+to = "delivered"
+guard = "discord_sent"
+effect = "stamp delivery time"
+path = "packages/acp-server/src/handlers/gateway-deliveries-ack.ts"
+symbol = "handleAckGatewayDelivery"
+
+[[transitions]]
+machine = "pulpit-delivery"
+trigger = "POST deliveries/:id/fail"
+from = "queued"
+to = "failed"
+guard = "discord_error"
+effect = "record failure"
+path = "packages/acp-server/src/handlers/gateway-deliveries-fail.ts"
+symbol = "handleFailGatewayDelivery"
+
+[[transitions]]
+machine = "pulpit-delivery"
+trigger = "POST deliveries/:id/ack"
+from = "delivering"
+to = "delivered"
+guard = "discord_sent"
+effect = "stamp delivery time"
+path = "packages/acp-server/src/handlers/gateway-deliveries-ack.ts"
+symbol = "handleAckGatewayDelivery"
+
+[[transitions]]
+machine = "pulpit-delivery"
+trigger = "POST deliveries/:id/fail"
+from = "delivering"
+to = "failed"
+guard = "discord_error"
+effect = "record failure"
+path = "packages/acp-server/src/handlers/gateway-deliveries-fail.ts"
+symbol = "handleFailGatewayDelivery"
+
+[[transitions]]
+machine = "pulpit-delivery"
+trigger = "POST deliveries/:id/requeue"
+from = "failed"
+to = "queued"
+guard = "status == failed"
+effect = "new linked request"
+path = "packages/acp-server/src/handlers/delivery-requeue.ts"
+symbol = "handleRequeueDelivery"
+
+# --- Behaviour: route-admission ---
+
+[[states]]
+machine = "route-admission"
+name = "received"
+path = "packages/acp-server/src/routing/http-router.ts"
+symbol = "createHttpRouter"
+
+[[states]]
+machine = "route-admission"
+name = "checking"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "authorizeMobileRequest"
+
+[[states]]
+machine = "route-admission"
+name = "allowed"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "authorizeMobileRequest"
+
+[[states]]
+machine = "route-admission"
+name = "unauthorized"
+summary = "HTTP 401"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "mobileUnauthorizedResponse"
+
+[[states]]
+machine = "route-admission"
+name = "scope_denied"
+summary = "HTTP 403"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "mobileAuthRefusalResponse"
+
+[[states]]
+machine = "route-admission"
+name = "peer_denied"
+summary = "HTTP 403"
+path = "packages/acp-server/src/fitkit/desktop-admission.ts"
+symbol = "fitkitDesktopDenied"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "desktop route"
+from = "received"
+to = "allowed"
+guard = "!mobile && (!fitkit || peer_admitted)"
+effect = "no token needed"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "classifyMobileRoute"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "fitkit desktop route"
+from = "received"
+to = "peer_denied"
+guard = "fitkit && !peer_admitted"
+effect = "refuse peer"
+path = "packages/acp-server/src/fitkit/desktop-admission.ts"
+symbol = "admitsFitkitDesktop"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "open mobile route"
+from = "received"
+to = "allowed"
+guard = "exempt || pair"
+effect = "skip bearer check"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "classifyMobileRoute"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "guarded mobile route"
+from = "received"
+to = "checking"
+guard = "bearer || strict"
+effect = "look up token"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "classifyMobileRoute"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "peer check"
+from = "checking"
+to = "allowed"
+guard = "loopback && bypassable"
+effect = "admit local caller"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "authorizeMobileRequest"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "token check"
+from = "checking"
+to = "allowed"
+guard = "device && scope_ok"
+effect = "attach device id"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "authorizeMobileRequest"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "token check"
+from = "checking"
+to = "scope_denied"
+guard = "device && !scope_ok"
+effect = "log scope denial"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "authorizeMobileRequest"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "enforce check"
+from = "checking"
+to = "allowed"
+guard = "!device && !strict && !enforcing"
+effect = "admit without token"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "authorizeMobileRequest"
+
+[[transitions]]
+machine = "route-admission"
+trigger = "enforce check"
+from = "checking"
+to = "unauthorized"
+guard = "!device && (strict || enforcing)"
+effect = "log credential class"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "authorizeMobileRequest"
+
+# --- Facts ---
+
+[[facts]]
+id = "fact:auth:pairing-code"
+group = "auth"
+label = "Pairing code"
+value = "single-use, 5 min TTL"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "PAIRING_CODE_TTL_MS"
+
+[[facts]]
+id = "fact:auth:token-storage"
+group = "auth"
+label = "Device tokens"
+value = "SHA-256 hashes only"
+path = "packages/acp-server/src/mobile-auth/store.ts"
+symbol = "redeemPairingCode"
+
+[[facts]]
+id = "fact:auth:gate"
+group = "auth"
+label = "Mobile auth"
+value = "one HTTP + WebSocket gate"
+path = "packages/acp-server/src/mobile-auth/gate.ts"
+symbol = "authorizeMobileRequest"
+
+[[facts]]
+id = "fact:delivery:pulpit-201"
+group = "delivery"
+label = "Pulpit 201"
+value = "queued, not delivered"
+path = "packages/acp-server/src/handlers/gateway-deliveries-get.ts"
+symbol = "handleGetGatewayDelivery"
+
+[[facts]]
+id = "fact:topology:network-lock"
+group = "topology"
+label = "Network exposure"
+value = "loopback + tailnet only"
+path = "architecture/INVARIANTS.md"
