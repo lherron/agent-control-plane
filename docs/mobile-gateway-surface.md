@@ -215,31 +215,24 @@ ACP recognizes up to 32 local inline links or images per message, with
 percent decoding, `:line` and `#L` fragments, and spaces before the destination. Absolute paths and local
 `file:///` URLs can cross projects. ACP accepts files in these locations.
 
-- Canonical wrkq project checkouts under `~/praesidium`, including registered
-  checkouts such as `var/agents`. Other runtime data such as `var/logs` and
-  `var/run` stays excluded.
-- Pictures and clips only: `~/praesidium/var/state/<slug>` for a registered
-  project, and the conversation folders where Codex keeps pictures it makes
-  (`generated_images` in a Codex home, `~/.codex/visualizations`). Every other
-  file there, and every other folder in `var/state`, is `denied`.
-- Task directories in `~/praesidium/var/wrkq-artifacts`, project directories
-  in `~/praesidium/var/scratch` and worktrees in `~/praesidium/under-construction`.
+- Everything under `~/praesidium`, whatever its folder or name. Links inside it
+  are followed, but a link that leads outside it is `denied`.
 - Darwin's `/tmp` and the current user's `/var/folders/…/T` directory, including
-  both `/private` spellings. ACP expands these aliases lexically. Only registry
-  roots are canonicalized.
+  both `/private` spellings. ACP expands these aliases lexically.
+- Pictures and clips in the conversation folders of `~/.codex/generated_images`
+  and `~/.codex/visualizations`.
 
 Relative locators such as `../var/wrkq-artifacts/T-16401/sections.png` and
-`../var/state/<slug>/…` name the shared folders. Other relative paths, including those starting with `./`, resolve
-against the canonical wrkq checkout under `~/praesidium` for the exact project
-in the verified HRC session scope. ACP ignores the runtime working directory.
-A missing project or eligible checkout, or any `..` component in a repo link,
-gives `denied`. A relative link to a file present only in a worktree gives
-`missing`, as does an absolute link to a removed scratch file.
-The Darwin reader rejects symlinks in all
-components, special files, multiple hard links, hidden and sensitive names,
-and nonportable path components. A folder named `keys` is allowed for pictures
-and clips, which are key frames. Name filters cannot detect secrets embedded
-in otherwise allowed content.
+`../var/state/<slug>/…` name the shared folders under `~/praesidium`. Other
+relative paths resolve against the canonical wrkq checkout under `~/praesidium`
+for the exact project in the verified HRC session scope. ACP ignores the
+runtime working directory. A missing project or eligible checkout gives
+`denied`. A relative link to a file present only in a worktree gives `missing`,
+as does an absolute link to a removed file.
+Outside `~/praesidium` the Darwin reader rejects symlinks in all components,
+multiple hard links, hidden and sensitive names, and nonportable path
+components. Special files are always rejected. Files under `~/praesidium` are
+not checked for secrets.
 
 PNG, JPEG, GIF and WebP have a 10 MiB and 40 megapixel limit. UTF-8 Markdown,
 JSON, source and plain text have a 1 MiB limit. ACP serves logs, CSV, TSV,
@@ -258,7 +251,7 @@ NULs. Timeline `bytes` and status describe the source alone. Only a file GET
 embeds static local `<img src>` images as data URLs. The page can name images
 that the message never linked. Absolute paths, local `file:///` URLs and paths
 relative to the page directory must pass the same linked-image checks above.
-Parent components (`..`) are rejected even when percent-encoded.
+Parent components (`..`) are resolved before those checks.
 
 ACP tries up to 128 local references in document order, including failed
 opens. It budgets 25 MiB for image reads, including invalid images and short

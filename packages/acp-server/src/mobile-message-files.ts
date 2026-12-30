@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { constants } from 'node:fs'
 import { type FileHandle, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, normalize } from 'node:path'
 import { parseScopeRef } from 'agent-scope'
 import { SAXParser } from 'parse5-sax-parser'
 import { mapLimit } from './c2/map-limit.js'
@@ -160,18 +160,9 @@ export function toolFilePaths(eventKind: string | undefined, payload: unknown): 
 }
 
 const root = join(homedir(), 'praesidium')
-const artifacts = join(root, 'var/wrkq-artifacts')
-
-const scratch = join(root, 'var/scratch')
-const worktrees = join(root, 'under-construction')
-// Neon writes what it makes for a conversation here. The rest of its home holds settings,
-// logs and transcripts, so nothing beside this folder is served.
-const neonFiles = new RegExp(
-  `^${RegExp.escape(join(root, 'var/spaces-repo/antigravity-homes'))}/[0-9a-f]{64}/antigravity-cli/brain/[0-9a-f-]{36}(?=/)`
-)
-// Codex keeps the pictures it makes for a conversation here, beside its settings and logs.
+// Codex Desktop keeps the pictures it makes for a conversation here, beside its settings and logs.
 const codexPictures = new RegExp(
-  `^(?:(?:${RegExp.escape(join(root, 'var/spaces-repo/codex-homes'))}/[-a-zA-Z0-9_]+|${RegExp.escape(join(homedir(), '.codex'))})/generated_images|${RegExp.escape(join(homedir(), '.codex/visualizations'))}/\\d{4}/\\d{2}/\\d{2})/[0-9a-f-]{36}(?=/)`
+  `^${RegExp.escape(join(homedir(), '.codex'))}/(?:generated_images|visualizations/\\d{4}/\\d{2}/\\d{2})/[0-9a-f-]{36}(?=/)`
 )
 
 // launchd may omit TMPDIR. Trust only Darwin's per-user temp directory.
@@ -202,9 +193,7 @@ export async function canonicalCheckouts(
 
 type Checkouts = () => ReturnType<typeof canonicalCheckouts>
 
-function excluded(part: string, media: boolean) {
-  // A folder of key frames, not of key material.
-  if (media && /^keys?$/i.test(part)) return false
+function excluded(part: string) {
   return (
     !/^[-a-zA-Z0-9_ ()+.@,]+$/.test(part) ||
     part.startsWith('.') ||
@@ -220,54 +209,38 @@ async function allowedPath(
   scopeRef: string,
   checkouts: Checkouts
 ): Promise<string | undefined> {
-  let path = target.replace(/^file:\/\/(?=\/)/i, '')
-  const media = picture.test(path) || clip.test(path)
-  // Agents link shared folders relative to their checkout, wherever that is.
-  path = path.replace(/^(?:\.\.?\/)*(?=var\/(?:wrkq-artifacts|state)\/)/, `${root}/`)
+  let path = target
+    .replace(/^file:\/\/(?=\/)/i, '')
+    // Agents link shared folders relative to their checkout, wherever that is.
+    .replace(/^(?:\.\.?\/)*(?=var\/(?:wrkq-artifacts|state)\/)/, `${root}/`)
   if (!path.startsWith('/')) {
     const { projectId } = parseScopeRef(scopeRef)
     if (!projectId) return
     const checkout = (await checkouts()).find((entry) => entry.slug === projectId)
     if (!checkout) return
-    // Preserve every component for validation before join can normalize it.
-    path = `${checkout.dir}/${path.replace(/^\.\//, '')}`
+    path = `${checkout.dir}/${path}`
   }
-  // Expand only the two Darwin aliases. Never normalize a message path before validation.
+  path = normalize(path)
+  // Everything under ~/praesidium is served (Lance, 2026-12-29). A link may not lead out of it.
+  const real = await realpath(path).catch(() => path)
+  if (real.startsWith(`${root}/`)) return real
+
+  // Expand only the two Darwin aliases.
   path = path.replace(/^\/(?=tmp\/|var\/folders\/)/, '/private/')
-  const flat =
-    tempRoots.find((dir) => dir && path.startsWith(`${dir}/`)) ??
-    neonFiles.exec(path)?.[0] ??
-    (media ? codexPictures.exec(path)?.[0] : undefined)
   const base =
-    flat ?? [artifacts, scratch, worktrees].find((dir) => path.startsWith(`${dir}/`)) ?? root
-  if (!path.startsWith(`${base}/`)) return
+    tempRoots.find((dir) => dir && path.startsWith(`${dir}/`)) ??
+    (picture.test(path) || clip.test(path) ? codexPictures.exec(path)?.[0] : undefined)
+  if (!base) return
   const parts = path.slice(base.length + 1).split('/')
-  if (parts.length < (flat ? 1 : 2) || parts.some((part) => excluded(part, media))) return
-  const name = parts.at(-1) ?? ''
+  if (parts.some(excluded)) return
   if (
-    /\.(?:json|toml|ya?ml|txt|log|csv|tsv|jsonl|out|md|markdown)$/i.test(name) &&
+    /\.(?:json|toml|ya?ml|txt|log|csv|tsv|jsonl|out|md|markdown)$/i.test(path) &&
     /(?:^|[._ -])(?:credentials?|tokens?|secrets?|passwords?|passwd|private|keys?|auth|config)(?:[._ -]|$)/i.test(
-      name
+      basename(path)
     )
   )
     return
-
-  if (base === root) {
-    const roots = await checkouts()
-    if (/^var$/i.test(parts[0] ?? '') && /^(?:state|logs|run)$/i.test(parts[1] ?? '')) {
-      // Projects keep renders in var/state/<slug>. Services keep databases and sign-ins beside them.
-      const render =
-        media && parts.length > 3 && parts[1] === 'state' && roots.some((r) => r.slug === parts[2])
-      return render ? join(root, ...parts) : undefined
-    }
-    if (
-      !roots.some(
-        ({ dir }) => dir.toLowerCase() !== `${root}/var`.toLowerCase() && path.startsWith(`${dir}/`)
-      )
-    )
-      return
-  }
-  return join(base, ...parts)
+  return path
 }
 
 const types = new Map([
@@ -389,13 +362,12 @@ function localImagePath(src: string, directory: string) {
   const value = src.trim()
   if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^file:\/\/\//i.test(value)) return
   try {
-    // URL resolution or join would erase parent components before allowedPath sees them.
     const path = decodeURIComponent(value.split(/[?#]/, 1)[0] ?? '').replace(
       /^file:\/\/(?=\/)/i,
       ''
     )
     if (!path || path.startsWith('//')) return
-    return path.startsWith('/') ? path : `${directory}/${path.replace(/^\.\//, '')}`
+    return path.startsWith('/') ? path : `${directory}/${path}`
   } catch {
     return
   }
@@ -497,7 +469,8 @@ export async function inspectFile(
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | O_NOFOLLOW_ANY)
     try {
       const stat = await handle.stat()
-      if (!stat.isFile() || stat.nlink !== 1) return { info: { status: 'denied' } }
+      if (!stat.isFile() || (stat.nlink !== 1 && !path.startsWith(`${root}/`)))
+        return { info: { status: 'denied' } }
       if (writtenSince(stat, viewedAt)) return { info: { status: 'changed' } }
       if (stat.size > (video ? 64 : image || html ? 10 : 1) * MiB)
         return { info: { status: 'too_large' } }
