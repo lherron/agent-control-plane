@@ -3,7 +3,7 @@ import { mobileUnauthorizedResponse } from '../mobile-auth/gate.js'
 import { isRegisteredMobileScope } from '../mobile-auth/scopes.js'
 import { parseJsonBody, readOptionalTrimmedStringField, requireRecord } from '../parsers/body.js'
 import { isLoopbackPeer } from '../routing/peer.js'
-import type { MobileAuthHandler } from '../routing/route-context.js'
+import type { RouteHandler } from '../routing/route-context.js'
 
 export const MOBILE_GATEWAY_ID = 'acp-local'
 export const MOBILE_DISPLAY_NAME = 'Local ACP'
@@ -24,55 +24,51 @@ export const DEFAULT_MOBILE_BASE_URL = 'http://127.0.0.1:18470'
  *    is false this still acks, because the dark ship is zero behavior change and
  *    the shipped iOS client pairs with no code today.
  */
-export const mobilePairHandler =
-  (advertisedUrl = DEFAULT_MOBILE_BASE_URL): MobileAuthHandler =>
-  async ({ request, deps, peer }) => {
-    const body = requireRecord(await parseJsonBody(request))
-    const baseURL = readOptionalTrimmedStringField(body, 'baseURL') ?? advertisedUrl
-    const expectedScope = body['expectedScope']
-    if (expectedScope !== undefined) {
-      if (!isRegisteredMobileScope(expectedScope)) {
-        badRequest('expectedScope must name an exact registered mobile scope', {
-          field: 'expectedScope',
-        })
-      }
-      const code = body['pairingCode']
-      if (code === undefined || (typeof code === 'string' && code.trim().length === 0)) {
-        return mobileUnauthorizedResponse()
-      }
-    }
-    const pairingCode = readOptionalTrimmedStringField(body, 'pairingCode')
-    const deviceName = readOptionalTrimmedStringField(body, 'deviceName')
-    const store = deps.mobileAuthStore
-
-    const ack = {
-      ok: true,
-      gatewayId: MOBILE_GATEWAY_ID,
-      displayName: MOBILE_DISPLAY_NAME,
-      baseURL,
-      pairedAt: new Date().toISOString(),
-    }
-
-    if (pairingCode !== undefined && pairingCode.length > 0) {
-      const redeemed = store.redeemPairingCode(pairingCode, deviceName, expectedScope)
-      if (redeemed === undefined) {
-        return mobileUnauthorizedResponse()
-      }
-      return json({
-        ...ack,
-        pairedAt: redeemed.device.pairedAt,
-        deviceId: redeemed.device.deviceId,
-        ...(expectedScope !== undefined ? { scope: redeemed.device.scope } : {}),
-        // Returned once and never again: the server keeps only the hash.
-        token: redeemed.token,
+export const handleMobilePair: RouteHandler = async ({ request, deps, peer }) => {
+  const body = requireRecord(await parseJsonBody(request))
+  const baseURL = readOptionalTrimmedStringField(body, 'baseURL') ?? DEFAULT_MOBILE_BASE_URL
+  const expectedScope = body['expectedScope']
+  if (expectedScope !== undefined) {
+    if (!isRegisteredMobileScope(expectedScope)) {
+      badRequest('expectedScope must name an exact registered mobile scope', {
+        field: 'expectedScope',
       })
     }
-
-    if (store.isEnforcing() && !isLoopbackPeer(peer)) {
+    const code = body['pairingCode']
+    if (code === undefined || (typeof code === 'string' && code.trim().length === 0)) {
       return mobileUnauthorizedResponse()
     }
+  }
+  const pairingCode = readOptionalTrimmedStringField(body, 'pairingCode')
+  const deviceName = readOptionalTrimmedStringField(body, 'deviceName')
+  const store = deps.mobileAuthStore
 
-    return json(ack)
+  const ack = {
+    ok: true,
+    gatewayId: MOBILE_GATEWAY_ID,
+    displayName: MOBILE_DISPLAY_NAME,
+    baseURL,
+    pairedAt: new Date().toISOString(),
   }
 
-export const handleMobilePair = mobilePairHandler()
+  if (pairingCode !== undefined && pairingCode.length > 0) {
+    const redeemed = store.redeemPairingCode(pairingCode, deviceName, expectedScope)
+    if (redeemed === undefined) {
+      return mobileUnauthorizedResponse()
+    }
+    return json({
+      ...ack,
+      pairedAt: redeemed.device.pairedAt,
+      deviceId: redeemed.device.deviceId,
+      ...(expectedScope !== undefined ? { scope: redeemed.device.scope } : {}),
+      // Returned once and never again: the server keeps only the hash.
+      token: redeemed.token,
+    })
+  }
+
+  if (store.isEnforcing() && !isLoopbackPeer(peer)) {
+    return mobileUnauthorizedResponse()
+  }
+
+  return json(ack)
+}

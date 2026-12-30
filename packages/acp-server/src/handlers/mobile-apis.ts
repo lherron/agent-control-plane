@@ -7,7 +7,7 @@ import {
   upstreamStream,
 } from '../loopback-upstream.js'
 import { discardRequestBody, getMobileApi } from '../mobile-apis.js'
-import type { MobileAuthHandler } from '../routing/route-context.js'
+import type { RouteHandler } from '../routing/route-context.js'
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024
 const DEADLINE_MS = 30_000
@@ -49,7 +49,7 @@ async function readRelayBody(
   }
 }
 
-export const handleMobileApi: MobileAuthHandler = async (context) => {
+export const handleMobileApi: RouteHandler = async (context) => {
   const { request, url, params, mobileDeviceId, mobileDeviceTag } = context
   const apiId = params['apiId'] ?? ''
   const api = getMobileApi(apiId)

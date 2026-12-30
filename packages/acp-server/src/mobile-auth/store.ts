@@ -182,14 +182,13 @@ export type MobileAuthStoreOptions = {
   /** Omit for a memory-only store (tests); the daemon always passes a path. */
   path?: string | undefined
   now?: Clock | undefined
-  defaultEnforce?: boolean | undefined
 }
 
 export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): MobileAuthStore {
   const path = options.path
   const now = options.now ?? (() => Date.now())
 
-  const initialState: MobileAuthState = { enforce: options.defaultEnforce ?? false, devices: [] }
+  const initialState: MobileAuthState = { enforce: false, devices: [] }
   let state: MobileAuthState = load()
   let outstandingCode:
     | { codeHash: string; expiresAtMs: number; scope: string | undefined; tag: string | undefined }
@@ -202,7 +201,7 @@ export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): Mob
     try {
       return parseState(readFileSync(path, 'utf8'))
     } catch {
-      // Absent or unreadable file is the cold-start posture for this profile.
+      // Absent or unreadable file is the cold-start posture: not enforcing, no devices.
       return initialState
     }
   }

@@ -17,7 +17,7 @@ import { MobileAuthEmptyRosterError, isMobilePairingTag } from '../mobile-auth/s
 import { isLoopbackPeer } from '../routing/peer.js'
 
 import { isRecord } from '../parsers/body.js'
-import type { MobileAuthHandler } from '../routing/route-context.js'
+import type { RouteHandler } from '../routing/route-context.js'
 
 function notLocal(): Response {
   return json(
@@ -48,7 +48,7 @@ async function readOptionalBody(request: Request): Promise<Record<string, unknow
 }
 
 /** POST /v1/mobile/auth/pairing-code — mint the single outstanding pairing code. */
-export const handleMintMobilePairingCode: MobileAuthHandler = async ({ deps, peer, request }) => {
+export const handleMintMobilePairingCode: RouteHandler = async ({ deps, peer, request }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }
@@ -68,7 +68,7 @@ export const handleMintMobilePairingCode: MobileAuthHandler = async ({ deps, pee
 }
 
 /** GET /v1/mobile/auth/devices — roster + enforcement posture. No hashes leave here. */
-export const handleListMobileAuthDevices: MobileAuthHandler = async ({ deps, peer }) => {
+export const handleListMobileAuthDevices: RouteHandler = async ({ deps, peer }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }
@@ -76,7 +76,7 @@ export const handleListMobileAuthDevices: MobileAuthHandler = async ({ deps, pee
 }
 
 /** POST /v1/mobile/auth/devices/revoke — delete one device's stored hash. */
-export const handleRevokeMobileAuthDevice: MobileAuthHandler = async ({ deps, peer, request }) => {
+export const handleRevokeMobileAuthDevice: RouteHandler = async ({ deps, peer, request }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }
@@ -94,7 +94,7 @@ export const handleRevokeMobileAuthDevice: MobileAuthHandler = async ({ deps, pe
 }
 
 /** POST /v1/mobile/auth/enforce — arm or disarm the gate. */
-export const handleSetMobileAuthEnforce: MobileAuthHandler = async ({ deps, peer, request }) => {
+export const handleSetMobileAuthEnforce: RouteHandler = async ({ deps, peer, request }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }

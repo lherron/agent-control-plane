@@ -126,33 +126,12 @@ function assertLocalPathInput(name: string, value: string | undefined): void {
   }
 }
 
-type ListenerOptions = Pick<AcpServerCliOptions, 'host' | 'port'>
-
-function resolveListenerOptions(parsed: ParsedCliArgs, env: NodeJS.ProcessEnv): ListenerOptions {
-  const envPort = Number.parseInt(env['ACP_PORT'] ?? '', 10)
-  return {
-    host: normalizeBindHostValue(parsed.options.host ?? env['ACP_HOST'] ?? DEFAULT_HOST),
-    port: parsed.options.port ?? (Number.isFinite(envPort) ? envPort : DEFAULT_PORT),
-  }
-}
-
-export function resolveMobileGatewayOptions(
-  args: readonly string[],
-  env: NodeJS.ProcessEnv = process.env
-): { profile: 'mobile-gateway'; help: boolean; options: ListenerOptions } {
-  const parsed = parseCliArgs(args)
-  return {
-    profile: 'mobile-gateway',
-    help: parsed.help,
-    options: resolveListenerOptions(parsed, env),
-  }
-}
-
 export function resolveCliOptions(
   args: readonly string[],
   env: NodeJS.ProcessEnv = process.env
 ): { help: boolean; options: AcpServerCliOptions } {
   const parsed = parseCliArgs(args)
+  const envPort = Number.parseInt(env['ACP_PORT'] ?? '', 10)
   const cliLocator = nonBlank(parsed.wrkqDbLocator)
   const cliPath = nonBlank(parsed.wrkqDbPath)
   const acpLocator = nonBlank(env['ACP_WRKQ_DB'])
@@ -195,7 +174,8 @@ export function resolveCliOptions(
       stateDbPath: parsed.options.stateDbPath ?? env['ACP_STATE_DB_PATH'] ?? DEFAULT_STATE_DB_PATH,
       ...(adminDbPath !== undefined ? { adminDbPath } : {}),
       ...(conversationDbPath !== undefined ? { conversationDbPath } : {}),
-      ...resolveListenerOptions(parsed, env),
+      host: normalizeBindHostValue(parsed.options.host ?? env['ACP_HOST'] ?? DEFAULT_HOST),
+      port: parsed.options.port ?? (Number.isFinite(envPort) ? envPort : DEFAULT_PORT),
       actor: parsed.options.actor ?? env['ACP_ACTOR'] ?? env['WRKQ_ACTOR'] ?? DEFAULT_ACTOR,
     },
   }
@@ -246,7 +226,7 @@ function formatHostForUrl(host: string): string {
   return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
 }
 
-export function formatBindUrls(options: ListenerOptions): string[] {
+export function formatBindUrls(options: Pick<AcpServerCliOptions, 'host' | 'port'>): string[] {
   return resolveBindHosts(options.host).map(
     (host) => `http://${formatHostForUrl(host)}:${options.port}`
   )
@@ -275,7 +255,6 @@ export function renderHelp(): string {
     '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--coord-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--conversation-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
     '',
     'Environment:',
-    '  ACP_SERVER_PROFILE Defaults to full; mobile-gateway serves pairing, mobile auth and API relay',
     '  ACP_WRKQ_DB       Canonical local path or rpc:// locator; defaults to WRKQ_DB',
     '  WRKQ_DB           Canonical local path or rpc:// locator',
     '  ACP_WRKQ_DB_PATH  Legacy path-only input; defaults to WRKQ_DB_PATH',

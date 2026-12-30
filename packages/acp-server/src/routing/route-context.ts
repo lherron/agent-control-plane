@@ -1,16 +1,15 @@
 import type { Actor } from 'acp-core'
 
 import type { ResolvedAcpServerDeps } from '../deps.js'
-import type { MobileAuthStore } from '../mobile-auth/store.js'
 import type { RequestPeer } from './peer.js'
 
 export type RouteParams = Record<string, string>
 
-export type RouteContext<Deps = ResolvedAcpServerDeps> = {
+export type RouteContext = {
   request: Request
   url: URL
   params: RouteParams
-  deps: Deps
+  deps: ResolvedAcpServerDeps
   actor?: Actor | undefined
   /**
    * Socket peer for this request, when the listener threaded it through.
@@ -32,8 +31,4 @@ export type RouteContext<Deps = ResolvedAcpServerDeps> = {
 
 export type RequestLogFields = Record<string, string | number | boolean>
 
-export type RouteHandler<Deps = ResolvedAcpServerDeps> = (
-  context: RouteContext<Deps>
-) => Response | Promise<Response>
-
-export type MobileAuthHandler = RouteHandler<{ mobileAuthStore: MobileAuthStore }>
+export type RouteHandler = (context: RouteContext) => Response | Promise<Response>

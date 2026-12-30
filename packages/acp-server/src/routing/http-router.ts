@@ -1,9 +1,9 @@
 import { APP_DESIGN_ROOT } from '../app-design-paths.js'
 import { APP_FEEDBACK_ROOT } from '../app-feedback-paths.js'
+import type { ResolvedAcpServerDeps } from '../deps.js'
 import { errorResponse } from '../http.js'
 import { MOBILE_API_ROOT, discardUnreadRequestBody } from '../mobile-apis.js'
 import { authorizeMobileRequest, mobileAuthRefusalResponse } from '../mobile-auth/gate.js'
-import type { MobileAuthStore } from '../mobile-auth/store.js'
 import { UNMATCHED_ROUTE } from '../request-log.js'
 import type { RequestPeer } from './peer.js'
 import type { RouteContext, RouteHandler, RouteParams } from './route-context.js'
@@ -38,9 +38,9 @@ export interface AcpServer {
   close?(): Promise<void>
 }
 
-export type MatchedRoute<Deps> = {
+export type MatchedRoute = {
   template: string
-  handler: RouteHandler<Deps>
+  handler: RouteHandler
   params: RouteParams
 }
 
@@ -51,10 +51,9 @@ function routeNotFound(): Response {
   )
 }
 
-export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore }>(
-  deps: Deps,
-  matchRoute: (method: string, pathname: string) => MatchedRoute<Deps> | undefined,
-  { mountedRoutesOnly = false }: { mountedRoutesOnly?: boolean } = {}
+export function createHttpRouter(
+  deps: ResolvedAcpServerDeps,
+  matchRoute: (method: string, pathname: string) => MatchedRoute | undefined
 ): AcpServer {
   return {
     routeTemplate(method: string, pathname: string): string {
@@ -63,7 +62,7 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
 
     async handler(request: Request, options?: AcpServerHandlerOptions): Promise<Response> {
       const peer = options?.peer
-      let drainOnRefusal = mountedRoutesOnly
+      let drainOnRefusal = false
       const finish = (response: Response): Response | Promise<Response> => {
         if (drainOnRefusal && response.status >= 400) {
           return discardUnreadRequestBody(request, options?.onDiscardRequestBody).then(
@@ -75,7 +74,7 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
       try {
         const url = new URL(request.url)
         const pathname = url.pathname
-        drainOnRefusal ||=
+        drainOnRefusal =
           pathname.startsWith(APP_DESIGN_ROOT) ||
           pathname.startsWith(MOBILE_API_ROOT) ||
           pathname.startsWith(APP_FEEDBACK_ROOT)
@@ -85,7 +84,7 @@ export function createHttpRouter<Deps extends { mobileAuthStore: MobileAuthStore
         // Single enforcement point for the mobile surface: one decision function,
         // shared with the WS upgrade path in `acp-listener.ts`, ahead of the
         // route handlers so no handler carries auth code of its own.
-        if ((mountedRoutesOnly || pathname.startsWith(APP_DESIGN_ROOT)) && matched === undefined)
+        if (pathname.startsWith(APP_DESIGN_ROOT) && matched === undefined)
           return finish(routeNotFound())
         const mobileAuth = authorizeMobileRequest({
           method: request.method,

@@ -1,7 +1,7 @@
 import { existingC2Service, stopC2Service } from './c2/cards.js'
 import { ensureC2Service } from './c2/controller-host.js'
 import { startThreadSweep } from './c2/thread-sweep.js'
-import { type AcpServerDeps, type ResolvedAcpServerDeps, resolveAcpServerDeps } from './deps.js'
+import { type AcpServerDeps, resolveAcpServerDeps } from './deps.js'
 import { startInputExpiry } from './input-admission/expire-queued-input.js'
 import { buildExactRouteHandlers, exactRouteKey } from './routing/exact-routes.js'
 import { type AcpServer, type MatchedRoute, createHttpRouter } from './routing/http-router.js'
@@ -18,10 +18,7 @@ export function createAcpServer(deps: AcpServerDeps): AcpServer {
   const stopExpiry = startInputExpiry(resolvedDeps)
   const stopThreadSweep = startThreadSweep(resolvedDeps)
 
-  function matchRoute(
-    method: string,
-    pathname: string
-  ): MatchedRoute<ResolvedAcpServerDeps> | undefined {
+  function matchRoute(method: string, pathname: string): MatchedRoute | undefined {
     const exactRouteHandler = exactRouteHandlers[exactRouteKey(method, pathname)]
     if (exactRouteHandler !== undefined) {
       return { template: pathname, handler: exactRouteHandler, params: {} }

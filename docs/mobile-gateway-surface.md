@@ -493,9 +493,9 @@ logs the outcome and duration.
 
 ### App feedback
 
-These routes run on the full ACP profile. Use the canonical wrkq project slug
-in the path and a paired bearer. The scoped Signal Dial bearer can use
-`signal-dial`; a full bearer can use any project with a configured destination.
+Use the canonical wrkq project slug in the path and a paired bearer. The scoped
+Signal Dial bearer can use `signal-dial`; a full bearer can use any project with
+a configured destination.
 ACP reads the project's `acp app feedback-thread` extension on each operation.
 The extension body is `{"v":1,"workstreamId":"W-..."}`. The destination must
 be an open workstream. The target GET returns `{ok:true,threadId,title}`
@@ -792,6 +792,14 @@ credentials are checked on loopback too. A route outside the device's scope
 returns `403 {"ok":false,"code":"scope_denied"}`. When the app sends
 `expectedScope` with its code, a mismatch returns 401 and leaves the code usable.
 
+`signal-dial` is the only registered relay. Its origin defaults to
+`http://127.0.0.1:18551`, and ACP forwards underneath `/api/dial/`.
+`--tag <string>` binds an opaque string of up to 128 characters to the device that
+redeems the code, and the device roster shows it. The relay sends the device ID as
+`X-Praesidium-Mobile-Device` and the tag as `X-Praesidium-Mobile-Device-Tag`, with
+percent signs, whitespace and non-ASCII characters escaped for `decodeURIComponent`.
+It discards either header when a client supplies it.
+
 Refusals are logged as `mobile.unauthorized`, with the credential class `absent`,
 `malformed` or `invalid`, or as `mobile.scope_denied`. Tokens are never logged.
 
@@ -877,49 +885,6 @@ iOS app today is `/v1/mobile/*` on `acp-server` (surface 1 above).
   `:18470` (surface 1).
 - Poking at raw HRC session index and diagnostics data with a lighter
   standalone surface → `gateway-ios` on `:18480` (surface 2).
-
-## Mobile-only server on delta
-
-Set `ACP_SERVER_PROFILE=mobile-gateway` on an ACP instance serving pairing and API relay.
-`full` is the default profile. The gateway opens only its mobile auth store and serves
-health, pairing discovery, pairing redemption, loopback auth administration and the
-registered mobile API relay. Everything outside this route set returns 404.
-
-On delta, use the canonical checkout at `~/praesidium/agent-control-plane` with Bun
-at `~/.bun/bin/bun` and `just` on PATH. Pull the delivered revision and run:
-
-```sh
-just mobile-gateway-install
-just mobile-gateway-restart
-just mobile-gateway-status
-just mobile-gateway-logs
-```
-
-The systemd user unit listens on `127.0.0.1:18470` for local operators and on
-`100.112.230.29:18470` for phones. Discovery advertises the tailnet endpoint.
-The roster lives at `~/praesidium/var/state/acp-server/mobile-gateway-auth.json`
-and logs are under `~/praesidium/var/logs/agent-control-plane/`.
-`ACP_MOBILE_AUTH_PATH` can select a different auth store for a separate instance.
-The only registered relay is `signal-dial`. Its origin defaults to
-`http://127.0.0.1:18551`, with ACP forwarding underneath `/api/dial/`.
-
-Mint a single-use code on delta:
-
-```sh
-acp mobile pairing-code --scope api:signal-dial --json --server http://127.0.0.1:18470
-```
-
-The loopback HTTP equivalent is `POST /v1/mobile/auth/pairing-code` with a JSON
-object containing `scope: "api:signal-dial"`. Both return the same JSON fields
-`ok` (true), `code` (the eight-character pairing code), and `expiresAt`
-(an ISO 8601 timestamp). Use `--tag <string>` or the optional JSON field `tag`
-to bind an opaque string of up to 128 Unicode characters to the resulting device.
-The loopback device roster shows the original value. For a tagged device, the
-relay sets `X-Praesidium-Mobile-Device-Tag` alongside the existing
-`X-Praesidium-Mobile-Device` header. The relay escapes percent signs, whitespace
-and non-ASCII characters with UTF-8 percent encoding. Upstream readers can use
-`decodeURIComponent` to recover the tag. Client-supplied values for either header
-are discarded.
 
 ## Vox session access and design Open
 
