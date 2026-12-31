@@ -6,7 +6,7 @@ export const VOX_SCOPE = 'api:vox'
 
 const nativeFeedbackProjects = new Map<string, string>([
   [FOUNDRY_UI_SCOPE, 'foundry-ui'],
-  [VOX_SCOPE, 'voxelworld'],
+  [VOX_SCOPE, 'runewright'],
 ])
 
 export function nativeMobileFeedbackProject(scope: string): string | undefined {

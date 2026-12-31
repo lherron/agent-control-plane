@@ -3,7 +3,7 @@ import { authorizeMobileRequest } from '../src/mobile-auth/gate.js'
 import { createMobileAuthStore } from '../src/mobile-auth/store.js'
 import { buildParamRoutes, matchParamRoute } from '../src/routing/param-routes.js'
 
-const root = '/v1/mobile/app-design/voxelworld'
+const root = '/v1/mobile/app-design/runewright'
 const routes = buildParamRoutes()
 for (const [method, path] of [
   ['POST', 'open'],
@@ -27,7 +27,7 @@ for (const [method, path] of [
       expect(check(token('api:foundry-ui'))).toBe('scope_denied')
       const vox = token('api:vox')
       expect(check(vox)).toBe('allow')
-      expect(check(vox, url.replace('voxelworld', 'other'))).toBe('scope_denied')
+      expect(check(vox, url.replace('runewright', 'other'))).toBe('scope_denied')
       expect(check(vox, '/v1/mobile/sessions')).toBe('scope_denied')
     }
   })
@@ -137,7 +137,7 @@ test('Vox session methods are exact for HTTP and WebSocket handshakes', () => {
     expect(check('GET /v2/mobile/sessions', signal)).toBe(
       address === '127.0.0.1' ? 'allow' : 'scope_denied'
     )
-    expect(check('POST /v1/mobile/app-design/voxelworld/open', signal)).toBe('scope_denied')
+    expect(check('POST /v1/mobile/app-design/runewright/open', signal)).toBe('scope_denied')
     expect(check('GET /v2/mobile/sessions')).toBe('allow')
   }
 })

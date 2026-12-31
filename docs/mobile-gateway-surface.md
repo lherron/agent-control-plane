@@ -889,7 +889,7 @@ iOS app today is `/v1/mobile/*` on `acp-server` (surface 1 above).
 
 ## Vox session access and design Open
 
-The `api:vox` bearer reaches app feedback and app design for `voxelworld` only.
+The `api:vox` bearer reaches app feedback and app design for `runewright` only.
 It can read and control **any agent session** through the following methods.
 Treat this key as access to every agent on the machine. Revoke it if lost.
 
@@ -906,8 +906,8 @@ A plain dashboard GET returns 426. Session creation, attach info, diagnostics,
 v1 restart, C2 threads and cards, direct messages, other apps and auth administration
 remain outside the Vox scope.
 
-`POST /v1/mobile/app-design/voxelworld/open` takes `{requestId}`. It reads the
-project registration and checks the open workstream and its voxelworld seat.
+`POST /v1/mobile/app-design/runewright/open` takes `{requestId}`. It reads the
+project registration and checks the open workstream and its runewright seat.
 It uses the mobile thread Open handler to start, resume or return that seat,
 including the same `session` object and errors. A retry can reuse its request ID
 for two minutes. Use a fresh ID after `session_changed`. A closed comments task
@@ -915,7 +915,7 @@ does not block Open.
 
 ## Vox design comments
 
-Only an `api:vox` bearer for `voxelworld` can use these routes, including on loopback.
+Only an `api:vox` bearer for `runewright` can use these routes, including on loopback.
 Missing credentials return 401. Other scopes and full access return 403.
 The project's `acp app design-thread` record holds `{v:1, workstreamId, commentsTask}`.
 Every request checks the open thread, its own seat's project, and the linked comments task's project and state.
