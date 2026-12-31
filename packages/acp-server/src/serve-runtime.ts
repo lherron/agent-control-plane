@@ -21,9 +21,7 @@ import {
   loadWrkqProjectRegistry,
 } from './handlers/agent-inspection.js'
 import { resolveLauncherDeps } from './launcher-deps.js'
-import { resolveMobileAuthStore } from './mobile-auth/store.js'
 import { MobileImageInputStore } from './mobile-image-input-store.js'
-import { WidgetEventHub } from './mobile-widgets/hub.js'
 import { startServeWorkers } from './serve-workers.js'
 import {
   type AcpServerCliOptions,
@@ -234,16 +232,15 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
         data: { message },
       }),
   })
-  // One store & hub instance for the whole daemon: `serverDeps` is resolved twice
-  // (HTTP router + WS upgrade path), and separate instances would split HTTP
-  // widget mutations from live WebSocket subscribers.
-  serverDeps.mobileAuthStore = resolveMobileAuthStore()
-  serverDeps.widgetHub = new WidgetEventHub()
-  const mobileImageInputStore =
-    launcherDeps.hrcClient === undefined ? undefined : new MobileImageInputStore()
-  Object.assign(serverDeps, { mobileImageInputStore })
-  const acpServer = createAcpServer(serverDeps)
-  const resolvedDeps = resolveAcpServerDeps(serverDeps)
+  // Resolve once and share it: the HTTP router and the WS upgrade path must hold the same
+  // mobile auth store and widget hub. Resolving fills in whatever serverDeps leaves out, and
+  // createAcpServer keeps what is already filled in.
+  const resolvedDeps = resolveAcpServerDeps({
+    ...serverDeps,
+    mobileImageInputStore:
+      launcherDeps.hrcClient === undefined ? undefined : new MobileImageInputStore(),
+  })
+  const acpServer = createAcpServer(resolvedDeps)
   const accessLogger = await createAccessLogger(process.env['ACP_ACCESS_LOG_PATH'])
   // Every bind host is the one `main` listener for the request log.
   const bindHosts = resolveBindHosts(options.host)
@@ -311,7 +308,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       conversationStore?.close()
       interfaceStore.close()
       stateStore.close()
-      mobileImageInputStore?.close()
+      resolvedDeps.mobileImageInputStore?.close()
       await capabilityHost.shutdown()
       await wrkfLifecycle.close()
     },
