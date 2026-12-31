@@ -64,7 +64,7 @@ import {
   handleMobileMessagesWatch,
   handleMobileSemanticDm,
 } from '../handlers/mobile-messages.js'
-import { handleMobilePluginCatalog } from '../handlers/mobile-plugins.js'
+import { handleMobilePluginCatalog, handleMobilePluginStatus } from '../handlers/mobile-plugins.js'
 import { handleMobileProjects } from '../handlers/mobile-projects.js'
 import { handleMobileQuota } from '../handlers/mobile-quota.js'
 import { handleMobileSessionGenerations } from '../handlers/mobile-session-generations.js'
@@ -125,6 +125,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/jobhunt/wordings')]: handleJobhuntWordings,
     [exactRouteKey('GET', '/v1/mobile/jobhunt/resumes')]: handleJobhuntResumes,
     [exactRouteKey('GET', '/v1/mobile/plugins')]: handleMobilePluginCatalog,
+    [exactRouteKey('GET', '/v1/mobile/plugins/status')]: handleMobilePluginStatus,
     [exactRouteKey('GET', '/v1/mobile/widgets')]: handleListMobileWidgets,
     [exactRouteKey('POST', '/v1/mobile/widgets')]: handleCreateMobileWidget,
     [exactRouteKey('GET', '/v1/mobile/widgets/events')]: handleMobileWidgetEvents,

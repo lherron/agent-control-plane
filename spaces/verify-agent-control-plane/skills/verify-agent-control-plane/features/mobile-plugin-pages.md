@@ -24,15 +24,22 @@ ACP serves plugin pages to HRC Mobile's drawer and relays the pages' kernel call
   - A `ref` whose normalised path leaves the prefix is 400 `invalid_asset_ref`.
   - Only Range and the conditional headers are forwarded. The principal is `user:lance`.
   - No cookies or Authorization in either direction. Responses are `no-store`.
+- Live-reload push & mount tracking (`plugin.watch` / `plugin.unwatch` / `plugin.mounted` / `plugin.unmounted` on `/v2/mobile/dashboard`): opt-in `PluginPagesHub` watches `plugins.roots` and emits `plugin.watching`, `plugin.pageUpdated`, and `plugin.catalogChanged` frames without disrupting legacy clients.
+- Runtime error capture & status introspection (`GET /v1/mobile/plugins/status`, `GET|POST|DELETE …/pages/:page/errors`): revision-fenced 20-entry per-page error ring that auto-clears when the on-disk bundle revision changes.
+- Virtual `arris` mount adapter (`plugin-pages/arris-adapter.ts`): when a page declares `arris` in `mounts`, discovers live `arris:*` Cardo kernels from `~/praesidium/var/run/cardo/kernels`, proxies Cardo protocol 3 calls (`arris.instances`, `arris.seats`, `arris.inspect`, `arris.render`, `arris.pick`, `arris.apply_edits`, `arris.undo`, `arris.redo`, `arris.save`, `arris.findings`, `arris.send_pin`), serves cached PNG/SVG renders with Range support via `…/asset/arris/<token>.<ext>`, and streams Arris receipts over `plugin.subscribe`.
 - Admission is the ordinary mobile `bearer` class (Lance's F1 ruling).
 
 Source anchors (repo-relative): packages/acp-server/src/handlers/mobile-plugins.ts; packages/acp-server/src/handlers/mobile-plugin-ws.ts; packages/acp-server/src/plugin-pages; packages/acp-server/src/loopback-upstream.ts; packages/acp-server/test/plugin-pages. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
 - Surface: `route:GET /v1/mobile/plugins @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:GET /v1/mobile/plugins/status @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/plugins/:plugin/pages/:page @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/plugins/:plugin/pages/:page/asset/*ref @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:HEAD /v1/mobile/plugins/:plugin/pages/:page/asset/*ref @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/plugins/:plugin/pages/:page/call @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/plugins/:plugin/pages/:page/errors @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/plugins/:plugin/pages/:page/errors @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:DELETE /v1/mobile/plugins/:plugin/pages/:page/errors @ packages/acp-server/src/routing/param-routes.ts`
 
 ## How to get to it
 

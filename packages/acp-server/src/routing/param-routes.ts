@@ -86,9 +86,12 @@ import {
 } from '../handlers/mobile-jobhunt.js'
 import { handleMobileMessageFile } from '../handlers/mobile-message-files.js'
 import {
+  handleDeleteMobilePluginErrors,
+  handleGetMobilePluginErrors,
   handleMobilePluginAsset,
   handleMobilePluginCall,
   handleMobilePluginPage,
+  handlePostMobilePluginError,
 } from '../handlers/mobile-plugins.js'
 import { handleMobileInput, handleMobileInterrupt } from '../handlers/mobile-session-access.js'
 import {
@@ -241,6 +244,21 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/mobile/jobhunt/resumes/:jobId/pdf', handleJobhuntResumePdf),
     createParamRoute('GET', '/v1/mobile/plugins/:plugin/pages/:page', handleMobilePluginPage),
     createParamRoute('POST', '/v1/mobile/plugins/:plugin/pages/:page/call', handleMobilePluginCall),
+    createParamRoute(
+      'GET',
+      '/v1/mobile/plugins/:plugin/pages/:page/errors',
+      handleGetMobilePluginErrors
+    ),
+    createParamRoute(
+      'POST',
+      '/v1/mobile/plugins/:plugin/pages/:page/errors',
+      handlePostMobilePluginError
+    ),
+    createParamRoute(
+      'DELETE',
+      '/v1/mobile/plugins/:plugin/pages/:page/errors',
+      handleDeleteMobilePluginErrors
+    ),
     createParamRoute(
       'GET',
       '/v1/mobile/plugins/:plugin/pages/:page/asset/*ref',

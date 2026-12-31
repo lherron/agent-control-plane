@@ -309,6 +309,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       interfaceStore.close()
       stateStore.close()
       resolvedDeps.mobileImageInputStore?.close()
+      resolvedDeps.pluginPagesHub.close()
       await capabilityHost.shutdown()
       await wrkfLifecycle.close()
     },

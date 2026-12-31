@@ -11,16 +11,13 @@ import {
   formatWidgetSendEnvelope,
   normalizeSessionRefString,
   resolveTargetSessionRef,
-  stripLaneFromRef,
 } from 'acp-state-store'
 
-import { boundedHrcCall, inputRefusal } from '../c2/hrc-call.js'
-import type { AcpHrcClient } from '../deps.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
+import { resolveHrcSeatTarget, steerMobileSeatEnvelope } from './mobile-seat-delivery.js'
 
 const NO_STORE = { 'cache-control': 'no-store' }
 const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024
-const STEER_TIMEOUT_MS = 15_000
 
 function widgetErrorResponse(error: unknown): Response {
   if (error instanceof WidgetValidationError) {
@@ -316,126 +313,14 @@ export const handlePostMobileWidgetError: RouteHandler = async (context) => {
   }
 }
 
-async function resolveHrcTarget(
-  hrcClient: AcpHrcClient,
-  sessionRef: string
-): Promise<
-  | {
-      ok: true
-      scopeRef: string
-      laneRef: string
-      sessionRef: string
-      hostSessionId: string
-      generation: number
-    }
-  | { ok: false; error: string }
-> {
-  const { scopeRef, laneRef } = stripLaneFromRef(sessionRef)
-  try {
-    const sessions = await boundedHrcCall(
-      hrcClient.listSessions({ scopeRef, laneRef, latestGeneration: true }),
-      'HRC listSessions',
-      5_000
-    )
-    const match = sessions[0]
-    if (!match) {
-      return { ok: false, error: `no session found for ${scopeRef} (lane ${laneRef})` }
-    }
-    return {
-      ok: true,
-      scopeRef: match.scopeRef,
-      laneRef: match.laneRef,
-      sessionRef: `${match.scopeRef}/lane:${match.laneRef}`,
-      hostSessionId: match.hostSessionId,
-      generation: match.generation,
-    }
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    }
-  }
-}
-
-async function steerWidgetDelivery(
-  hrcClient: AcpHrcClient,
+const resolveHrcTarget = resolveHrcSeatTarget
+const steerWidgetDelivery = (
+  hrcClient: Parameters<typeof steerMobileSeatEnvelope>[0],
   sessionRef: string,
   envelopeText: string,
   idempotencyKey: string
-): Promise<{
-  state: 'resolved' | 'failed' | 'unknown'
-  receipt: Record<string, unknown> | null
-  error: string | null
-}> {
-  let reply: Awaited<ReturnType<AcpHrcClient['steer']>>
-  try {
-    reply = await boundedHrcCall(
-      hrcClient.steer({
-        target: sessionRef,
-        body: envelopeText,
-        origin: { principalRef: 'user:lance' },
-        idempotencyKey,
-      }),
-      'HRC widget steer',
-      STEER_TIMEOUT_MS
-    )
-  } catch (error) {
-    try {
-      const refusal = inputRefusal(error)
-      const detail =
-        refusal.detail !== null && typeof refusal.detail === 'object'
-          ? (refusal.detail as Record<string, unknown>)
-          : undefined
-      const reason = typeof detail?.['reason'] === 'string' ? detail['reason'] : undefined
-      if (refusal.code === 'not_submitted') {
-        return {
-          state: 'failed',
-          receipt: null,
-          error: reason ?? refusal.code,
-        }
-      }
-      return {
-        state: 'failed',
-        receipt: null,
-        error: `${refusal.code}${reason ? `: ${reason}` : ''}`,
-      }
-    } catch (unknownErr) {
-      return {
-        state: 'unknown',
-        receipt: null,
-        error: unknownErr instanceof Error ? unknownErr.message : String(unknownErr),
-      }
-    }
-  }
-
-  const r = reply as Record<string, unknown> & {
-    disposition?: { type?: string; reason?: string }
-  }
-  const runId =
-    typeof r['runId'] === 'string' && r['runId'] !== '' ? (r['runId'] as string) : undefined
-  if (runId !== undefined) {
-    const receipt: Record<string, unknown> = {
-      sessionRef,
-      runId,
-      ...(typeof r['hostSessionId'] === 'string' ? { hostSessionId: r['hostSessionId'] } : {}),
-      ...(typeof r['generation'] === 'number' ? { generation: r['generation'] } : {}),
-      ...(typeof r['runtimeId'] === 'string' ? { runtimeId: r['runtimeId'] } : {}),
-      ...(typeof r['status'] === 'string' ? { status: r['status'] } : {}),
-      ...(typeof r['effectiveDoor'] === 'string' ? { effectiveDoor: r['effectiveDoor'] } : {}),
-    }
-    return { state: 'resolved', receipt, error: null }
-  }
-  const dispositionType = r.disposition?.type
-  const reason = typeof r['reason'] === 'string' ? (r['reason'] as string) : r.disposition?.reason
-  if (r['admission'] === 'rejected' || dispositionType === 'rejected') {
-    return { state: 'failed', receipt: null, error: reason ?? 'rejected' }
-  }
-  return {
-    state: 'unknown',
-    receipt: null,
-    error: reason ?? 'steer returned without runId or explicit rejection',
-  }
-}
+) =>
+  steerMobileSeatEnvelope(hrcClient, sessionRef, envelopeText, idempotencyKey, 'HRC widget steer')
 
 export const handleSendMobileWidget: RouteHandler = async (context) => {
   try {

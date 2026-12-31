@@ -49,6 +49,7 @@ import type { AcpHrcSdkClient } from './hrc-client.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
 import { WidgetEventHub } from './mobile-widgets/hub.js'
+import { PluginPagesHub } from './plugin-pages/hub.js'
 import type {
   SeatHandoffCall,
   SeatRestartCall,
@@ -353,6 +354,7 @@ export interface AcpServerDeps {
    */
   mobileAuthStore?: MobileAuthStore | undefined
   widgetHub?: WidgetEventHub | undefined
+  pluginPagesHub?: PluginPagesHub | undefined
 }
 
 export interface ResolvedAcpServerDeps extends AcpServerDeps {
@@ -380,6 +382,7 @@ export interface ResolvedAcpServerDeps extends AcpServerDeps {
   pluginPages: ResolvedPluginPagesOptions
   mobileAuthStore: MobileAuthStore
   widgetHub: WidgetEventHub
+  pluginPagesHub: PluginPagesHub
 }
 
 export type DeliveryTargetResolver = (input: {
@@ -448,6 +451,7 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
     pluginPages: resolvePluginPagesOptions(deps.pluginPages),
     mobileAuthStore: deps.mobileAuthStore ?? resolveMobileAuthStore(),
     widgetHub: deps.widgetHub ?? new WidgetEventHub(),
+    pluginPagesHub: deps.pluginPagesHub ?? new PluginPagesHub(),
     fitkit: deps.fitkit,
   }
 }

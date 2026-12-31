@@ -11,6 +11,7 @@ import { writeLogLine } from 'acp-core'
 
 import { relayError, resolveUpstreamPath, upstreamStream } from '../loopback-upstream.js'
 import { opRefusal, parseAddress } from '../plugin-pages/allowlist.js'
+import { ARRIS_MOUNT_NAME } from '../plugin-pages/arris-adapter.js'
 import { cardoRequest } from '../plugin-pages/cardo.js'
 import {
   backstopMs,
@@ -23,6 +24,7 @@ import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 
 const NO_STORE = { 'cache-control': 'no-store' }
 const BODY_BYTES_MAX = 64 * 1024
+const ERROR_BODY_BYTES_MAX = 16 * 1024
 const ASSET_DEADLINE_MS = 10_000
 const ASSET_REQUEST_HEADERS = [
   'range',
@@ -58,7 +60,15 @@ export const handleMobilePluginCatalog: RouteHandler = async ({ deps }) => {
   const mountNames = [...new Set(pages.flatMap((page) => Object.keys(page.mounts)))]
   const discovered = new Map(
     await Promise.all(
-      mountNames.map(async (mount) => [mount, await discoverMount(options, mount)] as const)
+      mountNames.map(
+        async (mount) =>
+          [
+            mount,
+            mount === ARRIS_MOUNT_NAME
+              ? deps.pluginPagesHub.arris.discovery()
+              : await discoverMount(options, mount),
+          ] as const
+      )
     )
   )
   const entries = pages.map((page) => ({
@@ -106,9 +116,12 @@ export const handleMobilePluginPage: RouteHandler = async (context) => {
   return Response.json({ schema: 1, files, revision: page.revision }, { headers: NO_STORE })
 }
 
-async function readCallBody(request: Request): Promise<Record<string, unknown> | undefined> {
+async function readJsonObjectWithCap(
+  request: Request,
+  maxBytes: number
+): Promise<Record<string, unknown> | undefined> {
   const text = await request.text()
-  if (Buffer.byteLength(text) > BODY_BYTES_MAX) return undefined
+  if (Buffer.byteLength(text) > maxBytes) return undefined
   try {
     const parsed = JSON.parse(text) as unknown
     return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -117,6 +130,10 @@ async function readCallBody(request: Request): Promise<Record<string, unknown> |
   } catch {
     return undefined
   }
+}
+
+async function readCallBody(request: Request): Promise<Record<string, unknown> | undefined> {
+  return readJsonObjectWithCap(request, BODY_BYTES_MAX)
 }
 
 export const handleMobilePluginCall: RouteHandler = async (context) => {
@@ -145,12 +162,26 @@ export const handleMobilePluginCall: RouteHandler = async (context) => {
     })
   }
   const options = context.deps.pluginPages
+  const started = performance.now()
+  if (address.mount === ARRIS_MOUNT_NAME) {
+    const reply = await context.deps.pluginPagesHub.arris.call(context.deps, op, wire['args'], {
+      ...address,
+      ...(typeof owner === 'string' ? { owner } : {}),
+    })
+    log('plugin.call', {
+      page: page.id,
+      mount: address.mount,
+      op,
+      outcome: reply.ok ? 'reply' : 'refused',
+      durationMs: Math.round(performance.now() - started),
+    })
+    return Response.json(reply, { headers: NO_STORE })
+  }
   // query and discover use the CLI's default deadline; only an op can declare its own.
   const discovery =
     op === 'graph.query' || op === 'registry.discover'
       ? undefined
       : await cachedDiscovery(options, address.mount)
-  const started = performance.now()
   // `isolated` needs nothing here: every call is its own CLI process and connection.
   const outcome = await cardoRequest({
     bin: options.cardoBin,
@@ -208,10 +239,14 @@ export const handleMobilePluginCall: RouteHandler = async (context) => {
 export const handleMobilePluginAsset: RouteHandler = async (context) => {
   const page = await pageFor(context)
   if (page instanceof Response) return page
-  if (page.assets === undefined)
-    return relayError(404, 'page_not_found', `${page.id} has no assets`)
   const marker = '/asset/'
   const ref = context.url.pathname.slice(context.url.pathname.indexOf(marker) + marker.length)
+  if (page.assets === undefined) {
+    if (Object.hasOwn(page.mounts, ARRIS_MOUNT_NAME) && ref.startsWith(`${ARRIS_MOUNT_NAME}/`)) {
+      return context.deps.pluginPagesHub.arris.serveAsset(ref, context.request)
+    }
+    return relayError(404, 'page_not_found', `${page.id} has no assets`)
+  }
   const path = resolveUpstreamPath(page.assets.prefix, ref)
   if (path === undefined) {
     log('plugin.asset_refused', { page: page.id, ref })
@@ -242,4 +277,87 @@ export const handleMobilePluginAsset: RouteHandler = async (context) => {
     log('plugin.asset_unavailable', { page: page.id, error: String(error) })
     return relayError(503, 'asset_unavailable', 'the asset origin did not answer')
   }
+}
+
+export const handlePostMobilePluginError: RouteHandler = async (context) => {
+  const page = await pageFor(context)
+  if (page instanceof Response) return page
+  const body = await readJsonObjectWithCap(context.request, ERROR_BODY_BYTES_MAX)
+  if (!body || typeof body['message'] !== 'string' || !body['message'].trim()) {
+    return relayError(400, 'invalid_request', 'body requires non-empty message and revision')
+  }
+  const reportedRevision = typeof body['revision'] === 'string' ? body['revision'].trim() : ''
+  if (!reportedRevision) {
+    return relayError(400, 'invalid_request', 'body requires bundle revision')
+  }
+  const result = context.deps.pluginPagesHub.errors.record({
+    pageId: page.id,
+    currentRevision: page.revision,
+    reportedRevision,
+    kind: body['kind'],
+    device: body['device'],
+    message: body['message'],
+    source: body['source'],
+    line: body['line'],
+    column: body['column'],
+    stack: body['stack'],
+  })
+  if (result.ignored) {
+    return Response.json(
+      { ok: true, page: page.id, ignored: true, reason: result.reason },
+      { headers: NO_STORE }
+    )
+  }
+  log('plugin.runtime_error', {
+    page: page.id,
+    revision: page.revision,
+    kind: result.entry.kind,
+    message: result.entry.message,
+  })
+  return Response.json(
+    { ok: true, page: page.id, revision: page.revision, count: result.count, error: result.entry },
+    { headers: NO_STORE }
+  )
+}
+
+export const handleGetMobilePluginErrors: RouteHandler = async (context) => {
+  const page = await pageFor(context)
+  if (page instanceof Response) return page
+  const errors = context.deps.pluginPagesHub.errors.list(page.id, page.revision)
+  return Response.json(
+    { ok: true, page: page.id, currentRevision: page.revision, count: errors.length, errors },
+    { headers: NO_STORE }
+  )
+}
+
+export const handleDeleteMobilePluginErrors: RouteHandler = async (context) => {
+  const page = await pageFor(context)
+  if (page instanceof Response) return page
+  context.deps.pluginPagesHub.errors.clear(page.id)
+  return Response.json({ ok: true, page: page.id, cleared: true }, { headers: NO_STORE })
+}
+
+export const handleMobilePluginStatus: RouteHandler = async ({ deps }) => {
+  const pages = await readPluginPages(deps.pluginPages)
+  const hub = deps.pluginPagesHub
+  const summaries = pages.map((page) => ({
+    id: page.id,
+    title: page.title,
+    icon: page.icon,
+    revision: page.revision,
+  }))
+  const catalogRevision = createHash('sha256').update(JSON.stringify(summaries)).digest('hex')
+  const details = pages.map((page) => {
+    const errors = hub.errors.list(page.id, page.revision)
+    return {
+      id: page.id,
+      title: page.title,
+      icon: page.icon,
+      revision: page.revision,
+      errorCount: errors.length,
+      recentErrors: errors.slice(-5),
+      activeMounts: hub.errors.activeMountsFor(page.id),
+    }
+  })
+  return Response.json({ ok: true, catalogRevision, pages: details }, { headers: NO_STORE })
 }

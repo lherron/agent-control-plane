@@ -2,6 +2,7 @@
   "api": {
     "routes": [
       "DELETE /v1/mobile/apis/:apiId/*path",
+      "DELETE /v1/mobile/plugins/:plugin/pages/:page/errors",
       "DELETE /v1/mobile/widgets/:id",
       "GET /admin/agents",
       "GET /health",
@@ -85,6 +86,8 @@
       "GET /v1/mobile/plugins",
       "GET /v1/mobile/plugins/:plugin/pages/:page",
       "GET /v1/mobile/plugins/:plugin/pages/:page/asset/*ref",
+      "GET /v1/mobile/plugins/:plugin/pages/:page/errors",
+      "GET /v1/mobile/plugins/status",
       "GET /v1/mobile/projects",
       "GET /v1/mobile/quota",
       "GET /v1/mobile/session-generations",
@@ -190,6 +193,7 @@
       "POST /v1/mobile/messages/query",
       "POST /v1/mobile/pair",
       "POST /v1/mobile/plugins/:plugin/pages/:page/call",
+      "POST /v1/mobile/plugins/:plugin/pages/:page/errors",
       "POST /v1/mobile/sessions",
       "POST /v1/mobile/sessions/:hostSessionId/input",
       "POST /v1/mobile/sessions/:hostSessionId/interrupt",

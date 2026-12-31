@@ -15,6 +15,7 @@
 import { writeLogLine } from 'acp-core'
 
 import { mountRefusal, parseAddress } from '../plugin-pages/allowlist.js'
+import { ARRIS_MOUNT_NAME } from '../plugin-pages/arris-adapter.js'
 import { type CardoWatch, cardoWatch } from '../plugin-pages/cardo.js'
 import { readPluginPage } from '../plugin-pages/manifest.js'
 import { type MobileWebSocketLike, sendMobileJsonEnvelope } from './mobile-ws.js'
@@ -81,31 +82,43 @@ async function subscribe(ws: MobileWebSocketLike, frame: Record<string, unknown>
     }
     return
   }
+  const onExit = (exitCode: number | null, stderr: string) => {
+    subscriptions.delete(id)
+    const reason = subscription.closing ?? 'exited'
+    writeLogLine({
+      level: 'info',
+      component: 'mobile-plugins',
+      event: 'plugin.watch_closed',
+      data: { page: frame['page'], mount: address.mount, reason, exitCode, stderr },
+    })
+    sendMobileJsonEnvelope(ws, {
+      type: 'plugin.closed',
+      id,
+      reason,
+      ...(reason === 'exited' ? { exitCode } : {}),
+      ...(reason === 'exited' && exitCode === 75
+        ? { error: { code: 'mount_unavailable', message: `no live mount ${address.mount}` } }
+        : {}),
+    })
+  }
+  const onLine = (line: string) => sendMobileJsonEnvelope(ws, { type: 'plugin.line', id, line })
+  if (address.mount === ARRIS_MOUNT_NAME && ws.data.deps.pluginPagesHub !== undefined) {
+    subscription.watch = ws.data.deps.pluginPagesHub.arris.watchReceipts({
+      options,
+      address,
+      args: frame['args'],
+      onLine,
+      onExit,
+    })
+    return
+  }
   subscription.watch = cardoWatch({
     bin: options.cardoBin,
     address,
     args: frame['args'],
     forSeconds: WATCH_SECONDS,
-    onLine: (line) => sendMobileJsonEnvelope(ws, { type: 'plugin.line', id, line }),
-    onExit: (exitCode, stderr) => {
-      subscriptions.delete(id)
-      const reason = subscription.closing ?? 'exited'
-      writeLogLine({
-        level: 'info',
-        component: 'mobile-plugins',
-        event: 'plugin.watch_closed',
-        data: { page: frame['page'], mount: address.mount, reason, exitCode, stderr },
-      })
-      sendMobileJsonEnvelope(ws, {
-        type: 'plugin.closed',
-        id,
-        reason,
-        ...(reason === 'exited' ? { exitCode } : {}),
-        ...(reason === 'exited' && exitCode === 75
-          ? { error: { code: 'mount_unavailable', message: `no live mount ${address.mount}` } }
-          : {}),
-      })
-    },
+    onLine,
+    onExit,
   })
 }
 
@@ -117,6 +130,37 @@ function close(subscription: Subscription, reason: string): void {
 /** Handles a plugin frame; `false` means the frame is not a plugin frame. */
 export function handlePluginWebSocketFrame(ws: MobileWebSocketLike, frame: unknown): boolean {
   if (!isObject(frame)) return false
+  if (frame['type'] === 'plugin.watch') {
+    const hub = ws.data.deps.pluginPagesHub
+    if (hub !== undefined) {
+      void hub.watchSocket(ws, ws.data.deps.pluginPages)
+    }
+    return true
+  }
+  if (frame['type'] === 'plugin.unwatch') {
+    ws.data.deps.pluginPagesHub?.unwatchSocket(ws)
+    return true
+  }
+  if (frame['type'] === 'plugin.mounted') {
+    const page = typeof frame['page'] === 'string' ? frame['page'].trim() : ''
+    const revision = typeof frame['revision'] === 'string' ? frame['revision'].trim() : ''
+    if (page && revision) {
+      ws.data.deps.pluginPagesHub?.errors.setMounted(ws.data, {
+        page,
+        revision,
+        deviceId: (ws.data as { deviceId?: string }).deviceId ?? 'mobile',
+        mountedAt: new Date().toISOString(),
+      })
+    }
+    return true
+  }
+  if (frame['type'] === 'plugin.unmounted') {
+    const page = typeof frame['page'] === 'string' ? frame['page'].trim() : ''
+    if (page) {
+      ws.data.deps.pluginPagesHub?.errors.setUnmounted(ws.data, page)
+    }
+    return true
+  }
   if (frame['type'] === 'plugin.subscribe') {
     void subscribe(ws, frame).catch((error) =>
       refuse(
@@ -141,7 +185,8 @@ export function handlePluginWebSocketFrame(ws: MobileWebSocketLike, frame: unkno
   return false
 }
 
-/** Kills every watch child of a closing socket. */
+/** Kills every watch child of a closing socket and unregisters live-reload/mount state. */
 export function closePluginSubscriptions(ws: MobileWebSocketLike): void {
   for (const subscription of subscriptionsOf(ws).values()) close(subscription, 'socket_closed')
+  ws.data.deps.pluginPagesHub?.removeSocket(ws)
 }
