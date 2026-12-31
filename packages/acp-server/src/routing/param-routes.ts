@@ -98,6 +98,16 @@ import {
 } from '../handlers/mobile-session-revival.js'
 import { handleMobileRestart, handleMobileRestartV2 } from '../handlers/mobile-sessions-restart.js'
 import { handleMobileToolImage } from '../handlers/mobile-tool-image.js'
+import {
+  handleArchiveMobileWidget,
+  handleEditMobileWidget,
+  handleGetMobileWidget,
+  handlePatchMobileWidgetState,
+  handlePostMobileWidgetError,
+  handlePutMobileWidgetHtml,
+  handlePutMobileWidgetTarget,
+  handleSendMobileWidget,
+} from '../handlers/mobile-widgets.js'
 import { handleCancelRun } from '../handlers/runs-cancel.js'
 import { handleGetRun } from '../handlers/runs-get.js'
 import {
@@ -463,6 +473,14 @@ export function buildParamRoutes(): ParamRoute[] {
       '/v1/mobile/sessions/:hostSessionId/attach-info',
       handleMobileAttachInfo
     ),
+    createParamRoute('GET', '/v1/mobile/widgets/:id', handleGetMobileWidget),
+    createParamRoute('DELETE', '/v1/mobile/widgets/:id', handleArchiveMobileWidget),
+    createParamRoute('PUT', '/v1/mobile/widgets/:id/html', handlePutMobileWidgetHtml),
+    createParamRoute('POST', '/v1/mobile/widgets/:id/edit', handleEditMobileWidget),
+    createParamRoute('PATCH', '/v1/mobile/widgets/:id/state', handlePatchMobileWidgetState),
+    createParamRoute('PUT', '/v1/mobile/widgets/:id/target', handlePutMobileWidgetTarget),
+    createParamRoute('POST', '/v1/mobile/widgets/:id/errors', handlePostMobileWidgetError),
+    createParamRoute('POST', '/v1/mobile/widgets/:id/send', handleSendMobileWidget),
   ]
 }
 

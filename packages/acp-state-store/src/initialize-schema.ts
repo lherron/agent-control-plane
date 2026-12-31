@@ -455,5 +455,74 @@ export function initializeSchema(sqlite: SqliteDatabase): void {
       PRIMARY KEY (projection_epoch, request_digest, requested_limit, response_contract_version),
       FOREIGN KEY (projection_epoch) REFERENCES mobile_timeline_projection_epochs(projection_epoch)
     );
+
+    CREATE TABLE IF NOT EXISTS mobile_widgets (
+      widget_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      fit TEXT NOT NULL DEFAULT 'auto',
+      revision INTEGER NOT NULL DEFAULT 0,
+      html TEXT NOT NULL DEFAULT '',
+      state_revision INTEGER NOT NULL DEFAULT 0,
+      state_json TEXT NOT NULL DEFAULT '{}',
+      target_json TEXT,
+      seat_scope_ref TEXT,
+      thread_id TEXT,
+      archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_mobile_widgets_active_updated
+      ON mobile_widgets(archived, updated_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_mobile_widgets_seat
+      ON mobile_widgets(seat_scope_ref, archived, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS mobile_widget_versions (
+      widget_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      html TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (widget_id, version),
+      FOREIGN KEY (widget_id) REFERENCES mobile_widgets(widget_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS mobile_widget_errors (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      widget_id TEXT NOT NULL,
+      page_revision INTEGER NOT NULL,
+      device TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      message TEXT NOT NULL,
+      line INTEGER,
+      column_num INTEGER,
+      stack TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (widget_id) REFERENCES mobile_widgets(widget_id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_mobile_widget_errors_widget
+      ON mobile_widget_errors(widget_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS mobile_widget_sends (
+      idempotency_key TEXT PRIMARY KEY,
+      widget_id TEXT NOT NULL,
+      page_revision INTEGER NOT NULL,
+      payload_hash TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      envelope_text TEXT NOT NULL,
+      target_session_ref TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('pending', 'resolved', 'failed', 'unknown')),
+      receipt_json TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (widget_id) REFERENCES mobile_widgets(widget_id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_mobile_widget_sends_widget
+      ON mobile_widget_sends(widget_id, updated_at DESC);
   `)
 }

@@ -11,7 +11,7 @@
 import { writeLogLine } from 'acp-core'
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 
-export type MobileRouteKind = 'timeline' | 'diagnostics' | 'dashboard' | 'messages'
+export type MobileRouteKind = 'timeline' | 'diagnostics' | 'dashboard' | 'messages' | 'widgets'
 
 /**
  * Canonical mobile WebSocket paths. `dashboard` is the static system-wide
@@ -24,6 +24,7 @@ export const MOBILE_WS_PATHS = {
   dashboard: '/v1/mobile/dashboard',
   federationDashboard: '/v2/mobile/dashboard',
   messages: '/v1/mobile/messages/watch',
+  widgetsStream: '/v1/mobile/widgets/stream',
   timelineTemplate: '/v1/mobile/sessions/:hostSessionId/timeline',
   diagnosticsTemplate: '/v1/mobile/sessions/:hostSessionId/diagnostics',
 } as const
@@ -74,6 +75,9 @@ export function parseMobileRouteKind(pathname: string): MobileRouteMatch | undef
   }
   if (pathname === MOBILE_WS_PATHS.messages) {
     return { kind: 'messages', route: MOBILE_WS_PATHS.messages }
+  }
+  if (pathname === MOBILE_WS_PATHS.widgetsStream) {
+    return { kind: 'widgets', route: MOBILE_WS_PATHS.widgetsStream }
   }
   const match = SESSION_SCOPED_PATTERN.exec(pathname)
   if (match !== null) {

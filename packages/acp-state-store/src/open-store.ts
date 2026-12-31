@@ -9,6 +9,7 @@ import { InputApplicationRepo } from './repos/input-application-repo.js'
 import { InputAttemptRepo } from './repos/input-attempt-repo.js'
 import { InputQueueRepo } from './repos/input-queue-repo.js'
 import { MobileTimelineProjectionRepo } from './repos/mobile-timeline-projection-repo.js'
+import { MobileWidgetRepo } from './repos/mobile-widget-repo.js'
 import { RunRepo } from './repos/run-repo.js'
 import { SessionAdmissionSequenceRepo } from './repos/session-admission-sequence-repo.js'
 import type { RepoContext } from './repos/shared.js'
@@ -32,6 +33,7 @@ export interface AcpStateStore {
   readonly transitionOutbox: TransitionOutboxRepo
   readonly workflowRuntime: WorkflowRuntimeRepo
   readonly mobileTimeline: MobileTimelineProjectionRepo
+  readonly mobileWidgets: MobileWidgetRepo
   runInTransaction<T>(fn: (store: AcpStateStore) => T): T
   close(): void
 }
@@ -75,6 +77,7 @@ export function openAcpStateStore(options: OpenAcpStateStoreOptions): AcpStateSt
     transitionOutbox: new TransitionOutboxRepo(context),
     workflowRuntime: new WorkflowRuntimeRepo(context),
     mobileTimeline: new MobileTimelineProjectionRepo(context),
+    mobileWidgets: new MobileWidgetRepo(context),
     runInTransaction<T>(fn: (activeStore: AcpStateStore) => T): T {
       return sqlite.transaction(() => fn(store))()
     },

@@ -71,6 +71,12 @@ import { handleMobileSessionGenerations } from '../handlers/mobile-session-gener
 import { handleCreateMobileSession } from '../handlers/mobile-sessions-create.js'
 import { handleMobileHistory } from '../handlers/mobile-timeline.js'
 import {
+  handleCreateMobileWidget,
+  handleListMobileWidgets,
+  handleMobileWidgetEvents,
+  handleMobileWidgetStreamUpgradeRequired,
+} from '../handlers/mobile-widgets.js'
+import {
   handleMobileHealth,
   handleMobilePair,
   handleMobilePairing,
@@ -119,6 +125,10 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/jobhunt/wordings')]: handleJobhuntWordings,
     [exactRouteKey('GET', '/v1/mobile/jobhunt/resumes')]: handleJobhuntResumes,
     [exactRouteKey('GET', '/v1/mobile/plugins')]: handleMobilePluginCatalog,
+    [exactRouteKey('GET', '/v1/mobile/widgets')]: handleListMobileWidgets,
+    [exactRouteKey('POST', '/v1/mobile/widgets')]: handleCreateMobileWidget,
+    [exactRouteKey('GET', '/v1/mobile/widgets/events')]: handleMobileWidgetEvents,
+    [exactRouteKey('GET', '/v1/mobile/widgets/stream')]: handleMobileWidgetStreamUpgradeRequired,
     [exactRouteKey('GET', '/v2/mobile/fitkit/measurements')]: handleMeasurementsIndex,
     [exactRouteKey('GET', '/v2/mobile/fitkit/measurements/activity')]: handleMeasurementsActivity,
     [exactRouteKey('POST', '/v2/mobile/fitkit/measurements/dispatch')]: handleMeasurementsDispatch,

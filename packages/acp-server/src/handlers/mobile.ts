@@ -18,6 +18,11 @@ import {
 import { loadMobileSessionPage } from './mobile-session-page.js'
 import { openMobileSessionWebSocket } from './mobile-session-stream.js'
 import {
+  closeWidgetSubscriptions,
+  handleWidgetWebSocketFrame,
+  openMobileWidgetStreamWebSocket,
+} from './mobile-widget-ws.js'
+import {
   type MobileWebSocketLike,
   abortMobileWebSocket,
   sendMobileErrorEnvelope,
@@ -118,8 +123,14 @@ export const handleMobilePairing: RouteHandler = async () =>
 
 export async function openMobileWebSocket(ws: MobileWebSocket): Promise<void> {
   const { deps, url, kind, hostSessionId: pathHostSessionId } = ws.data
-  const hrcClient = requireHrcClient(deps)
   const parsedURL = new URL(url)
+
+  if (kind === 'widgets') {
+    openMobileWidgetStreamWebSocket(ws, parsedURL)
+    return
+  }
+
+  const hrcClient = requireHrcClient(deps)
 
   const remoteSource = isRemoteProjectionSource(parsedURL.searchParams.get('sourceKind'))
   const requestedSessionRef = parsedURL.searchParams.get('sessionRef')?.trim() || undefined
@@ -161,15 +172,17 @@ export async function openMobileWebSocket(ws: MobileWebSocket): Promise<void> {
 export function closeMobileWebSocket(ws: MobileWebSocket): void {
   abortMobileWebSocket(ws)
   closePluginSubscriptions(ws)
+  closeWidgetSubscriptions(ws)
 }
 
 export function handleMobileWebSocketMessage(ws: MobileWebSocket, message: string | Buffer): void {
-  if (ws.data.kind !== 'dashboard') return
+  if (ws.data.kind !== 'dashboard' && ws.data.kind !== 'widgets') return
   const text = typeof message === 'string' ? message : message.toString('utf8')
   try {
     const parsed = JSON.parse(text) as { type?: unknown; id?: unknown }
-    // Plugin-page subscriptions multiplex on this socket (features/mobile-plugin-pages.md).
-    if (handlePluginWebSocketFrame(ws, parsed)) return
+    // Plugin-page subscriptions multiplex on the dashboard socket (features/mobile-plugin-pages.md).
+    if (ws.data.kind === 'dashboard' && handlePluginWebSocketFrame(ws, parsed)) return
+    if (handleWidgetWebSocketFrame(ws, parsed)) return
     if (parsed.type === 'ping') {
       sendMobileJsonEnvelope(ws, {
         type: 'pong',
