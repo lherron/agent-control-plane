@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process'
 import { constants } from 'node:fs'
 import { type FileHandle, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -184,21 +183,19 @@ export function fileTargets(
 }
 
 const root = join(homedir(), 'praesidium')
-// Codex Desktop keeps the pictures it makes for a conversation here, beside its settings and logs.
-const codexPictures = new RegExp(
-  `^${RegExp.escape(join(homedir(), '.codex'))}/(?:generated_images|visualizations/\\d{4}/\\d{2}/\\d{2})/[0-9a-f-]{36}(?=/)`
+// Stores whose loss gives away the whole machine or account. Every other file is served, passwords
+// and sign-in files included (Lance, 2026-12-31). Matched on the real path without its volume.
+const home = RegExp.escape(homedir())
+const denied = new RegExp(
+  [
+    `^${home}/\\.ssh/(?!(?:config|known_hosts|authorized_keys)[^/]*$|[^/]+\\.pub$)`,
+    `^${home}/\\.gnupg/(?:private-keys-v1\\.d/|secring)`,
+    `^(?:${home})?/Library/Keychains/`,
+    `^${home}/Library/(?:Containers/com\\.apple\\.Safari/Data/Library/)?Cookies/`,
+    `^${home}/Library/Application Support/(?:.+/)?(?:Login Data|Cookies|Local State|logins|key4|cookies\\.sqlite)[^/]*$`,
+  ].join('|'),
+  'i'
 )
-
-// launchd may omit TMPDIR. Trust only Darwin's per-user temp directory.
-function darwinTempRoot() {
-  if (process.platform !== 'darwin') return
-  const result = spawnSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' })
-  const dir = result.stdout?.trim().replace(/^\/private\//, '/')
-  if (result.status === 0 && /^\/var\/folders\/[a-z0-9_-]+\/[a-z0-9_-]+\/T\/$/i.test(dir))
-    return `/private${dir.slice(0, -1)}`
-  return
-}
-const tempRoots = ['/private/tmp', darwinTempRoot()]
 
 // Canonicalize registry entries only. A registered alias may point at a
 // checkout under clients/. The message must name the actual checkout path.
@@ -226,17 +223,6 @@ export function checkoutReader(client: ResolvedAcpServerDeps['workClient']): Che
   }
 }
 
-function excluded(part: string) {
-  return (
-    !/^[-a-zA-Z0-9_ ()+.@,]+$/.test(part) ||
-    part.startsWith('.') ||
-    /^(?:node_modules|secrets?|private[-_ ]?keys?|keys?|private|releases?|hrc-runtime-releases|under-construction)$/i.test(
-      part
-    ) ||
-    /^(?:credentials|id_rsa|id_ed25519|id_ecdsa)|\.(?:pem|key|p12|pfx|crt|cer)$/i.test(part)
-  )
-}
-
 async function allowedPath(
   target: string,
   scopeRef: string,
@@ -246,6 +232,7 @@ async function allowedPath(
     .replace(/^file:\/\/(?=\/)/i, '')
     // Agents link shared folders relative to their checkout, wherever that is.
     .replace(/^(?:\.\.?\/)*(?=var\/(?:wrkq-artifacts|state)\/)/, `${root}/`)
+    .replace(/^~(?=\/)/, homedir())
   if (!path.startsWith('/')) {
     const { projectId } = parseScopeRef(scopeRef)
     if (!projectId) return
@@ -254,26 +241,8 @@ async function allowedPath(
     path = `${checkout.dir}/${path}`
   }
   path = normalize(path)
-  // Everything under ~/praesidium is served (Lance, 2026-12-29). A link may not lead out of it.
   const real = await realpath(path).catch(() => path)
-  if (real.startsWith(`${root}/`)) return real
-
-  // Expand only the two Darwin aliases.
-  path = path.replace(/^\/(?=tmp\/|var\/folders\/)/, '/private/')
-  const base =
-    tempRoots.find((dir) => dir && path.startsWith(`${dir}/`)) ??
-    (isPictureOrClip(path) ? codexPictures.exec(path)?.[0] : undefined)
-  if (!base) return
-  const parts = path.slice(base.length + 1).split('/')
-  if (parts.some(excluded)) return
-  if (
-    /\.(?:json|toml|ya?ml|txt|log|csv|tsv|jsonl|out|md|markdown)$/i.test(path) &&
-    /(?:^|[._ -])(?:credentials?|tokens?|secrets?|passwords?|passwd|private|keys?|auth|config)(?:[._ -]|$)/i.test(
-      basename(path)
-    )
-  )
-    return
-  return path
+  return denied.test(real.replace(/^\/System\/Volumes\/Data(?=\/)/i, '')) ? undefined : real
 }
 
 const types = new Map([
@@ -290,9 +259,6 @@ const types = new Map([
   ['.mp4', 'video/mp4'],
   ['.mov', 'video/quicktime'],
 ])
-const plainNames = new Set(['justfile', 'Makefile', 'Dockerfile'])
-const plain =
-  /^\.(txt|log|csv|tsv|jsonl|out|rs|swift|ts|tsx|js|jsx|mjs|cjs|py|go|rb|c|cpp|cc|h|hpp|java|kt|sh|css|sql|yaml|yml|toml)$/
 
 function dimensions(b: Buffer, mime: string): number[] | undefined {
   if (
@@ -503,10 +469,8 @@ export async function inspectAllowedFile(
 ): Promise<Inspected> {
   try {
     const ext = extname(path).toLowerCase()
-    const mime =
-      types.get(ext) ??
-      (plain.test(ext) || plainNames.has(basename(path)) ? 'text/plain' : undefined)
-    if (!mime) return { info: { status: 'unsupported' } }
+    // Anything else is text if its bytes say so.
+    const mime = types.get(ext) ?? 'text/plain'
     const image = mime.startsWith('image/')
     const html = mime === 'text/html'
     const video = mime.startsWith('video/')
@@ -515,8 +479,7 @@ export async function inspectAllowedFile(
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | O_NOFOLLOW_ANY)
     try {
       const stat = await handle.stat()
-      if (!stat.isFile() || (stat.nlink !== 1 && !path.startsWith(`${root}/`)))
-        return { info: { status: 'denied' } }
+      if (!stat.isFile()) return { info: { status: 'unsupported' } }
       if (writtenSince(stat, viewedAt)) return { info: { status: 'changed' } }
       if (stat.size > (video ? 64 : image || html ? 10 : 1) * MiB)
         return { info: { status: 'too_large' } }

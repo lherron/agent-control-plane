@@ -195,6 +195,12 @@ bearer even when general enforcement is disabled. ACP rereads the exact assistan
 and selects the same link occurrence. A stale fence or absent occurrence
 returns 404. File refusals have `{ok:false,code}` with `missing` (404),
 `denied` (403), `too_large` (413), `unsupported` (415) or `remote` (409).
+Any file on the gateway's machine that the event names is served, whatever its
+folder, once links are resolved. `denied` covers a short list in
+`mobile-message-files.ts`: SSH and GPG private keys, macOS keychains, and browser
+password and cookie stores. Files of an unlisted type are served as `text/plain`
+when they are UTF-8, and are otherwise `unsupported`. Text is limited to 1 MiB,
+images and HTML to 10 MiB, and video to 64 MiB.
 Skip remote links. Successful responses contain current bytes with
 `private, no-store`. Refresh on redisplay.
 
