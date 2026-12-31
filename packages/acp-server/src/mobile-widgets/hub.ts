@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   type MobileWidgetErrorRecord,
   type MobileWidgetRepo,
@@ -69,11 +70,17 @@ export type WidgetHubEventPayload =
 type Listener = (event: WidgetHubEvent, catalog?: MobileWidgetSummary[]) => void
 
 export class WidgetEventHub {
+  readonly epoch: string
   private seq = 0
+  private evictedThroughSeq = 0
   private readonly ring: WidgetHubEvent[] = []
   private readonly listeners = new Set<Listener>()
   private readonly waiters = new Set<() => void>()
   private fallbackRepo: MobileWidgetRepo | undefined
+
+  constructor(epoch?: string) {
+    this.epoch = epoch ?? randomUUID()
+  }
 
   repo(deps: Pick<ResolvedAcpServerDeps, 'stateStore'>): MobileWidgetRepo {
     if (deps.stateStore !== undefined) return deps.stateStore.mobileWidgets
@@ -91,7 +98,11 @@ export class WidgetEventHub {
     const event = { ...payload, seq: ++this.seq } as WidgetHubEvent
     this.ring.push(event)
     if (this.ring.length > MAX_EVENT_RING) {
-      this.ring.splice(0, this.ring.length - MAX_EVENT_RING)
+      const removed = this.ring.splice(0, this.ring.length - MAX_EVENT_RING)
+      const lastRemoved = removed[removed.length - 1]
+      if (lastRemoved !== undefined) {
+        this.evictedThroughSeq = Math.max(this.evictedThroughSeq, lastRemoved.seq)
+      }
     }
     for (const listener of this.listeners) {
       try {
@@ -114,18 +125,29 @@ export class WidgetEventHub {
     }
   }
 
-  eventsSince(since: number): { seq: number; events: WidgetHubEvent[] } {
+  eventsSince(
+    since: number,
+    clientEpoch?: string | undefined
+  ): { epoch: string; seq: number; reset: boolean; events: WidgetHubEvent[] } {
+    if (
+      (clientEpoch !== undefined && clientEpoch !== '' && clientEpoch !== this.epoch) ||
+      since > this.seq ||
+      since < this.evictedThroughSeq
+    ) {
+      return { epoch: this.epoch, seq: this.seq, reset: true, events: [] }
+    }
     const events = this.ring.filter((e) => e.seq > since)
-    return { seq: this.seq, events }
+    return { epoch: this.epoch, seq: this.seq, reset: false, events }
   }
 
   async waitForEvents(
     since: number,
     waitMs: number,
-    signal?: AbortSignal
-  ): Promise<{ seq: number; events: WidgetHubEvent[] }> {
-    const immediate = this.eventsSince(since)
-    if (immediate.events.length > 0 || waitMs <= 0 || signal?.aborted) {
+    signal?: AbortSignal,
+    clientEpoch?: string | undefined
+  ): Promise<{ epoch: string; seq: number; reset: boolean; events: WidgetHubEvent[] }> {
+    const immediate = this.eventsSince(since, clientEpoch)
+    if (immediate.reset || immediate.events.length > 0 || waitMs <= 0 || signal?.aborted) {
       return immediate
     }
     const clamped = Math.min(25_000, Math.max(0, waitMs))
@@ -143,6 +165,6 @@ export class WidgetEventHub {
       this.waiters.add(finish)
       signal?.addEventListener('abort', finish, { once: true })
     })
-    return this.eventsSince(since)
+    return this.eventsSince(since, clientEpoch)
   }
 }

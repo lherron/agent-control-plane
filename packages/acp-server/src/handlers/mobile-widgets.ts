@@ -89,7 +89,12 @@ export const handleListMobileWidgets: RouteHandler = async (context) => {
     const includeArchived = context.url.searchParams.get('includeArchived') === '1'
     const widgets = repo.list({ seatScopeRef, threadId, includeArchived })
     return Response.json(
-      { ok: true, seq: context.deps.widgetHub.currentSeq(), widgets },
+      {
+        ok: true,
+        epoch: context.deps.widgetHub.epoch,
+        seq: context.deps.widgetHub.currentSeq(),
+        widgets,
+      },
       { headers: NO_STORE }
     )
   } catch (error) {
@@ -156,7 +161,12 @@ export const handleGetMobileWidget: RouteHandler = async (context) => {
       )
     }
     return Response.json(
-      { ok: true, seq: context.deps.widgetHub.currentSeq(), widget: snapshot },
+      {
+        ok: true,
+        epoch: context.deps.widgetHub.epoch,
+        seq: context.deps.widgetHub.currentSeq(),
+        widget: snapshot,
+      },
       { headers: NO_STORE }
     )
   } catch (error) {
@@ -686,6 +696,7 @@ export const handleMobileWidgetEvents: RouteHandler = async (context) => {
   try {
     const sinceParam = context.url.searchParams.get('since')
     const waitParam = context.url.searchParams.get('waitMs')
+    const epochParam = context.url.searchParams.get('epoch')?.trim() || undefined
     const since =
       sinceParam !== null && sinceParam.trim() !== '' ? Number.parseInt(sinceParam, 10) : 0
     const waitMs =
@@ -693,7 +704,8 @@ export const handleMobileWidgetEvents: RouteHandler = async (context) => {
     const result = await context.deps.widgetHub.waitForEvents(
       Number.isFinite(since) ? since : 0,
       Number.isFinite(waitMs) ? waitMs : 20_000,
-      context.request.signal
+      context.request.signal,
+      epochParam
     )
     return Response.json({ ok: true, ...result }, { headers: NO_STORE })
   } catch (error) {

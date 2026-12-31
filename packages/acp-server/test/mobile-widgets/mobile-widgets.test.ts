@@ -414,8 +414,17 @@ describe('ACP Shared Mobile Widget Store (T-18233)', () => {
     await openMobileWebSocket(ws)
     expect(frames[0]?.['type']).toBe('widget.catalog')
 
-    // Start long-poll waiting from seq 0
-    const pollPromise = req('GET', '/v1/mobile/widgets/events?since=0&waitMs=5000')
+    // Start long-poll waiting from initial seq/epoch
+    const initialList = (await (await req('GET', '/v1/mobile/widgets')).json()) as {
+      epoch: string
+      seq: number
+    }
+    expect(typeof initialList.epoch).toBe('string')
+    expect(initialList.epoch.length).toBeGreaterThan(0)
+    const pollPromise = req(
+      'GET',
+      `/v1/mobile/widgets/events?since=${initialList.seq}&epoch=${encodeURIComponent(initialList.epoch)}&waitMs=5000`
+    )
 
     // Create widget -> wakes long-poll AND pushes widget.catalog on WS
     await req('POST', '/v1/mobile/widgets', {
@@ -426,10 +435,14 @@ describe('ACP Shared Mobile Widget Store (T-18233)', () => {
 
     const pollJson = (await (await pollPromise).json()) as {
       ok: boolean
+      epoch: string
       seq: number
+      reset: boolean
       events: Array<{ type: string; widgetId: string }>
     }
     expect(pollJson.ok).toBe(true)
+    expect(pollJson.epoch).toBe(initialList.epoch)
+    expect(pollJson.reset).toBe(false)
     expect(
       pollJson.events.some((e) => e.type === 'widget.updated' && e.widgetId === 'w-live')
     ).toBe(true)
@@ -449,6 +462,66 @@ describe('ACP Shared Mobile Widget Store (T-18233)', () => {
     ).toBe(true)
 
     closeMobileWebSocket(ws)
+  })
+
+  test('Event feed returns immediate reset:true on ACP restart (epoch mismatch) and ring overflow', async () => {
+    const first = makeTestServer()
+    await first.req('POST', '/v1/mobile/widgets', {
+      widgetId: 'w-r',
+      html: '<p>v1</p>',
+    })
+    const before = (await (await first.req('GET', '/v1/mobile/widgets')).json()) as {
+      epoch: string
+      seq: number
+    }
+    expect(before.seq).toBeGreaterThan(0)
+
+    // Simulate ACP restart: fresh server/hub has a new epoch and seq starting at 0,
+    // even if new commits advance seq past the old cursor.
+    const restarted = makeTestServer()
+    for (let i = 0; i < before.seq + 2; i++) {
+      await restarted.req('POST', '/v1/mobile/widgets', {
+        widgetId: `w-new-${i}`,
+        html: `<p>${i}</p>`,
+      })
+    }
+    const t0 = Date.now()
+    const resetRes = (await (
+      await restarted.req(
+        'GET',
+        `/v1/mobile/widgets/events?since=${before.seq}&epoch=${encodeURIComponent(before.epoch)}&waitMs=5000`
+      )
+    ).json()) as { ok: boolean; epoch: string; seq: number; reset: boolean; events: unknown[] }
+    expect(Date.now() - t0).toBeLessThan(1000)
+    expect(resetRes.ok).toBe(true)
+    expect(resetRes.reset).toBe(true)
+    expect(resetRes.epoch).not.toBe(before.epoch)
+    expect(resetRes.events).toEqual([])
+
+    // Ring overflow (>500 events evicted past client cursor) also answers reset:true immediately
+    await restarted.req('POST', '/v1/mobile/widgets', { widgetId: 'w-ring', html: '<p>0</p>' })
+    const startSnap = (await (await restarted.req('GET', '/v1/mobile/widgets')).json()) as {
+      epoch: string
+      seq: number
+    }
+    for (let i = 1; i <= 520; i++) {
+      restarted.deps.widgetHub.publish({
+        type: 'widget.state',
+        widgetId: 'w-ring',
+        revision: i,
+        value: { i },
+      })
+    }
+    const overflow = (await (
+      await restarted.req(
+        'GET',
+        `/v1/mobile/widgets/events?since=${startSnap.seq}&epoch=${encodeURIComponent(startSnap.epoch)}&waitMs=5000`
+      )
+    ).json()) as { ok: boolean; reset: boolean; seq: number; events: unknown[] }
+    expect(overflow.ok).toBe(true)
+    expect(overflow.reset).toBe(true)
+    expect(overflow.seq).toBeGreaterThanOrEqual(startSnap.seq + 520)
+    expect(overflow.events).toEqual([])
   })
 
   test('Bearer auth gate admits loopback & paired mobile device, refuses unpaired remote peer', async () => {
