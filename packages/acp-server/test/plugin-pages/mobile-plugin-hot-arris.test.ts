@@ -4,20 +4,38 @@ import { type Server, type Socket, createServer } from 'node:net'
 import { join } from 'node:path'
 
 import { openInterfaceStore } from 'acp-interface-store'
+import { type CoordinationStore, openCoordinationStore } from 'coordination-substrate'
 
 import { resolveAcpServerDeps } from '../../src/deps.js'
 import { closeMobileWebSocket, handleMobileWebSocketMessage } from '../../src/handlers/mobile.js'
 import { createAcpServer } from '../../src/index.js'
+import type { ArrisLiveInstance } from '../../src/plugin-pages/arris-adapter.js'
 import { PluginPagesHub } from '../../src/plugin-pages/hub.js'
 import { type PluginFixture, createPluginFixture } from './fixtures.js'
 
 const localOpts = { peer: { address: '127.0.0.1' } }
 
-type Frame = Record<string, any>
+type Frame =
+  | { type: 'plugin.watching'; pageRevisions: Record<string, string>; revision: string }
+  | { type: 'plugin.pageUpdated'; page: string; revision: string }
+  | { type: 'plugin.catalogChanged'; pages: string[] }
+  | { type: 'plugin.line'; id: string; line: string }
+
+type ArrisResults = {
+  'arris.instances': { instances: ArrisLiveInstance[] }
+  'arris.inspect': {
+    pages: { id: string; width: number; height: number }[]
+    fence: { kind: string; graph: string; session: string; revision: number } | null
+  }
+  'arris.render': { cached: boolean; assetRef: string }
+  'arris.pick': { hits: { nodeId: string; nodeType: string; label: string; fill: string }[] }
+  'arris.apply_edits': { revision_after: number }
+  'arris.send_pin': { delivered: boolean }
+}
 
 function createFakeWs(deps: ReturnType<typeof resolveAcpServerDeps>, kind = 'dashboard') {
   const frames: Frame[] = []
-  const waiters: { match: (f: Frame) => boolean; resolve: (f: Frame) => void }[] = []
+  const waiters = new Set<(frame: Frame) => void>()
   const ws = {
     data: {
       deps,
@@ -30,32 +48,34 @@ function createFakeWs(deps: ReturnType<typeof resolveAcpServerDeps>, kind = 'das
     send(message: string) {
       const frame = JSON.parse(message) as Frame
       frames.push(frame)
-      for (const waiter of [...waiters]) {
-        if (waiter.match(frame)) {
-          waiters.splice(waiters.indexOf(waiter), 1)
-          waiter.resolve(frame)
-        }
-      }
+      for (const waiter of waiters) waiter(frame)
       return message.length
     },
     close() {},
   }
-  const next = (match: (f: Frame) => boolean, timeoutMs = 4000) =>
-    new Promise<Frame>((resolve, reject) => {
+  const next = <T extends Frame['type']>(
+    type: T,
+    matches?: (frame: Extract<Frame, { type: T }>) => boolean
+  ) => {
+    type Selected = Extract<Frame, { type: T }>
+    const isSelected = (f: Frame): f is Selected => f.type === type
+    const match = (f: Frame): f is Selected => isSelected(f) && (!matches || matches(f))
+    return new Promise<Selected>((resolve, reject) => {
       const found = frames.find(match)
       if (found !== undefined) return resolve(found)
-      const timer = setTimeout(
-        () => reject(new Error(`timed out waiting for frame; got ${JSON.stringify(frames)}`)),
-        timeoutMs
-      )
-      waiters.push({
-        match,
-        resolve: (f) => {
-          clearTimeout(timer)
-          resolve(f)
-        },
-      })
+      const waiter = (frame: Frame) => {
+        if (!match(frame)) return
+        waiters.delete(waiter)
+        clearTimeout(timer)
+        resolve(frame)
+      }
+      const timer = setTimeout(() => {
+        waiters.delete(waiter)
+        reject(new Error(`timed out waiting for frame; got ${JSON.stringify(frames)}`))
+      }, 4000)
+      waiters.add(waiter)
     })
+  }
   const send = (frame: unknown) => handleMobileWebSocketMessage(ws as never, JSON.stringify(frame))
   return { ws, frames, next, send }
 }
@@ -220,12 +240,14 @@ async function startMockArrisKernel(socketPath: string): Promise<{
 
 let fx: PluginFixture
 let hub: PluginPagesHub
+let coordStore: CoordinationStore
 let kernelsDir: string
 let kernel: Awaited<ReturnType<typeof startMockArrisKernel>> | undefined
 
 beforeEach(() => {
   fx = createPluginFixture()
   hub = new PluginPagesHub()
+  coordStore = openCoordinationStore(':memory:')
   kernelsDir = join(fx.dir, 'kernels')
   mkdirSync(kernelsDir, { recursive: true })
   fx.options.arrisKernelsDir = kernelsDir
@@ -260,6 +282,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   hub.close()
+  coordStore.close()
   if (kernel) {
     await kernel.close()
     kernel = undefined
@@ -270,6 +293,7 @@ afterEach(async () => {
 describe('Item 12: hot reload, error capture, status, and Arris adapter', () => {
   test('plugin.watch opt-in broadcasts pageUpdated and catalogChanged; non-opted socket stays quiet', async () => {
     const deps = resolveAcpServerDeps({
+      coordStore,
       interfaceStore: openInterfaceStore({ dbPath: ':memory:' }),
       pluginPages: fx.options,
       pluginPagesHub: hub,
@@ -278,8 +302,8 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
     const legacy = createFakeWs(deps)
 
     optedIn.send({ type: 'plugin.watch' })
-    const watching = await optedIn.next((f) => f.type === 'plugin.watching')
-    const rev1 = watching.pageRevisions['arris-canvas:canvas']
+    const watching = await optedIn.next('plugin.watching')
+    const rev1 = watching.pageRevisions['arris-canvas:canvas']!
     expect(typeof rev1).toBe('string')
     expect(rev1.length).toBe(64)
 
@@ -295,10 +319,10 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
     writeFileSync(indexPath, '<!doctype html><html><body>v2</body></html>')
     await hub.rescanAndBroadcast(deps.pluginPages)
 
-    const updated = await optedIn.next((f) => f.type === 'plugin.pageUpdated')
+    const updated = await optedIn.next('plugin.pageUpdated')
     expect(updated.page).toBe('arris-canvas:canvas')
     expect(updated.revision).not.toBe(rev1)
-    const catalog = await optedIn.next((f) => f.type === 'plugin.catalogChanged')
+    const catalog = await optedIn.next('plugin.catalogChanged')
     expect(catalog.pages).toEqual(['arris-canvas:canvas'])
 
     // Legacy socket that never sent plugin.watch received zero live-reload frames
@@ -311,7 +335,7 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
     writeFileSync(indexPath, '<!doctype html><html><body>v3-while-unwatched</body></html>')
     const reconnected = createFakeWs(deps)
     reconnected.send({ type: 'plugin.watch' })
-    const watching3 = await reconnected.next((f) => f.type === 'plugin.watching')
+    const watching3 = await reconnected.next('plugin.watching')
     expect(watching3.pageRevisions['arris-canvas:canvas']).not.toBe(updated.revision)
 
     // Defect 2 regression: catalog revision matches across GET /v1/mobile/plugins, /status, and plugin.watching
@@ -330,6 +354,7 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
 
   test('JS error capture fences on revision, clears on bundle update, and reports active mounts in status', async () => {
     const deps = resolveAcpServerDeps({
+      coordStore,
       interfaceStore: openInterfaceStore({ dbPath: ':memory:' }),
       pluginPages: fx.options,
       pluginPagesHub: hub,
@@ -453,6 +478,7 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
     }
 
     const deps = resolveAcpServerDeps({
+      coordStore,
       interfaceStore: openInterfaceStore({ dbPath: ':memory:' }),
       pluginPages: fx.options,
       pluginPagesHub: hub,
@@ -460,7 +486,7 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
     })
     const server = createAcpServer(deps)
 
-    const callOp = async (op: string, args: Record<string, unknown>) => {
+    const callOp = async <Op extends keyof ArrisResults>(op: Op, args: Record<string, unknown>) => {
       const res = await server.handler(
         new Request('http://acp.test/v1/mobile/plugins/arris-canvas/pages/canvas/call', {
           method: 'POST',
@@ -469,14 +495,14 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
         localOpts
       )
       expect(res.status).toBe(200)
-      return (await res.json()) as { ok: boolean; result: Record<string, any>; error?: any }
+      return (await res.json()) as { ok: boolean; result: ArrisResults[Op] }
     }
 
     // 1. Instances discovery
     const instReply = await callOp('arris.instances', {})
     expect(instReply.ok).toBe(true)
     expect(instReply.result.instances).toHaveLength(1)
-    expect(instReply.result.instances[0].instance).toBe('demo')
+    expect(instReply.result.instances[0]!.instance).toBe('demo')
 
     // 2. Inspect
     const inspectReply = await callOp('arris.inspect', { instance: 'demo' })
@@ -488,7 +514,7 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
     const render1 = await callOp('arris.render', { instance: 'demo', page_id: 'page-1', scale: 2 })
     expect(render1.ok).toBe(true)
     expect(render1.result.cached).toBe(false)
-    const assetRef = render1.result.assetRef as string
+    const assetRef = render1.result.assetRef
     expect(assetRef).toMatch(/^arris\/[a-f0-9]{32}\.png$/)
 
     const render2 = await callOp('arris.render', { instance: 'demo', page_id: 'page-1', scale: 2 })
@@ -567,13 +593,15 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
       args: { instance: 'demo', graph: 'demo-doc' },
     })
     const snapFrame = await ws.next(
-      (f) => f.type === 'plugin.line' && f.id === 'arris-sub-1' && f.line.includes('"rows"')
+      'plugin.line',
+      (f) => f.id === 'arris-sub-1' && f.line.includes('"rows"')
     )
     expect(JSON.parse(snapFrame.line).ok).toBe(true)
 
     kernel.emitReceipt(3)
     const diffFrame = await ws.next(
-      (f) => f.type === 'plugin.line' && f.id === 'arris-sub-1' && f.line.includes('"diff"')
+      'plugin.line',
+      (f) => f.id === 'arris-sub-1' && f.line.includes('"diff"')
     )
     const diffParsed = JSON.parse(diffFrame.line)
     expect(diffParsed.diff.fence.revision).toBe(3)
