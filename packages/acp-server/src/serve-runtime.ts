@@ -23,6 +23,7 @@ import {
 import { resolveLauncherDeps } from './launcher-deps.js'
 import { resolveMobileAuthStore } from './mobile-auth/store.js'
 import { MobileImageInputStore } from './mobile-image-input-store.js'
+import { WidgetEventHub } from './mobile-widgets/hub.js'
 import { startServeWorkers } from './serve-workers.js'
 import {
   type AcpServerCliOptions,
@@ -233,10 +234,11 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
         data: { message },
       }),
   })
-  // One store instance for the whole daemon: `serverDeps` is resolved twice (HTTP
-  // router + WS upgrade path), and two stores over one flat file would mean two
-  // writers and a gate that could disagree with itself between HTTP and WS.
+  // One store & hub instance for the whole daemon: `serverDeps` is resolved twice
+  // (HTTP router + WS upgrade path), and separate instances would split HTTP
+  // widget mutations from live WebSocket subscribers.
   serverDeps.mobileAuthStore = resolveMobileAuthStore()
+  serverDeps.widgetHub = new WidgetEventHub()
   const mobileImageInputStore =
     launcherDeps.hrcClient === undefined ? undefined : new MobileImageInputStore()
   Object.assign(serverDeps, { mobileImageInputStore })
