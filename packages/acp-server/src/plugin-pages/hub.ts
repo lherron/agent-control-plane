@@ -5,7 +5,6 @@
  * File watching starts lazily when the first dashboard WS opts in via `plugin.watch`
  * (or when `startWatching()` is called explicitly), and stops cleanly on `close()`.
  */
-import { createHash } from 'node:crypto'
 import { type FSWatcher, watch } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -15,8 +14,8 @@ import { writeLogLine } from 'acp-core'
 
 import { type MobileWebSocketLike, sendMobileJsonEnvelope } from '../handlers/mobile-ws.js'
 import { ArrisPluginAdapter } from './arris-adapter.js'
+import { buildMobilePluginCatalog } from './catalog.js'
 import { PluginPageErrorStore } from './errors.js'
-import { type PluginPage, readPluginPages } from './manifest.js'
 import type { ResolvedPluginPagesOptions } from './options.js'
 
 type PageSummarySnapshot = {
@@ -45,16 +44,19 @@ async function readConfiguredRoots(configPath: string): Promise<string[]> {
   }
 }
 
-function computeSnapshot(pages: PluginPage[]): HubSnapshot {
-  const summaries: PageSummarySnapshot[] = pages.map((page) => ({
+async function computeSnapshot(
+  options: ResolvedPluginPagesOptions,
+  arris: ArrisPluginAdapter
+): Promise<HubSnapshot> {
+  const catalog = await buildMobilePluginCatalog(options, arris, 'cached')
+  const summaries: PageSummarySnapshot[] = catalog.pages.map((page) => ({
     id: page.id,
     title: page.title,
     icon: page.icon,
     revision: page.revision,
   }))
-  const catalogRevision = createHash('sha256').update(JSON.stringify(summaries)).digest('hex')
   return {
-    catalogRevision,
+    catalogRevision: catalog.revision,
     pages: new Map(summaries.map((item) => [item.id, item])),
   }
 }
@@ -75,9 +77,11 @@ export class PluginPagesHub {
   async watchSocket(ws: MobileWebSocketLike, options: ResolvedPluginPagesOptions): Promise<void> {
     if (this.closed) return
     this.watchers.add(ws)
+    // Start file watchers before capturing the baseline so an edit between the two is never missed.
+    await this.ensureFsWatchers(options)
+    if (this.closed || !this.watchers.has(ws)) return
     const snapshot = await this.ensureBaseline(options)
     if (this.closed || !this.watchers.has(ws)) return
-    await this.ensureFsWatchers(options)
     sendMobileJsonEnvelope(ws, {
       type: 'plugin.watching',
       revision: snapshot.catalogRevision,
@@ -101,8 +105,7 @@ export class PluginPagesHub {
 
   private async ensureBaseline(options: ResolvedPluginPagesOptions): Promise<HubSnapshot> {
     if (this.lastSnapshot !== undefined) return this.lastSnapshot
-    const pages = await readPluginPages(options)
-    const snap = computeSnapshot(pages)
+    const snap = await computeSnapshot(options, this.arris)
     this.lastSnapshot = snap
     return snap
   }
@@ -156,6 +159,8 @@ export class PluginPagesHub {
       watcher.close()
     }
     this.fsWatchers.clear()
+    // Drop the cached baseline while unwatched so the next reconnect reads fresh on-disk state.
+    this.lastSnapshot = undefined
   }
 
   private scheduleRescan(options: ResolvedPluginPagesOptions): void {
@@ -175,8 +180,7 @@ export class PluginPagesHub {
     }
     this.rescanning = true
     try {
-      const pages = await readPluginPages(options)
-      const next = computeSnapshot(pages)
+      const next = await computeSnapshot(options, this.arris)
       const prev = this.lastSnapshot
       this.lastSnapshot = next
 

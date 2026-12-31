@@ -306,6 +306,26 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
 
     closeMobileWebSocket(optedIn.ws as never)
     closeMobileWebSocket(legacy.ws as never)
+
+    // Defect 1 regression: an edit made while no socket is watching must be reflected on next plugin.watch
+    writeFileSync(indexPath, '<!doctype html><html><body>v3-while-unwatched</body></html>')
+    const reconnected = createFakeWs(deps)
+    reconnected.send({ type: 'plugin.watch' })
+    const watching3 = await reconnected.next((f) => f.type === 'plugin.watching')
+    expect(watching3.pageRevisions['arris-canvas:canvas']).not.toBe(updated.revision)
+
+    // Defect 2 regression: catalog revision matches across GET /v1/mobile/plugins, /status, and plugin.watching
+    const server = createAcpServer(deps)
+    const catJson = (await (
+      await server.handler(new Request('http://acp.test/v1/mobile/plugins'), localOpts)
+    ).json()) as { revision: string }
+    const statusJson = (await (
+      await server.handler(new Request('http://acp.test/v1/mobile/plugins/status'), localOpts)
+    ).json()) as { catalogRevision: string }
+    expect(watching3.revision).toBe(catJson.revision)
+    expect(statusJson.catalogRevision).toBe(catJson.revision)
+
+    closeMobileWebSocket(reconnected.ws as never)
   })
 
   test('JS error capture fences on revision, clears on bundle update, and reports active mounts in status', async () => {

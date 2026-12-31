@@ -5,21 +5,15 @@
  * wire requests, and the installed `cardo` CLI carries them. These routes sit in the
  * ordinary mobile `bearer` class (mobile-auth/gate.ts, Lance's F1 ruling).
  */
-import { createHash } from 'node:crypto'
-
 import { writeLogLine } from 'acp-core'
 
 import { relayError, resolveUpstreamPath, upstreamStream } from '../loopback-upstream.js'
 import { opRefusal, parseAddress } from '../plugin-pages/allowlist.js'
 import { ARRIS_MOUNT_NAME } from '../plugin-pages/arris-adapter.js'
 import { cardoRequest } from '../plugin-pages/cardo.js'
-import {
-  backstopMs,
-  cachedDiscovery,
-  cliDeadlineSeconds,
-  discoverMount,
-} from '../plugin-pages/discovery.js'
-import { type PluginPage, readPluginPage, readPluginPages } from '../plugin-pages/manifest.js'
+import { buildMobilePluginCatalog } from '../plugin-pages/catalog.js'
+import { backstopMs, cachedDiscovery, cliDeadlineSeconds } from '../plugin-pages/discovery.js'
+import { type PluginPage, readPluginPage } from '../plugin-pages/manifest.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 
 const NO_STORE = { 'cache-control': 'no-store' }
@@ -55,56 +49,15 @@ async function pageFor(context: RouteContext): Promise<PluginPage | Response> {
 }
 
 export const handleMobilePluginCatalog: RouteHandler = async ({ deps }) => {
-  const options = deps.pluginPages
-  const pages = await readPluginPages(options)
-  const mountNames = [...new Set(pages.flatMap((page) => Object.keys(page.mounts)))]
-  const discovered = new Map(
-    await Promise.all(
-      mountNames.map(
-        async (mount) =>
-          [
-            mount,
-            mount === ARRIS_MOUNT_NAME
-              ? deps.pluginPagesHub.arris.discovery()
-              : await discoverMount(options, mount),
-          ] as const
-      )
-    )
+  const catalog = await buildMobilePluginCatalog(
+    deps.pluginPages,
+    deps.pluginPagesHub.arris,
+    'fresh'
   )
-  const entries = pages.map((page) => ({
-    id: page.id,
-    title: page.title,
-    icon: page.icon,
-    pageRevision: page.revision,
-    mounts: Object.fromEntries(
-      Object.entries(page.mounts).map(([mount, { ops }]) => {
-        const discovery = discovered.get(mount)
-        return [
-          mount,
-          {
-            available: discovery !== undefined,
-            ops: Object.fromEntries(
-              ops.map((op) => {
-                const declared = discovery?.ops.get(op)
-                return [
-                  op,
-                  declared === undefined
-                    ? null
-                    : {
-                        ...declared,
-                        deadlineSeconds:
-                          backstopMs(options, cliDeadlineSeconds(options, discovery, op)) / 1000,
-                      },
-                ]
-              })
-            ),
-          },
-        ]
-      })
-    ),
-  }))
-  const revision = createHash('sha256').update(JSON.stringify(entries)).digest('hex')
-  return Response.json({ revision, pages: entries }, { headers: NO_STORE })
+  return Response.json(
+    { revision: catalog.revision, pages: catalog.entries },
+    { headers: NO_STORE }
+  )
 }
 
 export const handleMobilePluginPage: RouteHandler = async (context) => {
@@ -338,16 +291,9 @@ export const handleDeleteMobilePluginErrors: RouteHandler = async (context) => {
 }
 
 export const handleMobilePluginStatus: RouteHandler = async ({ deps }) => {
-  const pages = await readPluginPages(deps.pluginPages)
   const hub = deps.pluginPagesHub
-  const summaries = pages.map((page) => ({
-    id: page.id,
-    title: page.title,
-    icon: page.icon,
-    revision: page.revision,
-  }))
-  const catalogRevision = createHash('sha256').update(JSON.stringify(summaries)).digest('hex')
-  const details = pages.map((page) => {
+  const catalog = await buildMobilePluginCatalog(deps.pluginPages, hub.arris, 'cached')
+  const details = catalog.pages.map((page) => {
     const errors = hub.errors.list(page.id, page.revision)
     return {
       id: page.id,
@@ -359,5 +305,8 @@ export const handleMobilePluginStatus: RouteHandler = async ({ deps }) => {
       activeMounts: hub.errors.activeMountsFor(page.id),
     }
   })
-  return Response.json({ ok: true, catalogRevision, pages: details }, { headers: NO_STORE })
+  return Response.json(
+    { ok: true, catalogRevision: catalog.revision, pages: details },
+    { headers: NO_STORE }
+  )
 }
