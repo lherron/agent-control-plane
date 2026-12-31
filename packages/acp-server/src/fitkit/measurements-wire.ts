@@ -1,5 +1,6 @@
 import type { RouteHandler } from '../routing/route-context.js'
 import { currentMeasurements } from './measurements-current.js'
+import { standardsView } from './measurements-display.js'
 import {
   measuredSeries,
   requestTiming,
@@ -120,6 +121,7 @@ function measurementsRead(
     ...snapshotFields,
     historyCoverage: history.coverage,
     remediationCoverage: remediation.coverage,
+    ...standardsView(snapshot.standards),
     checks: current.checks,
     projects: current.projects,
     issues: current.issues,

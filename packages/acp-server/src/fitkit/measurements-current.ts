@@ -1,3 +1,4 @@
+import { checkDisplay, classSeverity, issueSeverity } from './measurements-display.js'
 import { findingMeasureEvidence } from './measurements-finding-evidence.js'
 import type { Series } from './measurements-series.js'
 import { STRICT_CONFIG_CHECK, strictConfigCoverage } from './measurements-strict-config.js'
@@ -33,13 +34,21 @@ function checkView(item: Definition) {
         const subject = string(value['subject'])
         const meaning = string(value['meaning'])
         if (!subject?.trim() || !meaning?.trim()) return []
-        return [{ class: string(value['class']) ?? null, subject, meaning }]
+        return [
+          {
+            class: string(value['class']) ?? null,
+            subject,
+            meaning,
+            severity: classSeverity(value['severity']),
+          },
+        ]
       })
     : []
   const kind = action['kind']
   const shape = probe['shape']
   return {
     check: item.definition,
+    ...checkDisplay(display),
     title: string(display['title']) ?? string(body['title']) ?? item.definition,
     subjectNoun: string(display['subject_noun']) ?? null,
     areaId: string(display['area']) ?? null,
@@ -124,7 +133,10 @@ function findingView(
   const source = isRow(row['detail']) ? row['detail'] : {}
   const content = isRow(source['content']) ? Object.keys(source['content']).sort() : []
   const citations = source['citations']
+  const level = check === 'project-probe' ? source['level'] : undefined
   const detail = {
+    archivedProject: string(source['archived_project']),
+    level: level === 'red' || level === 'amber' || level === 'ok' ? level : undefined,
     summary: string(source['summary']) ?? null,
     sizeBytes: count(source['size_bytes']),
     contentKinds: content,
@@ -152,7 +164,7 @@ function findingView(
       since: instant(row['since']),
       surface: surfaceOf(row['surface']),
       detail: Object.values(detail).some(
-        (value) => value !== null && (!Array.isArray(value) || value.length)
+        (value) => value !== undefined && value !== null && (!Array.isArray(value) || value.length)
       )
         ? detail
         : null,
@@ -223,11 +235,12 @@ function issueView(
   items: readonly Finding[],
   check: string,
   cardProject: string | null,
-  actionKind: NonNullable<Check['action']>['kind'] | null,
+  definition: Check | undefined,
   attempts: AttemptCounts,
   series: ReadonlyMap<string, Series>,
   asOf: string
 ) {
+  const actionKind = definition?.action?.kind ?? null
   const since = items.flatMap((item) => item.since ?? []).sort()
   const cooldownUntil =
     items
@@ -278,6 +291,7 @@ function issueView(
     handling,
     mode,
     openCount: items.length,
+    severity: issueSeverity(definition?.findingClasses, items),
     ...(requestedCount === 0 ? {} : { requestedCount }),
     ...(fixingCount === 0 ? {} : { fixingCount }),
     firstOpenedAt: since[0] ?? null,
@@ -330,7 +344,6 @@ export function currentMeasurements(
     {
       check: string
       cardProject: string | null
-      action: NonNullable<Check['action']>['kind'] | null
       items: Finding[]
     }
   >()
@@ -363,7 +376,7 @@ export function currentMeasurements(
       const action = catalog.get(item.check)?.action?.kind ?? null
       const cardProject = action === 'note' ? (selection.project ?? null) : item.project
       const key = exactKey(item.check, ...(cardProject === null ? [] : [cardProject]))
-      const group = byIssue.get(key) ?? { check: item.check, cardProject, action, items: [] }
+      const group = byIssue.get(key) ?? { check: item.check, cardProject, items: [] }
       group.items.push(item)
       byIssue.set(key, group)
     }
@@ -373,8 +386,8 @@ export function currentMeasurements(
     checks,
     projects,
     findings,
-    issues: [...byIssue.values()].map(({ check, cardProject, action, items }) =>
-      issueView(items, check, cardProject, action, attempts, timed, asOf)
+    issues: [...byIssue.values()].map(({ check, cardProject, items }) =>
+      issueView(items, check, cardProject, catalog.get(check), attempts, timed, asOf)
     ),
     openFindingCount: projects.every((row) => row.openFindingCount !== null)
       ? projects.reduce((sum, row) => sum + (row.openFindingCount ?? 0), 0)

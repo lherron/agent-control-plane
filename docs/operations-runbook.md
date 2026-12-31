@@ -296,8 +296,15 @@ browser flows before switching the Taskboard reads.
 
 A paired Foundry bearer reads `GET /v1/mobile/fitkit/grid` and
 `/v2/mobile/fitkit/measurements`. These reads use the snapshot and never contact the
-owners. Before a usable
-snapshot the grid returns `503 fitkit_snapshot_unavailable`. After a failed
+owners. The v2 index and check and project details include the latest check
+display fields, including `field_unit` and `probe_unit` on limits. Each issue
+reports the highest severity among its open, unwaived findings when the check
+defines severity. Finding details can include `archivedProject` and the
+project probe's `level`. All three responses include the full standards
+catalog when available. An absent catalog lets the app use bundled standards,
+while an empty list on a check means the owner supplied no entries.
+
+Before a usable snapshot the grid returns `503 fitkit_snapshot_unavailable`. After a failed
 project observation it can report retained rows with `stale: true`, the
 latest observation status, and the time of the retained read.
 
