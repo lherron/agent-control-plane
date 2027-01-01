@@ -1,11 +1,6 @@
-/**
- * Seats read from HRC, for what the kernel's c2 module doesn't answer: completed threads
- * and the code that opens a thread.
- */
 import { HrcDomainError, isTerminalRuntimeStatus } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
 import { sessionRef } from '../handlers/mobile-session-projection.js'
-import type { SeatState } from '../seat-restart-client.js'
 import { mapLimit } from './map-limit.js'
 
 export const THREAD_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -37,23 +32,36 @@ export function standingThreadSeat(scope: string): boolean {
   return /^agent:[^:]+:project:[^:]+:task:[^:]+$/.test(scope) && !/:task:(?:T|W)-/.test(scope)
 }
 
-export function threadSeatState(seat: ProjectedThreadSeat): SeatState {
-  if (seat.remote) return 'remote'
-  if (seat.disposition === 'parked') return 'parked'
-  if (seat.session && seat.attentionSource === 'tool') return 'needs_input'
-  if (!seat.session) return 'no_runtime'
-  return seat.runtimeStatus === 'starting' || seat.runtimeStatus === 'busy' ? 'working' : 'idle'
+export function threadSeatState(seat: ProjectedThreadSeat): string {
+  if (seat.remote) return 'Remote seat'
+  if (seat.disposition === 'parked') return 'Parked'
+  if (seat.session && seat.attentionSource === 'tool') return 'Session needs input'
+  if (!seat.session) return 'No runtime'
+  if (seat.runtimeStatus === 'starting' || seat.runtimeStatus === 'busy') return 'Working'
+  return 'Seat idle'
 }
 
-const STATE_ORDER = ['attention', 'working', 'idle', 'parked', 'remote', 'no_runtime']
+// Keep desktop attention and bookmark selection independent of the mobile label.
+export function desktopThreadSeatState(seat: ProjectedThreadSeat): string {
+  if (!seat.remote && seat.disposition !== 'parked' && seat.attentionSource) return 'Waiting on you'
+  return threadSeatState(seat)
+}
+
+const STATE_ORDER = [
+  'Waiting on you',
+  'Working',
+  'Seat idle',
+  'Parked',
+  'Remote seat',
+  'No runtime',
+]
 
 export function rankedThreadSeats(seats: ProjectedThreadSeat[]): ProjectedThreadSeat[] {
-  const order = (seat: ProjectedThreadSeat) => {
-    const state = threadSeatState(seat)
-    const waits = seat.attentionSource && state !== 'remote' && state !== 'parked'
-    return STATE_ORDER.indexOf(waits ? 'attention' : state)
-  }
-  return [...seats].sort((a, b) => order(a) - order(b) || a.scopeRef.localeCompare(b.scopeRef))
+  return [...seats].sort(
+    (a, b) =>
+      STATE_ORDER.indexOf(desktopThreadSeatState(a)) -
+        STATE_ORDER.indexOf(desktopThreadSeatState(b)) || a.scopeRef.localeCompare(b.scopeRef)
+  )
 }
 
 export async function readThreadSeatInventory(hrc: AcpHrcClient) {
@@ -68,7 +76,8 @@ export async function projectThreadSeats(
   hrc: AcpHrcClient,
   ownScopes: ReadonlySet<string>,
   threadIds: ReadonlySet<string>,
-  now: number
+  now: number,
+  inventory?: ReturnType<typeof readThreadSeatInventory>
 ): Promise<ProjectedThreadSeat[]> {
   if (!hrc.getSessionByContinuity || !hrc.getSessionWork)
     throw new Error('thread_seats_unavailable')
@@ -85,7 +94,7 @@ export async function projectThreadSeats(
           updatedSince: new Date(now - THREAD_WINDOW_MS).toISOString(),
         })
       : [],
-    readThreadSeatInventory(hrc),
+    inventory ?? readThreadSeatInventory(hrc),
   ])
   const scopes = new Set(ownScopes)
   for (const row of recent) {

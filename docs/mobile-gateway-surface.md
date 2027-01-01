@@ -373,15 +373,8 @@ Use `?fixtures=include` to see them.
 For open mobile threads, `Waiting on you` means an available open question
 or an unsent ready-to-complete ask, even when the seat has stopped. The
 workspace seat then says `waiting` and both status views say `needs_you`.
-A partial read can establish an open question.
-The kernel's `c2` module (`c2.threadStatus`) decides an open thread's status,
-seat and readiness; ACP only words the answer. While the module doesn't
-answer, the list and the thread still open: a list row has a null `state` and
-`summaryAvailability: "unavailable"`, and the workspace has no `status`. A
-thread with a seat of its own can still be opened from there, and its
-workspace seat then says `unavailable`. ACP never repeats an older answer.
-A completed thread's status comes from its linked tasks alone: a task that is
-still open is `waiting`, with a null `seatStatus` even while a seat works on it.
+A partial read can establish an open question. ACP retains that indication
+until a complete read clears it, without reusing old cards or actions.
 Turn-end classifier attention alone leaves the seat status unchanged.
 A live harness prompt without a question says `Session needs input`
 (workspace seat `needs_input`).
@@ -394,8 +387,8 @@ Each task has `taskId`, `title`, `state`, and a `seatStatus` of `busy`,
 tasks. Both counts cover all open linked tasks. Availability is `complete`
 when task, seat, and question coverage is known. `partial` retains the
 summary with confirmed task counts and seat status while question coverage
-is incomplete. `unavailable` omits the summary when the tasks or seats can't
-be confirmed.
+is incomplete. `unavailable` omits the summary when the task or seat read
+is unavailable or the task coverage changed during the request.
 
 Use `GET /v1/mobile/c2/threads/:id?v=2` for owner-backed workspace detail.
 Each `status.rows[]` and `/done` item carries the task's project slug in
@@ -409,17 +402,6 @@ comments and `comments.items` holds the newest 20, newest first.
 `seats` includes task scope, work, claim and dispatch matches, ordered by
 live runtime then recent activity. A null runtime status means no known live
 runtime. A null seats list means the seat read failed.
-
-`results` holds every result recorded for the task in this thread, newest
-first, whether or not the task is finished. Each has `id`, `task`, `title`,
-`delivered`, `reportedBy`, `reportedAt`, `addedBy`, `addedAt`, `limitation`
-(or null), `verification` (`status`, `text`) and `sources` (`kind`, `ref`,
-`label`), as in the workspace's `outputs`. The list is empty when nothing was
-recorded. The paged workspace leaves out a finished task's results, so read
-them here. A result whose task isn't linked to the thread is in the
-workspace's group with a null `task`, and keeps its own task ID in `task`.
-`/sources` and the artifact route open anything the thread or its tasks own,
-and anything that one of the thread's results cites.
 
 An open workstream with a live Vesta main seat tracking it can include
 `observedSeat` on the list row and at the top level of v2 detail when there

@@ -5,9 +5,8 @@ import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import {
   NoOpenFeedbackThread,
-  appFeedbackTarget,
   formatAppFeedbackBody,
-  readAppFeedbackThread,
+  readAppFeedbackTarget,
 } from './app-feedback-target.js'
 import { existingC2Service } from './cards.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
@@ -308,7 +307,7 @@ export const handleWorkspaceThought: RouteHandler = async (context) => {
     const { raw, requestId: key } = await writeBody(context, 'thought')
     requestId = key
     const work = await service.client()
-    const feedback = project === undefined ? undefined : await readAppFeedbackThread(work, project)
+    const feedback = project === undefined ? undefined : await readAppFeedbackTarget(work, project)
     const thread = feedback?.thread ?? (await readThread(work, threadId))
     threadId = thread.id
     const mobile = url.pathname.startsWith('/v1/mobile/')
@@ -425,7 +424,7 @@ function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'):
       const thread =
         project === undefined
           ? await readThread(work, id)
-          : (await readAppFeedbackThread(work, project)).thread
+          : (await readAppFeedbackTarget(work, project)).thread
       if (operation === 'thought-image') {
         if (
           project === undefined &&
@@ -484,11 +483,12 @@ export const handleThreadCreateImageUpload: RouteHandler = async ({
   }
 }
 
-export const handleAppFeedbackTarget: RouteHandler = async ({ params }) => {
+export const handleAppFeedbackTarget: RouteHandler = async ({ deps, params }) => {
   let response: Response
   try {
-    const { threadId, title } = await appFeedbackTarget(params['project'] ?? '')
-    response = Response.json({ ok: true, threadId, title })
+    const work = await createThreads(deps).client()
+    const { thread } = await readAppFeedbackTarget(work, params['project'] ?? '')
+    response = Response.json({ ok: true, threadId: thread.id, title: thread.title })
   } catch (error) {
     response = workspaceRefusal(error, 'detail')
   }

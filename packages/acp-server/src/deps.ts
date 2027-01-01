@@ -56,7 +56,6 @@ import { PluginPagesHub } from './plugin-pages/hub.js'
 import type {
   SeatHandoffCall,
   SeatRestartCall,
-  callThreadStatus,
   callWorkstreamSeats,
 } from './seat-restart-client.js'
 import type { SessionRevivalOwner, SessionRevivalSdk } from './session-revival-owner.js'
@@ -250,7 +249,6 @@ export interface AcpServerDeps {
   sessionRevivalOwner?: SessionRevivalOwner | undefined
   seatHandoffCall?: SeatHandoffCall | undefined
   workstreamSeats?: typeof callWorkstreamSeats | undefined
-  threadStatus?: typeof callThreadStatus | undefined
   commitBus?: StoreCommitBus | undefined
   defaultActor?: Actor | undefined
   interfaceStore?: InterfaceStore | undefined

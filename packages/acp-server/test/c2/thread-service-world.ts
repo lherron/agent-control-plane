@@ -430,10 +430,6 @@ export function createWorld() {
     },
     interfaceStore,
     c2: {},
-    // No test reaches the live kernel; one that needs answers passes its own.
-    threadStatus: async () => {
-      throw new Error('no kernel')
-    },
   } as unknown as ResolvedAcpServerDeps
 
   return {

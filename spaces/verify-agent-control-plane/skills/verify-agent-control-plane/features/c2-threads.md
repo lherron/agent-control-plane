@@ -8,7 +8,7 @@ The loopback thread routes create Lance-owned wrkq workstreams under `c2/threads
 
 A thread's Vesta is its working seat when that seat is Vesta in any project, else its companion record, else the c2 default that project-less creation uses. `acp c2 thread rebind` moves a thread's own seat to the same agent in another project: it rewrites the seat record and a companion naming the old scope under their etag fences, refuses a busy old seat, moves the HRC workstream work to the new session once it exists, and starts or archives nothing.
 
-Open rows on the active mobile list (`GET /v1/mobile/c2/threads?v=2`) carry `summaryAvailability` and an optional status and task `summary`. The kernel's `c2` module decides an open thread's status and seat, and which thread takes an app's feedback or design comments (`c2.threadStatus`, `c2.threadTarget`, T-18544); with the module away both read `unavailable`. `~/praesidium/var/wrkq-artifacts/T-18544` has the read-only comparison with live ACP and the outage check. See [the gateway guide](../../../../../docs/mobile-gateway-surface.md).
+Open rows on the active mobile list (`GET /v1/mobile/c2/threads?v=2`) carry `summaryAvailability` and an optional status and task `summary`. See [the gateway guide](../../../../../docs/mobile-gateway-surface.md).
 
 Ask Vesta and its proposals were removed (T-18436). The four mobile routes that remain return constant answers for phone builds that still have the screen: an empty exchange page, and 422 `refused` for an ask, accept or decline.
 
