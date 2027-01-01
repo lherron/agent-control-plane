@@ -391,7 +391,7 @@ export function createWorld() {
   const workClient = recorded(
     {
       wrkq,
-      // Generic RPC door used by the workspace and exchange ledgers: list reads answer empty pages.
+      // Generic RPC door used by the workspace reads: list reads answer empty pages.
       call: (method: string) => {
         if (/list/i.test(method)) return { items: [], nextCursor: undefined }
         throw wrkqError('WRKQ_NOT_FOUND', method)

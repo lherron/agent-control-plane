@@ -1,4 +1,4 @@
-/** Opening a thread's seat for Lance: desktop open, mobile navigable open, Vesta companion open, proposal steer. */
+/** Opening a thread's seat for Lance: desktop open, mobile navigable open, Vesta companion open. */
 import { createHash } from 'node:crypto'
 import type { Receipt, Refusal, SendTarget } from '@praesidium/c2-core'
 import type { WorkClient } from '@wrkq/client'
@@ -465,44 +465,6 @@ export function wakeVestaForClose(
     const session = await liveSession(ctx, scope)
     return session ? steerVesta(ctx, session, text, submitKey) : unconfirmedVestaWake
   })
-}
-
-/** Steer an accepted proposal into the thread's own seat, opening it first. */
-export async function steerProposal(
-  ctx: ThreadContext,
-  id: string,
-  scope: string,
-  requestId: string,
-  text: string,
-  timeoutMs: number = C2_DEFAULTS.literalInputTimeoutMs
-) {
-  const work = await ctx.client()
-  const current = await readThread(work, id)
-  if (current.state !== 'open' || (await seatRecord(work, id)) !== scope)
-    return { code: 'not_submitted', detail: { reason: 'thread_binding_changed' } } as const
-  const opened = await sequenceThread(ctx.host(), id, () => openOwnSeat(ctx, id, requestId))
-  if (!opened.ok) {
-    if (opened.outcome === 'unknown_outcome') throw new Error('thread_open_unconfirmed')
-    return {
-      code: 'not_submitted',
-      detail: { reason: String(('reason' in opened && opened.reason) || opened.outcome) },
-    } as const
-  }
-  const session = await liveSession(ctx, scope)
-  if (!session)
-    return { code: 'not_submitted', detail: { reason: 'thread_seat_unavailable' } } as const
-  const fresh = await readThread(work, id)
-  if (fresh.state !== 'open' || (await seatRecord(work, id)) !== scope)
-    return { code: 'not_submitted', detail: { reason: 'thread_binding_changed' } } as const
-  return steerC2Admission(
-    ctx.host(),
-    session,
-    text,
-    LANCE,
-    requestId,
-    async () => session.nodeId,
-    timeoutMs
-  )
 }
 
 /** Use HRC admission once. A missing run without an explicit rejection is uncertain. */

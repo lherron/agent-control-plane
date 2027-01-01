@@ -686,15 +686,9 @@
               "title": "Pin 0123abcdef9 next",
               "state": "in_progress"
             }
-          ],
-          "openProposals": 0
+          ]
         },
         "readyToComplete": null,
-        "vesta": {
-          "exchanges": 0,
-          "latestState": null,
-          "busy": false
-        },
         "truncated": {
           "thoughts": false,
           "outputs": false,
@@ -923,15 +917,9 @@
               "title": "Pin 0123abcdef9 next",
               "state": "in_progress"
             }
-          ],
-          "openProposals": 0
+          ]
         },
         "readyToComplete": null,
-        "vesta": {
-          "exchanges": 0,
-          "latestState": null,
-          "busy": false
-        },
         "truncated": {
           "thoughts": false,
           "outputs": true,
@@ -1606,15 +1594,9 @@
               "title": "Pin 0123abcdef9 next",
               "state": "in_progress"
             }
-          ],
-          "openProposals": 0
+          ]
         },
         "readyToComplete": null,
-        "vesta": {
-          "exchanges": 0,
-          "latestState": null,
-          "busy": false
-        },
         "truncated": {
           "thoughts": false,
           "outputs": false,

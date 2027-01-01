@@ -569,14 +569,11 @@ write's replay key as `requestId`. To correlate an HTTP attempt, send
 that same ID in the optional `X-Request-Id` header. It accepts 1–128
 letters, digits, underscores or hyphens.
 
-The Ask Vesta endpoints are `POST :id/asks`, `GET :id/exchanges`, and
-`POST :id/proposals/accept` and `decline`. Ask keys use
-`<exchangeId>/<attempt>`. Only a recorded failed attempt permits the next
-number. Accept uses `<exchangeId>/<proposalId>`. Retrying this key reconciles
-the same owner receipt, including after an uncertain response. A proposal
-can steer a dedicated W-seat. An uncertain steer remains visible without a
-second admission. `POST :id/tasks/link` links an existing task with its own
-request ID.
+Ask Vesta was removed (T-18436). Phone builds that still have its screen get
+constant answers: `GET :id/exchanges` returns an empty page, and
+`POST :id/asks`, `:id/proposals/accept` and `:id/proposals/decline` return 422
+`refused` with a reason, so the phone puts the text back in the box. Past asks
+stay in the thread's activity.
 
 Options accepts `?project=<projectId>` and returns `projects`, `agents` and
 `defaultAgent` from the C2 composer catalog. Create takes

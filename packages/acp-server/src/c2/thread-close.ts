@@ -6,7 +6,6 @@ import { mapLimit } from './map-limit.js'
 import { resolveThreadVestaScope, seatRecord, vestaCompanionRecord } from './thread-bindings.js'
 import { mailThreadSeat } from './thread-bookmarks.js'
 import { type ThreadContext, type ThreadsDeps, threadContext } from './thread-context.js'
-import { openExchangeProposals, readExchanges, vestaScope } from './thread-exchanges.js'
 import { THREAD_FIXTURE_LABEL } from './thread-extensions.js'
 import {
   type ThreadSeat,
@@ -256,21 +255,6 @@ export function startThreadCloseRecovery(deps: ThreadsDeps): () => void {
   return () => clearInterval(timer)
 }
 
-async function closeProposals(
-  ctx: ThreadContext,
-  work: WorkClient,
-  committed: Thread,
-  errors: string[]
-) {
-  try {
-    const { exchanges } = await readExchanges(work, committed, vestaScope(ctx.deps.c2))
-    return openExchangeProposals(exchanges)
-  } catch {
-    errors.push('proposals_unavailable')
-    return []
-  }
-}
-
 async function outstandingTasks(work: WorkClient, committed: Thread, errors: string[]) {
   const tasks = await mapLimit(committed.covers?.tasks ?? [], 5, async (taskId) => {
     try {
@@ -466,7 +450,7 @@ async function prepareClose(
   const wakesVesta =
     /^W-\d+$/.test(id) &&
     (body.wakeVesta === true || !committed.labels.includes(THREAD_FIXTURE_LABEL))
-  const response = await buildCloseResponse(ctx, work, committed, scope, workspace, wakesVesta)
+  const response = await buildCloseResponse(work, committed, scope, workspace, wakesVesta)
   phases.workspaceMs = elapsed(workspaceStarted)
   if (!receipt) {
     receipt = {
@@ -488,7 +472,6 @@ async function prepareClose(
 }
 
 async function buildCloseResponse(
-  ctx: ThreadContext,
   work: WorkClient,
   committed: Thread,
   scope: string | null,
@@ -496,12 +479,7 @@ async function buildCloseResponse(
   wakesVesta: boolean
 ) {
   const errors: string[] = []
-  const [outstanding, openProposals] = workspace
-    ? await Promise.all([
-        outstandingTasks(work, committed, errors),
-        closeProposals(ctx, work, committed, errors),
-      ])
-    : [[], []]
+  const outstanding = workspace ? await outstandingTasks(work, committed, errors) : []
   return {
     ok: errors.length === 0,
     closed: true,
@@ -509,6 +487,6 @@ async function buildCloseResponse(
     reasons: errors,
     thread: { ...committed, note: committed.description, seatScopeRef: scope },
     ...(wakesVesta && { vestaWake: pendingVestaWake }),
-    ...(workspace ? { cleanup: pendingCleanup, outstandingTasks: outstanding, openProposals } : {}),
+    ...(workspace ? { cleanup: pendingCleanup, outstandingTasks: outstanding } : {}),
   }
 }

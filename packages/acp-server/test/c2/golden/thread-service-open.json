@@ -369,50 +369,6 @@
         }
       },
       "calls": []
-    },
-    {
-      "label": "steer own",
-      "result": {
-        "ok": {
-          "node": "max3",
-          "sessionRef": "agent:cody:project:acp:task:W-00001/lane:main",
-          "hostSessionId": "hs-001",
-          "generation": 1,
-          "runtimeId": "rt-002",
-          "runId": "run-019",
-          "status": "accepted"
-        }
-      },
-      "calls": [
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
-        "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
-        "hrc.listSessions([{\"all\":true,\"latestGeneration\":true,\"scopeRef\":\"agent:cody:project:acp:task:W-00001\"}]) -> ok",
-        "hrc.steer([{\"target\":\"agent:cody:project:acp:task:W-00001/lane:main\",\"body\":\"Do it\",\"origin\":{\"principalRef\":\"agent:lance\"},\"idempotencyKey\":\"steer-1\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
-        "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok",
-        "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok"
-      ]
-    },
-    {
-      "label": "steer wrong scope",
-      "result": {
-        "ok": {
-          "code": "not_submitted",
-          "detail": {
-            "reason": "thread_binding_changed"
-          }
-        }
-      },
-      "calls": [
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.task.show([{\"task\":\"W-00001\"}]) -> ok"
-      ]
     }
   ],
   "state": {

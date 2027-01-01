@@ -315,12 +315,8 @@ export async function workspaceDetail(
     pins: await resolveAll(loadedEvidence.pins, loadedEvidence.pins.length),
     evidenceEtag: loadedEvidence.evidenceEtag,
     systemNotes: { count: system.length, latestAt: system[0]?.at ?? null },
-    attention: {
-      outstandingTasks,
-      openProposals: 0,
-    },
+    attention: { outstandingTasks },
     readyToComplete: null,
-    vesta: { exchanges: 0, latestState: null, busy: false },
     truncated: {
       thoughts: thoughtRows.length > 20 || comments.hasMore,
       outputs: entries.length > rendered.length,

@@ -89,8 +89,7 @@
               "title": "Covered task",
               "state": "in_progress"
             }
-          ],
-          "openProposals": []
+          ]
         }
       },
       "calls": [
@@ -114,11 +113,9 @@
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"vesta\"}]) -> ok",
-        "wrkq.room.logView([{\"room\":\"W-00001\",\"task\":\"W-00001\",\"limit\":100}]) -> ok",
         "wrkq.room.say([{\"ref\":\"W-00001\",\"to\":[\"mable@acp:primary\"],\"body\":\"Lance closed thread W-00001: Running own seat. Outcome: Shipped\",\"note\":true,\"principalRef\":\"agent:lance\",\"idempotencyKey\":\"c-1:close-note\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"T-00010\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"T-99999\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
@@ -179,8 +176,7 @@
               "title": "Covered task",
               "state": "in_progress"
             }
-          ],
-          "openProposals": []
+          ]
         }
       },
       "calls": [

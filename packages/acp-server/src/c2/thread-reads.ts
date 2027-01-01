@@ -10,12 +10,6 @@ import { threadArtifactExists } from './thread-artifacts.js'
 import { readSeatRecord, seatRecord } from './thread-bindings.js'
 import type { ThreadContext } from './thread-context.js'
 import {
-  observeVestaBusy,
-  openExchangeProposals,
-  readExchanges,
-  vestaScope,
-} from './thread-exchanges.js'
-import {
   THREAD_FIXTURE_LABEL,
   isFixtureMark,
   readThreadListExtensions,
@@ -473,19 +467,14 @@ const WORKSPACE_SEAT_STATES: Record<string, string> = {
   'Seat idle': 'idle',
 }
 
-async function workspacePresentation(
-  ctx: ThreadContext,
-  work: WorkClient,
-  thread: Thread,
-  packetOnly: boolean
-) {
+async function workspacePresentation(ctx: ThreadContext, work: WorkClient, thread: Thread) {
   const { hrc } = ctx
   const bindingRead = readSeatRecord(work, thread.id)
-  const inventory = hrc && !packetOnly ? readThreadSeatInventory(hrc) : undefined
+  const inventory = hrc ? readThreadSeatInventory(hrc) : undefined
   const [binding, registry, seats, runtimeInventory] = await Promise.all([
     bindingRead,
     loadWrkqProjectRegistry(work),
-    hrc && !packetOnly
+    hrc
       ? bindingRead.then((binding) =>
           projectThreadSeats(
             hrc,
@@ -534,14 +523,8 @@ async function workspacePresentation(
   }
 }
 
-function workspaceBody(
-  ctx: ThreadContext,
-  work: WorkClient,
-  thread: Thread,
-  packetOnly: boolean,
-  paged = false
-) {
-  const presentation = workspacePresentation(ctx, work, thread, packetOnly)
+function workspaceBody(ctx: ThreadContext, work: WorkClient, thread: Thread, paged: boolean) {
+  const presentation = workspacePresentation(ctx, work, thread)
   return Promise.all([
     workspaceDetail(
       work,
@@ -549,43 +532,31 @@ function workspaceBody(
       presentation,
       (ref, task) => threadArtifactExists(work, thread, ref, task),
       paged,
-      !packetOnly
+      true
     ),
-    packetOnly
-      ? null
-      : presentation.then(({ seat, dedicated }) =>
-          readyToComplete(ctx, work, thread, seat?.scopeRef ?? null, dedicated)
-        ),
+    presentation.then(({ seat, dedicated }) =>
+      readyToComplete(ctx, work, thread, seat?.scopeRef ?? null, dedicated)
+    ),
     presentation.then(({ observedSeat }) => observedSeat),
     presentation.then(({ runtimeInventory }) => runtimeInventory),
   ])
 }
 
-/** The workspace view; `packetOnly` skips seat projection and Vesta exchange reads. */
+/** The workspace view. */
 export async function threadWorkspace(
   ctx: ThreadContext,
   id: string,
-  packetOnly = false,
   readCards?: ThreadCardsReader,
   paged = false
 ) {
-  const work = await (packetOnly ? ctx.client() : ctx.client('thread-workspace'))
+  const work = await ctx.client('thread-workspace')
   const thread = await readThread(work, id)
-  if (packetOnly) return (await workspaceBody(ctx, work, thread, true))[0]
-  const vesta = vestaScope(ctx.deps.c2)
-  const [
-    [{ statusInputs, ...detail }, ready, observedSeat, inventory],
-    { exchanges },
-    busy,
-    cards,
-    seatRoster,
-  ] = await Promise.all([
-    workspaceBody(ctx, work, thread, false, paged),
-    readExchanges(work, thread, vesta),
-    observeVestaBusy(ctx.hrc, vesta),
-    readCards?.([thread], 'detail'),
-    (ctx.deps.workstreamSeats ?? callWorkstreamSeats)(thread.id),
-  ])
+  const [[{ statusInputs, ...detail }, ready, observedSeat, inventory], cards, seatRoster] =
+    await Promise.all([
+      workspaceBody(ctx, work, thread, paged),
+      readCards?.([thread], 'detail'),
+      (ctx.deps.workstreamSeats ?? callWorkstreamSeats)(thread.id),
+    ])
   const threadCards = cards?.get(thread.id)
   const questions = threadCards?.questions || (ready ? 1 : 0)
   const status =
@@ -599,7 +570,5 @@ export async function threadWorkspace(
     readyToComplete: ready,
     ...(observedSeat && { observedSeat }),
     ...(cards && { cards: threadCards?.cards }),
-    vesta: { exchanges: exchanges.length, latestState: exchanges[0]?.state ?? null, busy },
-    attention: { ...detail.attention, openProposals: openExchangeProposals(exchanges).length },
   }
 }

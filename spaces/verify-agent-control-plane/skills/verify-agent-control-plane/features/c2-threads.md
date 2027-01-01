@@ -10,7 +10,7 @@ A thread's Vesta is its working seat when that seat is Vesta in any project, els
 
 Open rows on the active mobile list (`GET /v1/mobile/c2/threads?v=2`) carry `summaryAvailability` and an optional status and task `summary`. See [the gateway guide](../../../../../docs/mobile-gateway-surface.md).
 
-An `ask` may carry `imageUploadIds`, staged on the create-image route under the ask's `<exchangeId>/<attempt>` as one percent-encoded path component. A retry keeps the first attempt's uploads. The exchange returns the original question and the ids, and only the delivered envelope has the photo paths (T-17773).
+Ask Vesta and its proposals were removed (T-18436). The four mobile routes that remain return constant answers for phone builds that still have the screen: an empty exchange page, and 422 `refused` for an ask, accept or decline.
 
 - Surface: `route:POST /v1/c2/route/pick @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/c2/route/send @ packages/acp-server/src/routing/exact-routes.ts`
@@ -54,16 +54,10 @@ An `ask` may carry `imageUploadIds`, staged on the create-image route under the 
 - Surface: `route:POST /v1/mobile/c2/threads/:id/reopen @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/create-image-uploads/:requestId @ packages/acp-server/src/routing/param-routes.ts`
 
-- Surface: `route:POST /v1/c2/threads/:id/asks @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/c2/threads/:id/exchanges @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/c2/threads/:id/proposals/accept @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/c2/threads/:id/proposals/decline @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/c2/threads/:id/tasks/link @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/asks @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/:id/exchanges @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/proposals/accept @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads/:id/proposals/decline @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/mobile/c2/threads/:id/tasks/link @ packages/acp-server/src/routing/param-routes.ts`
 
 ## How to get to it
 
@@ -75,7 +69,7 @@ Read a paged workspace with `?v=2&history=paged` on either detail route. The ini
 
 Owner-authorized real-seat acceptance is `~/praesidium/var/wrkq-artifacts/T-13298/run-acceptance.sh`. It uses an isolated ACP router on 18479, real wrkq/HRC, disposable cody seats, and a scratch Vesta/config so it does not become a second production card controller. Read its README before running. It creates real workstreams, starts real providers, sends bookmark mail, writes terminal notes to the project Mable, then retires the seats and archives its rows. The default shortened sweep applies to every recorded thread seat on this node, so run it only with the C2 owner's authority.
 
-Scratch, refusals only (T-13648): a dev-env acp-server has no HRC client for threads (no `ACP_REAL_HRC_LAUNCHER`). There, `GET /v1/c2/threads/options` answers 503 `unknown_outcome` `hrc_unavailable`, a read of an absent W- id answers 400 `refused` `WRKQ_NOT_FOUND` from the scratch ledger, and create/edit/close bodies missing `requestId` or `expectEtag`, or that are not JSON, answer 400 `refused` before any owner call. An empty `thoughts` body is 400, and an `asks` post, `timeline` or thought image for an absent W- id is 404 (T-15954). A `rebind` without `expectEtag`, or with a seat scope that names another thread, is 400, and a well-formed one for an absent W- id is 400 `WRKQ_NOT_FOUND`, as is `acp c2 thread rebind`. The active mobile list answers 200 with no threads, so it proves no summary (T-16558). Without HRC there is no mobile input store: `route/pick` and `route/send`, desktop and mobile, answer 503 `input_store_unavailable`, and a create-image upload with a valid request id is 503 `upload_unavailable` (a bad one is 400 `requestId_required`). A thought edit refuses a malformed thread id with 404, a missing `expectEtag` or `body` with 400, and an absent W- id with 404 `thread_not_found`, as does a task detail read (T-17093). With `ACP_REAL_HRC_LAUNCHER=1` a create-image upload is staged with 201, its repeat returns the same `uploadId`, and an `<exchangeId>/1` key is accepted while `/0` is 400 (T-17862). Never send a valid create, open, close, thought or ask from a scratch probe: it writes a workstream and starts a provider seat.
+Scratch, refusals only (T-13648): a dev-env acp-server has no HRC client for threads (no `ACP_REAL_HRC_LAUNCHER`). There, `GET /v1/c2/threads/options` answers 503 `unknown_outcome` `hrc_unavailable`, a read of an absent W- id answers 400 `refused` `WRKQ_NOT_FOUND` from the scratch ledger, and create/edit/close bodies missing `requestId` or `expectEtag`, or that are not JSON, answer 400 `refused` before any owner call. An empty `thoughts` body is 400, and a `timeline` or thought image for an absent W- id is 404 (T-15954). A `rebind` without `expectEtag`, or with a seat scope that names another thread, is 400, and a well-formed one for an absent W- id is 400 `WRKQ_NOT_FOUND`, as is `acp c2 thread rebind`. The active mobile list answers 200 with no threads, so it proves no summary (T-16558). Without HRC there is no mobile input store: `route/pick` and `route/send`, desktop and mobile, answer 503 `input_store_unavailable`, and a create-image upload with a valid request id is 503 `upload_unavailable` (a bad one is 400 `requestId_required`). A thought edit refuses a malformed thread id with 404, a missing `expectEtag` or `body` with 400, and an absent W- id with 404 `thread_not_found`, as does a task detail read (T-17093). With `ACP_REAL_HRC_LAUNCHER=1` a create-image upload is staged with 201, its repeat returns the same `uploadId`, and an `<exchangeId>/1` key is accepted while `/0` is 400 (T-17862). Never send a valid create, open, close, thought or ask from a scratch probe: it writes a workstream and starts a provider seat.
 
 ## Gotchas
 

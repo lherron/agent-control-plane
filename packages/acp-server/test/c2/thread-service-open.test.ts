@@ -1,14 +1,14 @@
-/** Characterization: desktop, mobile and Vesta opens plus proposal steer (T-15333 golden master). */
+/** Characterization: desktop, mobile and Vesta opens (T-15333 golden master). */
 import { afterAll, beforeAll, expect, setSystemTime, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { createThreads } from '../../src/c2/threads.js'
-import { CLOCK, OWN, golden, seededWorld } from './thread-service-world.js'
+import { CLOCK, golden, seededWorld } from './thread-service-world.js'
 
 beforeAll(() => setSystemTime(CLOCK))
 afterAll(() => setSystemTime())
 
-test('open, navigable open, Vesta open and steer', async () => {
+test('open, navigable open and Vesta open', async () => {
   const w = seededWorld()
   const s = w.service()
   const results = [
@@ -27,10 +27,6 @@ test('open, navigable open, Vesta open and steer', async () => {
     await w.run('vesta open companion replay', () => s.openVestaNavigable('W-00001', 'ves-1')),
     await w.run('vesta open working seat', () => s.openVestaNavigable('W-00009', 'ves-2')),
     await w.run('vesta open bad id', () => s.openVestaNavigable('T-00010', 'ves-3')),
-    await w.run('steer own', () => s.steerProposal('W-00001', OWN('W-00001'), 'steer-1', 'Do it')),
-    await w.run('steer wrong scope', () =>
-      s.steerProposal('W-00001', OWN('W-00003'), 'steer-2', 'Do it')
-    ),
   ]
   const { expected, actual } = golden(join(import.meta.dir, 'golden/thread-service-open.json'), {
     results,

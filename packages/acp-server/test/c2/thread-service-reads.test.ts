@@ -66,7 +66,6 @@ test('read, list, completed, detail, workspace and composer options', async () =
     await w.run('detail', () => s.detail('W-00001')),
     await w.run('workspace own', () => s.workspace('W-00001')),
     await w.run('workspace bookmark', () => s.workspace('W-00002')),
-    await w.run('workspace packet', () => s.workspace('W-00009', true)),
     await w.run('options', () => s.options()),
     await w.run('options acp', () => s.options('acp')),
     await w.run('creation options', () => s.creationOptions('acp')),

@@ -7,19 +7,13 @@ import {
   handleMobileThreadRead,
   handleMobileThreadVestaOpen,
 } from '../c2/mobile-thread-routes.js'
+import { handleRemovedAsk, handleRemovedExchanges } from '../c2/removed-ask-vesta.js'
 import {
   handleC2Artifact,
   handleC2Reconcile,
   handleC2V1Gone,
   handleScopedC2Action,
 } from '../c2/routes.js'
-import {
-  handleThreadAsk,
-  handleThreadExchanges,
-  handleThreadLink,
-  handleThreadProposalAccept,
-  handleThreadProposalDecline,
-} from '../c2/thread-exchange-routes.js'
 import {
   handleThreadClose,
   handleThreadEdit,
@@ -408,24 +402,10 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('PATCH', '/v1/mobile/c2/threads/:id', handleWorkspaceEdit),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/close', handleWorkspaceClose),
     createParamRoute('POST', '/v1/mobile/c2/threads/:id/reopen', handleWorkspaceReopen),
-    createParamRoute('POST', '/v1/c2/threads/:id/asks', handleThreadAsk),
-    createParamRoute('GET', '/v1/c2/threads/:id/exchanges', handleThreadExchanges),
-    createParamRoute('POST', '/v1/c2/threads/:id/proposals/accept', handleThreadProposalAccept),
-    createParamRoute('POST', '/v1/c2/threads/:id/proposals/decline', handleThreadProposalDecline),
-    createParamRoute('POST', '/v1/c2/threads/:id/tasks/link', handleThreadLink),
-    createParamRoute('POST', '/v1/mobile/c2/threads/:id/asks', handleThreadAsk),
-    createParamRoute('GET', '/v1/mobile/c2/threads/:id/exchanges', handleThreadExchanges),
-    createParamRoute(
-      'POST',
-      '/v1/mobile/c2/threads/:id/proposals/accept',
-      handleThreadProposalAccept
-    ),
-    createParamRoute(
-      'POST',
-      '/v1/mobile/c2/threads/:id/proposals/decline',
-      handleThreadProposalDecline
-    ),
-    createParamRoute('POST', '/v1/mobile/c2/threads/:id/tasks/link', handleThreadLink),
+    createParamRoute('GET', '/v1/mobile/c2/threads/:id/exchanges', handleRemovedExchanges),
+    createParamRoute('POST', '/v1/mobile/c2/threads/:id/asks', handleRemovedAsk),
+    createParamRoute('POST', '/v1/mobile/c2/threads/:id/proposals/accept', handleRemovedAsk),
+    createParamRoute('POST', '/v1/mobile/c2/threads/:id/proposals/decline', handleRemovedAsk),
     createParamRoute('GET', '/v1/mobile/c2/actions/:requestId', handleC2V1Gone),
     createParamRoute('GET', '/v1/mobile/c2/artifacts/:id', handleC2V1Gone),
     createParamRoute('GET', '/v1/mobile/c2/v2/actions/:requestId', handleC2Reconcile),

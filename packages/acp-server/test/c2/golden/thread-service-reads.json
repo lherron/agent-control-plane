@@ -577,17 +577,11 @@
                 "title": "Covered task",
                 "state": "in_progress"
               }
-            ],
-            "openProposals": 0
+            ]
           },
           "readyToComplete": {
             "rowId": "ready-to-complete",
             "draftOutcome": "Draft outcome"
-          },
-          "vesta": {
-            "exchanges": 0,
-            "latestState": null,
-            "busy": false
           },
           "truncated": {
             "thoughts": false,
@@ -668,7 +662,6 @@
         "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
         "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
-        "hrc.listRuntimes([{\"scope\":\"agent:vesta:project:c2:task:primary\",\"omitState\":true}]) -> ok",
         "hrc.listSessionAnnotations([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\",\"subject\":\"seat\",\"ns\":\"hrc\",\"kind\":\"asks\"}]) -> ok",
         "kernel.workstream.seats(W-00001)",
         "wrkq.ext.listView([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread.output\",\"limit\":500}]) -> ok",
@@ -679,10 +672,8 @@
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"progress\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.project.listView([{}]) -> ok",
         "wrkq.room.logView([{\"room\":\"T-00010\",\"task\":\"T-00010\",\"limit\":80}]) -> ok",
-        "wrkq.room.logView([{\"room\":\"W-00001\",\"task\":\"W-00001\",\"limit\":100}]) -> ok",
         "wrkq.room.logView([{\"room\":\"W-00001\",\"task\":\"W-00001\",\"limit\":100}]) -> ok",
         "wrkq.task.show([{\"task\":\"T-00010\"}]) -> ok",
         "wrkq.task.show([{\"task\":\"T-99999\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
@@ -730,15 +721,9 @@
             "latestAt": null
           },
           "attention": {
-            "outstandingTasks": [],
-            "openProposals": 0
+            "outstandingTasks": []
           },
           "readyToComplete": null,
-          "vesta": {
-            "exchanges": 0,
-            "latestState": null,
-            "busy": false
-          },
           "truncated": {
             "thoughts": false,
             "outputs": false,
@@ -766,7 +751,6 @@
         "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
         "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
         "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
-        "hrc.listRuntimes([{\"scope\":\"agent:vesta:project:c2:task:primary\",\"omitState\":true}]) -> ok",
         "hrc.listSessionAnnotations([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\",\"subject\":\"seat\",\"ns\":\"hrc\",\"kind\":\"asks\"}]) -> ok",
         "hrc.listSessions([{\"latestGeneration\":true,\"laneRef\":\"main\",\"updatedSince\":\"2026-11-30T12:00:00.000Z\"}]) -> ok",
         "kernel.workstream.seats(W-00002)",
@@ -777,83 +761,9 @@
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"progress\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.project.listView([{}]) -> ok",
-        "wrkq.room.logView([{\"room\":\"W-00002\",\"task\":\"W-00002\",\"limit\":100}]) -> ok",
         "wrkq.room.logView([{\"room\":\"W-00002\",\"task\":\"W-00002\",\"limit\":100}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00002\"}]) -> ok"
-      ]
-    },
-    {
-      "label": "workspace packet",
-      "result": {
-        "ok": {
-          "v": 2,
-          "thread": {
-            "id": "W-00009",
-            "title": "Mobile thread",
-            "note": "mobile note",
-            "state": "open",
-            "outcome": null,
-            "etag": 1,
-            "project": null,
-            "seatScopeRef": "agent:vesta:project:c2:task:W-00009",
-            "createdAt": "2026-11-30T10:00:00.000Z",
-            "updatedAt": "2026-11-30T10:00:00.000Z",
-            "completedAt": null,
-            "fixture": false,
-            "tags": []
-          },
-          "seat": {
-            "scopeRef": "agent:vesta:project:c2:task:W-00009",
-            "state": "no_runtime",
-            "canOpen": true
-          },
-          "progress": null,
-          "latest": null,
-          "newerActivity": {
-            "count": 0,
-            "latestAt": null
-          },
-          "thoughts": [],
-          "timeline": [],
-          "outputs": [],
-          "pins": [],
-          "evidenceEtag": 0,
-          "systemNotes": {
-            "count": 0,
-            "latestAt": null
-          },
-          "attention": {
-            "outstandingTasks": [],
-            "openProposals": 0
-          },
-          "readyToComplete": null,
-          "vesta": {
-            "exchanges": 0,
-            "latestState": null,
-            "busy": false
-          },
-          "truncated": {
-            "thoughts": false,
-            "outputs": false,
-            "tasks": false,
-            "timeline": false
-          }
-        }
-      },
-      "calls": [
-        "call([\"wrkq.comment.listView\",{\"task\":\"W-00009\",\"desc\":true,\"limit\":250}]) -> ok",
-        "wrkq.ext.listView([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread.output\",\"limit\":500}]) -> ok",
-        "wrkq.ext.listView([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread.pin\",\"limit\":500}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"actions\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"evidence\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"progress\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.project.listView([{}]) -> ok",
-        "wrkq.room.logView([{\"room\":\"W-00009\",\"task\":\"W-00009\",\"limit\":100}]) -> ok",
-        "wrkq.task.show([{\"task\":\"W-00009\"}]) -> ok"
       ]
     },
     {

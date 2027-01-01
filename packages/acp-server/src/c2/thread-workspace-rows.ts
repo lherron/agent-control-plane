@@ -4,9 +4,8 @@
  */
 import type { WorkClient } from '@wrkq/client'
 import type { MobileImageInputStore } from '../mobile-image-input-store.js'
-import { activityNote } from './thread-exchange-ledger.js'
 import { type WorkspaceOutput, outputText } from './thread-extensions.js'
-import { LANCE, type Thread, ThreadRequestError } from './thread-records.js'
+import { LANCE, type Thread, ThreadRequestError, record } from './thread-records.js'
 import {
   type ThoughtImageRef,
   type ThoughtSaveTimings,
@@ -93,10 +92,35 @@ export function commentActivity(comment: ReadComment): Activity {
   }
 }
 
+/** The label of a receipt the removed Ask Vesta exchange left in a thread's room. */
+function pastAskReceipt(body: string): string | undefined {
+  const header = 'c2-exchange/1 '
+  if (!body.startsWith(header)) return undefined
+  try {
+    switch (record(JSON.parse(body.slice(header.length)))['kind']) {
+      case 'accept':
+        return 'Proposal acceptance reserved'
+      case 'decline':
+        return 'Proposal declined'
+      case 'result':
+        return 'Proposal accepted'
+      case 'partial':
+        return 'Proposal task created; link pending'
+      case 'refusal':
+        return 'Proposal action refused'
+      case 'ask':
+        return 'Ask delivery reserved'
+    }
+  } catch {
+    return undefined
+  }
+}
+
+/** An envelope's activity row. Past asks, answers and proposal receipts keep their own kind. */
 export function envelopeActivity(envelope: Envelope): Activity {
   const note =
     envelope.from.principalRef === LANCE && envelope.obligation === 'note'
-      ? activityNote(envelope.body)
+      ? pastAskReceipt(envelope.body)
       : undefined
   const packet = envelope.body.lastIndexOf('\n\n--- packet (ACP, bounded) ---\n')
   const exchange = note !== undefined || /^c2-(?:ask|answer)\/1\b/.test(envelope.body)
