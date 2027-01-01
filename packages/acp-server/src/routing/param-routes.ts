@@ -77,6 +77,7 @@ import {
 } from '../handlers/mobile-plugins.js'
 import { handleMobileSeatOpen } from '../handlers/mobile-seat-open.js'
 import { handleMobileInput, handleMobileInterrupt } from '../handlers/mobile-session-access.js'
+import { handleMobileResume, handleMobileResumeReceipt } from '../handlers/mobile-session-resume.js'
 import {
   handleMobileRevival,
   handleMobileRevivalEligibility,
@@ -380,6 +381,12 @@ export function buildParamRoutes(): ParamRoute[] {
       'GET',
       '/v2/mobile/sessions/:hostSessionId/revival/requests/:requestId',
       handleMobileRevivalStatus
+    ),
+    createParamRoute('POST', '/v2/mobile/sessions/:hostSessionId/resume', handleMobileResume),
+    createParamRoute(
+      'GET',
+      '/v2/mobile/sessions/:hostSessionId/resume/requests/:requestId',
+      handleMobileResumeReceipt
     ),
     createParamRoute(
       'GET',

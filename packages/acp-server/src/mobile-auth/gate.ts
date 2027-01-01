@@ -103,6 +103,19 @@ export function parseBearerToken(header: string | null | undefined): string | un
   return match?.[1]
 }
 
+/**
+ * Lance's own phone or Mac, as opposed to an app that has sessions through a limited key. An app's
+ * key counts on loopback too. It says what an answer may offer; `authorizeMobileRequest` admits.
+ */
+export function isFullMobileClient(
+  input: Pick<MobileAuthorizeInput, 'peer' | 'authorization' | 'store'>
+): boolean {
+  const token = parseBearerToken(input.authorization)
+  const device = token === undefined ? undefined : input.store.verifyToken(token)
+  if (device !== undefined) return device.scope === undefined
+  return isLoopbackPeer(input.peer) || !input.store.isEnforcing()
+}
+
 type MobileAuthRefusal = 'unauthorized' | 'scope_denied'
 export type MobileAuthDecision =
   | { kind: 'allow'; deviceId?: string | undefined; deviceTag?: string | undefined }

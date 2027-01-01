@@ -2,6 +2,7 @@ import { validateLaneRef } from 'agent-scope'
 import { HrcDomainError, HrcErrorCode, type HrcSessionRecord, splitSessionRef } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
 import { badRequest, json } from '../http.js'
+import { isFullMobileClient } from '../mobile-auth/gate.js'
 import type { CollaborationLifetime } from '../mobile-timeline-collaboration.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { requireHrcClient } from './mobile-hrc.js'
@@ -11,6 +12,7 @@ import {
   remoteControlUnavailable,
   sessionHomeRefusal,
 } from './mobile-session-access.js'
+import { readResumeFacts } from './mobile-session-resume.js'
 
 export async function readSessionGenerations(
   client: AcpHrcClient,
@@ -108,7 +110,8 @@ export async function readHistoryLifetime(
   return lifetime
 }
 
-export const handleMobileSessionGenerations: RouteHandler = async ({ deps, url }) => {
+export const handleMobileSessionGenerations: RouteHandler = async (context) => {
+  const { deps, url, peer, request } = context
   const sessionRef = url.searchParams.get('sessionRef')?.trim()
   if (!sessionRef) badRequest('sessionRef is required')
   const target = splitSessionRef(sessionRef)
@@ -141,6 +144,14 @@ export const handleMobileSessionGenerations: RouteHandler = async ({ deps, url }
     if (authority.state === 'bound' && !authority.isLocal) return remoteControlUnavailable()
   }
 
+  const mayResume = isFullMobileClient({
+    peer,
+    authorization: request.headers.get('authorization'),
+    store: deps.mobileAuthStore,
+  })
+  // Never fails and never outlasts its own limit: old chats open without it.
+  const resumeFacts = readResumeFacts(client, { ...target, limit, before }, context.logFields)
+
   let records: HrcSessionRecord[]
   try {
     records = await readSessionGenerations(client, target, remote)
@@ -164,10 +175,15 @@ export const handleMobileSessionGenerations: RouteHandler = async ({ deps, url }
     .slice(0, limit + 1)
   const more = generations.length > limit
   if (more) generations.pop()
+  const facts = await resumeFacts
   return json({
     ok: true,
     sessionRef,
-    generations,
+    ...(mayResume && facts.current ? { current: facts.current } : {}),
+    generations: generations.map((row) => {
+      const { resume, ...breaks } = facts.of(row) ?? {}
+      return { ...row, ...(mayResume && resume ? { resume } : {}), ...breaks }
+    }),
     nextBefore: more ? (generations.at(-1)?.generation ?? null) : null,
   })
 }

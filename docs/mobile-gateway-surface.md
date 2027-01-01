@@ -63,6 +63,9 @@ Routes:
 | `GET /v2/mobile/sessions/:hostSessionId/revival?generation=N` | http | Read Continue and Recap eligibility for the exact selected host and generation. |
 | `POST /v2/mobile/sessions/:hostSessionId/revival` | http | Continue a retained native session or start a fresh recap of the selected reaped session. |
 | `GET /v2/mobile/sessions/:hostSessionId/revival/requests/:requestId?generation=N` | http | Read the receipt for an exact revival attempt. |
+| `GET /v1/mobile/session-generations?sessionRef=…&limit=…&before=…` | http | A seat's sessions, newest first, with what can be resumed. See [Resuming an earlier session](#resuming-an-earlier-session). |
+| `POST /v2/mobile/sessions/:hostSessionId/resume` | http | Stop the seat's live session and continue this earlier one as a new generation. |
+| `GET /v2/mobile/sessions/:hostSessionId/resume/requests/:requestId?sessionRef=…&generation=N` | http | Read the receipt of a resume request. It never acts. |
 | `GET /v2/mobile/dashboard` | websocket | Dashboard snapshot over the paginated, federation-aware session index. |
 | `/v1/mobile/c2/v2/*` (`snapshot`, `actions`, `actions/:requestId`, `artifacts/:id`) | http | C2 mobile cards host (`packages/acp-server/src/c2/`). The v1 C2 paths (`/v1/mobile/c2/cards`, `actions`, `artifacts`) answer `410 wire_version_unsupported`. |
 | `POST /v1/mobile/c2/route/pick` | NDJSON | Stream ranked destinations as a draft changes. |
@@ -364,6 +367,45 @@ module supplies the prompt for Recap from the selected predecessor's transcript.
 
 Status reads never start or resend an attempt. Known receipts carry their
 original `requestId` and `mode`.
+
+### Resuming an earlier session
+
+Where revival continues a seat's latest ended session, this stops the live session and
+continues an earlier one. It works for a seat on any machine. HRC decides and acts;
+ACP passes its facts and its receipt on.
+
+`GET /v1/mobile/session-generations` has these fields when HRC answers for them within
+2 seconds. Without them the list is complete otherwise.
+
+| Field | Meaning |
+|---|---|
+| `resume` on a row | `{available: true, context?}` or `{available: false, reason}`. `context` is how full the conversation was: `usedTokens`, `windowTokens?`, `model?`, `observedAt`. |
+| `continues` on a row | `{hostSessionId, generation}` of the session whose conversation this one was started with. |
+| `empty: true` on a row | The session ended without ever taking a turn. |
+| `current` on the answer | The seat's newest session. `working` is there only while something runs. |
+
+Submit `{requestId, sessionRef, generation, replaces?}`. The path and `generation` name
+the session to resume. `replaces` is `{hostSessionId, generation}` of the live session,
+which is stopped even while it works. Leave it out when nothing runs; if something
+does by then, the request is refused and nothing stops.
+
+| Status | Meaning |
+|---|---|
+| `200 started` | `session` is the new session. Its generation is higher than every earlier one, not a particular number. `resumed` and `stopped` name the other two. |
+| `202 unknown` | Not settled. It is the normal first answer when the start takes longer than 5 seconds: HRC carries on, so read the GET about once a second. It can last: with `code: "stop_unconfirmed"` HRC can't yet prove that the live session ended. |
+| `503 start_failed` | The session in `stopped` has ended and the earlier one didn't start. Trying again, or resuming the stopped session, is a new request with a new id and no `replaces`. |
+| `409 refused` | `stale_context` (the seat changed; see `currentSession`), `continued_later` or `idempotency_key_conflict`. Nothing was touched, as for every `refused`. |
+| `503 refused` | `seat_home_unreachable`, or `resume_unavailable` when this machine's kernel doesn't serve the operation. |
+| `400`, `403`, `422 refused` | The request is wrong, not allowed, or the session can't be resumed. |
+| `404 refused`, on the GET only | `request_not_found`: HRC never recorded this request. |
+
+**After `unknown`, a timeout or a lost connection, only read with the GET.** Repeat the same
+POST, with the same id, only when the GET answers `request_not_found`. A blind repeat can
+be refused as unreachable although the first one already stopped the session. ACP itself
+never sends a request twice.
+
+Only a full key or loopback gets `resume`, `current` and the two action routes, and
+`capabilities.sessionResume` in `GET /v1/mobile/health`. App keys get `continues` and `empty`.
 
 ### C2 threads
 

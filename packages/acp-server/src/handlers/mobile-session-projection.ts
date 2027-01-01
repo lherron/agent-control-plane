@@ -20,22 +20,27 @@ type MobileExecutionSelection = {
   effortApplies: boolean | null
 }
 
-type MobileContextReading = {
-  turnId: string
+export type ContextFullness = {
   usedTokens: number
   windowTokens?: number | undefined
   model?: { id: string; source: 'provider-response' | 'harness-config' } | undefined
   observedAt: string
 }
+type MobileContextReading = { turnId: string } & ContextFullness
 
 function projectContextReading(
   runtime: HrcRuntimeSnapshot | null | undefined
 ): MobileContextReading | undefined {
   const value = runtime?.runtimeStateJson?.['contextReading']
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const reading = value as Record<string, unknown>
+  if (!isRecord(value) || typeof value['turnId'] !== 'string') return undefined
+  const fullness = projectContextFullness(value)
+  return fullness && { turnId: value['turnId'], ...fullness }
+}
+
+/** How full a conversation was, as HRC reads it from a runtime or keeps it for an ended session. */
+export function projectContextFullness(reading: unknown): ContextFullness | undefined {
+  if (!isRecord(reading)) return undefined
   if (
-    typeof reading['turnId'] !== 'string' ||
     typeof reading['observedAt'] !== 'string' ||
     !Number.isFinite(Date.parse(reading['observedAt'])) ||
     typeof reading['usedTokens'] !== 'number' ||
@@ -58,10 +63,9 @@ function projectContextReading(
     model &&
     typeof model['id'] === 'string' &&
     (model['source'] === 'provider-response' || model['source'] === 'harness-config')
-      ? ({ id: model['id'], source: model['source'] } as NonNullable<MobileContextReading['model']>)
+      ? ({ id: model['id'], source: model['source'] } as NonNullable<ContextFullness['model']>)
       : undefined
   return {
-    turnId: reading['turnId'],
     usedTokens: reading['usedTokens'],
     ...(window !== undefined ? { windowTokens: window as number } : {}),
     ...(projectedModel !== undefined ? { model: projectedModel } : {}),

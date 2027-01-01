@@ -50,6 +50,14 @@ export type HrcNodeLoad = {
   } | null
 }
 
+/** `GET /v1/sessions/generations` (hrc-runtime T-18565), newest first. */
+export type SessionGenerationsQuery = {
+  scopeRef: string
+  laneRef: string
+  limit: number
+  before?: number | undefined
+}
+
 type Params = Record<string, string | number | boolean | readonly string[] | undefined>
 
 function query(params: Params): string {
@@ -103,6 +111,19 @@ export class AcpHrcSdkClient extends HrcClient {
 
   readNodeLoad(node: string): Promise<HrcNodeLoad> {
     return this.getJson(`/v1/node/load${query({ node })}`)
+  }
+
+  /** Which generations of a seat can be resumed. The caller checks the answer; an older HRC has none. */
+  async listSessionGenerations(
+    input: SessionGenerationsQuery,
+    timeoutMs: number
+  ): Promise<unknown> {
+    const response = await this.unixFetch(`/v1/sessions/generations${query(input)}`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (!response.ok) await this.throwTypedError(response)
+    return response.json()
   }
 
   /** Thread routes use HRC's independently fenced continuity work register. */

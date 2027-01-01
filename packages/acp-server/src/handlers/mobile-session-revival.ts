@@ -10,23 +10,23 @@ import {
   sessionRevivalOwner,
 } from '../session-revival-owner.js'
 
-function isGeneration(value: unknown): value is number {
+export function isGeneration(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
-function generation(value: unknown): number {
+export function generation(value: unknown): number {
   if (!isGeneration(value)) badRequest('generation must be a positive integer')
   return value
 }
 
-function identifier(value: unknown, field: string): string {
+export function identifier(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {
     badRequest(`${field} must be a nonempty string`, { field })
   }
   return value
 }
 
-function lookupFence({ params, url }: Parameters<RouteHandler>[0]): RevivalFence {
+export function lookupFence({ params, url }: Parameters<RouteHandler>[0]): RevivalFence {
   const values = url.searchParams.getAll('generation')
   const selected =
     values.length === 1 && /^\d+$/.test(values[0] ?? '') ? Number(values[0]) : Number.NaN
@@ -36,7 +36,7 @@ function lookupFence({ params, url }: Parameters<RouteHandler>[0]): RevivalFence
   }
 }
 
-function sessionIdentity(value: unknown) {
+export function sessionIdentity(value: unknown) {
   if (!isRecord(value)) return undefined
   const scopeRef = readNonBlankStringField(value, 'scopeRef')
   const laneRef = readNonBlankStringField(value, 'laneRef')

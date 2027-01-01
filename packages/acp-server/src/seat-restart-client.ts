@@ -68,6 +68,13 @@ export function callReapedSessionRecap(args: {
   return kernelCall('seat-restart.recap-reaped', args)
 }
 
+/**
+ * Resume an earlier session in place of the live one, or with `reconcile` only read the receipt.
+ * The module answers `unknown` after 5 s. It serves one call at a time, so this call may first wait its turn.
+ */
+export const callSessionResume = (args: Record<string, unknown>): Promise<unknown> =>
+  kernelCall('seat-restart.resume', args)
+
 export const callSeatRestart: SeatRestartCall = (op, args) =>
   kernelCall(op, args) as Promise<SeatRestartResult>
 

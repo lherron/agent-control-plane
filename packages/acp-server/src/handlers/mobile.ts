@@ -1,4 +1,5 @@
 import { json } from '../http.js'
+import { isFullMobileClient } from '../mobile-auth/gate.js'
 import { MOBILE_IMAGE_INPUT } from '../mobile-image-input-store.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { openMobileDashboardWebSocket } from './mobile-dashboard.js'
@@ -34,7 +35,7 @@ export { handleMobilePair } from './mobile-pairing.js'
 
 type MobileWebSocket = MobileWebSocketLike
 
-export const handleMobileHealth: RouteHandler = async ({ deps }) => {
+export const handleMobileHealth: RouteHandler = async ({ deps, peer, request }) => {
   const hrcClient = deps.hrcClient
   let hrcOk = false
   let hrcApiVersion: string | undefined = API_VERSION
@@ -63,6 +64,13 @@ export const handleMobileHealth: RouteHandler = async ({ deps }) => {
     ...(deps.mobileImageInputStore === undefined ? {} : { imageInput: true as const }),
     interrupt: hrcClient !== undefined,
     sessionRestartProvision: hrcOk,
+    sessionResume:
+      hrcOk &&
+      isFullMobileClient({
+        peer,
+        authorization: request.headers.get('authorization'),
+        store: deps.mobileAuthStore,
+      }),
     pairing: true,
     federationDashboard:
       hrcClient?.listFederationPeerHealth !== undefined &&

@@ -141,6 +141,7 @@ export type AcpHrcClient = Pick<
   getSessionRevivalEligibility?: SessionRevivalSdk['getSessionRevivalEligibility']
   getSessionRevivalRequest?: SessionRevivalSdk['getSessionRevivalRequest']
   reviveSession?: SessionRevivalSdk['reviveSession']
+  listSessionGenerations?: AcpHrcSdkClient['listSessionGenerations']
   getSessionWork?: (scopeRef: string) => Promise<import('./hrc-client.js').SessionWorkState>
   putSessionWork?: (
     input: import('./hrc-client.js').SessionWorkWrite,
