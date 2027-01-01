@@ -180,6 +180,21 @@ export function createWorld() {
         if (!row) throw wrkqError('WRKQ_NOT_FOUND', 'wrkq.ext.show')
         return { ext: structuredClone(row) }
       },
+      listView: ({ subject, kind }: { subject?: { task: string }; kind?: string }) => ({
+        items:
+          kind === 'thread'
+            ? [...ext.entries()]
+                .filter(([key]) => !subject || key.startsWith(`${subject.task}|`))
+                .map(([key, row]) => ({
+                  id: key.split('|')[1],
+                  subject: { type: 'task', id: key.split('|')[0] },
+                  body: structuredClone(row.body),
+                  etag: row.etag,
+                  createdAt: '2026-11-20T00:00:00Z',
+                }))
+            : [],
+        nextCursor: undefined,
+      }),
       put: (input: { subject: { task: string }; id: string; body: Row; ifMatch: number }) => {
         const key = `${input.subject.task}|${input.id}`
         const current = ext.get(key)

@@ -7,8 +7,8 @@ import type { WorkClient } from '@wrkq/client'
 import {
   type Extension,
   type WorkspaceOutput,
+  loadThreadEvidence,
   outputText,
-  validOutputs,
 } from './thread-extensions.js'
 import { LANCE, type Thread, ThreadRequestError, record } from './thread-records.js'
 import { attachedThoughtRefs, thoughtImageMetadata } from './thread-thought-images.js'
@@ -224,9 +224,7 @@ export async function readWorkspaceTimeline(
   ).filter((comment): comment is ReadComment => comment !== null)
   const byComment = new Map(projected.map((comment) => [comment.id, comment]))
   const byTask = new Map(hydrated.tasks.map((row) => [row.id, row]))
-  const evidence = timelineEvidence(
-    validOutputs(thread, keys.evidence ? { body: keys.evidence } : null)
-  )
+  const evidence = timelineEvidence((await loadThreadEvidence(work, thread)).outputs)
 
   function nextCursor(next: TimelinePosition | null) {
     return next ? encodeWorkspaceCursor('timeline', thread.id, { ...next, revision }) : null

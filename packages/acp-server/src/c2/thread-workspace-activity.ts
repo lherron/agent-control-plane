@@ -4,7 +4,12 @@
  * fenced on the history watermark and both extension etags.
  */
 import type { WorkClient } from '@wrkq/client'
-import { outputText, progressDto, validOutputs, workspaceExtension } from './thread-extensions.js'
+import {
+  loadThreadEvidence,
+  outputText,
+  progressDto,
+  workspaceExtension,
+} from './thread-extensions.js'
 import { type Thread, ThreadRequestError, record, unlessMissing } from './thread-records.js'
 import { normalizeAt } from './thread-timeline.js'
 import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
@@ -73,7 +78,8 @@ async function precedingOutcome(work: WorkClient, id: string, before: number) {
 }
 
 function activityCursor(value: unknown) {
-  const { owner, index, extensionIndex, watermark, progressEtag, evidenceEtag } = record(value)
+  const { owner, index, extensionIndex, watermark, progressEtag, evidenceEtag, outputsFence } =
+    record(value)
   if (
     !(owner === null || (typeof owner === 'string' && owner.length <= 512)) ||
     typeof index !== 'number' ||
@@ -87,36 +93,48 @@ function activityCursor(value: unknown) {
     !Number.isSafeInteger(watermark) ||
     watermark < 0 ||
     typeof progressEtag !== 'number' ||
-    typeof evidenceEtag !== 'number'
+    typeof evidenceEtag !== 'number' ||
+    !(outputsFence === undefined || typeof outputsFence === 'string')
   )
     return null
-  return { owner, index, extensionIndex, watermark, progressEtag, evidenceEtag }
+  return {
+    owner,
+    index,
+    extensionIndex,
+    watermark,
+    progressEtag,
+    evidenceEtag,
+    outputsFence: typeof outputsFence === 'string' ? outputsFence : '',
+  }
 }
 
 export async function workspaceActivity(work: WorkClient, thread: Thread, cursor: string | null) {
   const position = workspaceCursor('activity', thread.id, cursor, activityCursor)
-  const [first, progressExt, evidence, room] = await Promise.all([
+  const [first, progressExt, loadedEvidence, room] = await Promise.all([
     readHistory(
       work,
       thread.id,
       position?.owner ?? (position ? historyBefore(position.watermark + 1) : undefined)
     ),
     workspaceExtension(work, thread.id, 'progress'),
-    workspaceExtension(work, thread.id, 'evidence'),
+    loadThreadEvidence(work, thread),
     unlessMissing(
       work.wrkq.room.logView({ room: thread.roomLocator ?? thread.id, task: thread.id, limit: 1 })
     ),
   ])
   const progressEtag = progressExt?.etag ?? 0
-  const evidenceEtag = evidence?.etag ?? 0
+  const evidenceEtag = loadedEvidence.evidenceEtag
+  const outputsFence = loadedEvidence.outputsFence
   if (
     position &&
-    (position.progressEtag !== progressEtag || position.evidenceEtag !== evidenceEtag)
+    (position.progressEtag !== progressEtag ||
+      position.evidenceEtag !== evidenceEtag ||
+      (position.outputsFence !== '' && position.outputsFence !== outputsFence))
   )
     throw new ThreadRequestError('cursor_changed', 409)
   const progress = progressDto(progressExt)
   const synthetic = [
-    ...validOutputs(thread, evidence).map(outputActivity),
+    ...loadedEvidence.outputs.map(outputActivity),
     ...(progress
       ? [
           {
@@ -188,13 +206,15 @@ export async function workspaceActivity(work: WorkClient, thread: Thread, cursor
       const change = historyPayload(event)
       if (!change) return null
       const kind =
-        change['ns'] === 'acp' && change['kind'] === 'thread'
-          ? change['id'] === 'evidence'
-            ? 'output'
-            : change['id'] === 'progress'
-              ? 'progress'
-              : 'system'
-          : 'system'
+        change['ns'] === 'acp' && change['kind'] === 'thread.output'
+          ? 'output'
+          : change['ns'] === 'acp' && change['kind'] === 'thread'
+            ? change['id'] === 'evidence'
+              ? 'output'
+              : change['id'] === 'progress'
+                ? 'progress'
+                : 'system'
+            : 'system'
       return {
         kind,
         author: event.principal_ref ?? null,
@@ -242,6 +262,7 @@ export async function workspaceActivity(work: WorkClient, thread: Thread, cursor
           watermark,
           progressEtag,
           evidenceEtag,
+          outputsFence,
         })
       : null,
   }

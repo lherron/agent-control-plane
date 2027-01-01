@@ -162,7 +162,7 @@ function owner() {
   ]
   const ext = new Map<string, Row>([
     [
-      'W-00001|evidence',
+      'W-00001|thread|evidence',
       {
         etag: 3,
         body: {
@@ -212,7 +212,7 @@ function owner() {
       },
     ],
     [
-      'W-00001|progress',
+      'W-00001|thread|progress',
       {
         etag: 2,
         updatedByPrincipalRef: 'agent:cody',
@@ -353,13 +353,34 @@ function owner() {
       }),
     },
     ext: {
-      show: ({ subject, id }: { subject: { task: string }; id: string }) => {
-        const row = ext.get(`${subject.task}|${id}`)
+      show: ({ subject, kind, id }: { subject: { task: string }; kind?: string; id: string }) => {
+        const row = ext.get(`${subject.task}|${kind ?? 'thread'}|${id}`)
         if (!row) throw missing('wrkq.ext.show')
         return { ext: structuredClone(row) }
       },
-      put: (input: { subject: { task: string }; id: string; ifMatch: number; body: Row }) => {
-        const key = `${input.subject.task}|${input.id}`
+      listView: ({ subject, kind }: { subject?: { task: string }; kind: string }) => ({
+        items: [...ext.entries()]
+          .filter(([key]) => {
+            const [task, rowKind] = key.split('|')
+            return rowKind === kind && (!subject || task === subject.task)
+          })
+          .map(([key, row]) => ({
+            id: key.split('|')[2],
+            subject: { type: 'task', id: key.split('|')[0] },
+            body: structuredClone(row['body']),
+            etag: row['etag'],
+            createdAt: '2026-11-20T00:00:00Z',
+          })),
+        nextCursor: undefined,
+      }),
+      put: (input: {
+        subject: { task: string }
+        kind?: string
+        id: string
+        ifMatch: number
+        body: Row
+      }) => {
+        const key = `${input.subject.task}|${input.kind ?? 'thread'}|${input.id}`
         const etag = Number(ext.get(key)?.['etag'] ?? 0)
         if (etag !== input.ifMatch)
           throw new WorkRpcError(
@@ -403,7 +424,7 @@ function owner() {
         tasks: [...tasks.values()]
           .filter((row) => row.kind !== 'workstream')
           .map(({ id, createdAt, completedAt }) => ({ id, createdAt, completedAt })),
-        evidence: ext.get('W-00001|evidence')?.['body'],
+        evidence: ext.get('W-00001|thread|evidence')?.['body'],
       }),
       timelineRows: ({ commentIds, taskIds }: { commentIds: string[]; taskIds: string[] }) => ({
         sourceRevision: 'rev-1',
@@ -490,7 +511,7 @@ test('workspace surfaces read and write through the wrkq owner unchanged', async
       addWorkspaceThought(work, thread, 'req-1', 'A new thought', [], undefined, {})
     ),
   ]
-  ext.delete('W-00001|progress')
+  ext.delete('W-00001|thread|progress')
   results.push(
     await run('detail without progress', () =>
       workspaceDetail(work, thread, presentation, artifacts)
@@ -498,7 +519,7 @@ test('workspace surfaces read and write through the wrkq owner unchanged', async
   )
   const { expected, actual } = golden(
     join(import.meta.dir, 'golden/thread-workspace-surfaces.json'),
-    { results, calls: calls.sort(), evidence: ext.get('W-00001|evidence') }
+    { results, calls: calls.sort(), evidence: ext.get('W-00001|thread|evidence') }
   )
   expect(actual).toEqual(expected)
 })

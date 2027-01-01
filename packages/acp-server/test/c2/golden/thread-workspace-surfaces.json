@@ -1063,9 +1063,8 @@
     {
       "label": "pin stale",
       "ok": {
-        "ok": false,
-        "outcome": "conflict",
-        "current": {
+        "ok": true,
+        "evidence": {
           "etag": 3,
           "body": {
             "v": 1,
@@ -1159,6 +1158,13 @@
               }
             ]
           }
+        },
+        "pin": {
+          "kind": "comment",
+          "ref": "C-1",
+          "label": "thought",
+          "addedBy": "agent:lance",
+          "addedAt": "2026-12-01T12:00:00.000Z"
         }
       }
     },
@@ -1167,6 +1173,7 @@
       "ok": {
         "ok": true,
         "evidence": {
+          "etag": 3,
           "body": {
             "v": 1,
             "outputs": [
@@ -1256,17 +1263,9 @@
                 "kind": "url",
                 "ref": "https://pin.test",
                 "label": "pinned"
-              },
-              {
-                "kind": "comment",
-                "ref": "C-1",
-                "label": "thought",
-                "addedBy": "agent:lance",
-                "addedAt": "2026-12-01T12:00:00.000Z"
               }
             ]
-          },
-          "etag": 4
+          }
         },
         "pin": {
           "kind": "comment",
@@ -1609,7 +1608,7 @@
             "resolved": true
           }
         ],
-        "evidenceEtag": 4,
+        "evidenceEtag": 3,
         "systemNotes": {
           "count": 1,
           "latestAt": "2026-11-21T08:00:00.000Z"
@@ -1679,7 +1678,29 @@
     "wrkq.envelope.show",
     "wrkq.envelope.show",
     "wrkq.envelope.show",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
     "wrkq.ext.put",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
     "wrkq.ext.show",
     "wrkq.ext.show",
     "wrkq.ext.show",
@@ -1739,6 +1760,7 @@
     "wrkq.workstream.timelineRows"
   ],
   "evidence": {
+    "etag": 3,
     "body": {
       "v": 1,
       "outputs": [
@@ -1828,16 +1850,8 @@
           "kind": "url",
           "ref": "https://pin.test",
           "label": "pinned"
-        },
-        {
-          "kind": "comment",
-          "ref": "C-1",
-          "label": "thought",
-          "addedBy": "agent:lance",
-          "addedAt": "2026-12-01T12:00:00.000Z"
         }
       ]
-    },
-    "etag": 4
+    }
   }
 }

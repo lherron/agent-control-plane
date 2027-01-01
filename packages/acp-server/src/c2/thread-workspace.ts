@@ -7,11 +7,10 @@ import type { WorkClient } from '@wrkq/client'
 import { mapLimit } from './map-limit.js'
 import {
   THREAD_FIXTURE_LABEL,
-  evidenceBody,
   isFixtureMark,
+  loadThreadEvidence,
   outputText,
   progressDto,
-  validOutputs,
   workspaceExtension,
 } from './thread-extensions.js'
 import { threadNoteAttachments } from './thread-note-images.js'
@@ -124,7 +123,7 @@ export async function workspaceDetail(
     comments,
     room,
     progressExt,
-    evidence,
+    loadedEvidence,
     fixture,
     actions,
     coveredTasks,
@@ -149,7 +148,7 @@ export async function workspaceDetail(
       })
     ),
     workspaceExtension(work, thread.id, 'progress'),
-    workspaceExtension(work, thread.id, 'evidence'),
+    loadThreadEvidence(work, thread),
     workspaceExtension(work, thread.id, 'fixture'),
     paged ? null : workspaceExtension(work, thread.id, 'actions'),
     covered,
@@ -162,10 +161,11 @@ export async function workspaceDetail(
   const tasks = coveredTasks
     .slice(0, 10)
     .map((task) => (paged && task && TERMINAL.has(task.state) ? null : task))
-  const entries = validOutputs(thread, evidence)
+  const entries = loadedEvidence.outputs
   const visibleTasks = new Set(currentIds.slice(0, 10).filter((_, index) => !paged || tasks[index]))
   const window = entries
     .filter((entry) => entry.task === null || visibleTasks.has(entry.task))
+    .sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))
     .slice(0, 30)
   const progress = progressDto(progressExt)
   const envelopeIds = sourceEnvelopeRefs([
@@ -192,8 +192,8 @@ export async function workspaceDetail(
             : Boolean(await context.read(source.kind, source.ref))
     return { ...source, label: outputText(source.label), resolved }
   }
-  const resolveAll = async (values: unknown[]) =>
-    (await mapLimit(values.slice(0, 30), 5, resolve)).filter((source) => source !== null)
+  const resolveAll = async (values: unknown[], limit = 30) =>
+    (await mapLimit(values.slice(0, limit), 5, resolve)).filter((source) => source !== null)
   const [rendered, progressSources] = await Promise.all([
     mapLimit(window, 5, async ({ build: _build, ...entry }) => ({
       ...entry,
@@ -312,8 +312,8 @@ export async function workspaceDetail(
       ...outputs,
       ...(threadEntries.length ? [{ task: null, report: null, entries: threadEntries }] : []),
     ],
-    pins: await resolveAll(list(evidenceBody(evidence)['pins'])),
-    evidenceEtag: evidence?.etag ?? 0,
+    pins: await resolveAll(loadedEvidence.pins, loadedEvidence.pins.length),
+    evidenceEtag: loadedEvidence.evidenceEtag,
     systemNotes: { count: system.length, latestAt: system[0]?.at ?? null },
     attention: {
       outstandingTasks,
