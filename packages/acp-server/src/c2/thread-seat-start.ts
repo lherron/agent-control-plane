@@ -108,6 +108,7 @@ export async function startThreadSeat(
     if (observed && journal) {
       journal.reserveInitialStart(initialId)
       journal.admitInitialStart(initialId)
+      evidence?.initial(initialKey, initialId)
     } else if (reserved === 'pending') {
       return {
         ...outcomes,

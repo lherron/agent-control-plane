@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from 'bun:test'
 import { join } from 'node:path'
 
+import { createThreads } from '../../src/c2/threads.js'
 import { CLOCK, OWN, golden, seededWorld } from './thread-service-world.js'
 
 beforeAll(() => setSystemTime(CLOCK))
@@ -36,4 +37,32 @@ test('open, navigable open, Vesta open and steer', async () => {
     state: w.state(),
   })
   expect(actual).toEqual(expected)
+})
+
+test('a Vesta open adopts a first start another caller admitted while it was reading', async () => {
+  const w = seededWorld()
+  const scope = 'agent:vesta:project:c2:task:W-00001'
+  const hrc = w.deps.hrcClient as NonNullable<typeof w.deps.hrcClient>
+  const raced = new Proxy(hrc, {
+    get(target, key) {
+      if (key !== 'listRuns') return Reflect.get(target, key)
+      return async (query: Parameters<typeof hrc.listRuns>[0]) => {
+        const invoke = hrc.invoke as NonNullable<typeof hrc.invoke>
+        await hrc.ensureTarget?.({ sessionRef: `${scope}/lane:main` } as never)
+        await invoke({
+          target: `${scope}/lane:main`,
+          idempotencyKey: 'c2-thread-vesta-initial-W-00001',
+        } as never)
+        return hrc.listRuns(query)
+      }
+    },
+  })
+  const s = createThreads({ ...w.deps, hrcClient: raced })
+  const opened = await s.openVestaNavigable('W-00001', 'ves-raced')
+  expect(opened).toMatchObject({ ok: true, outcome: 'started', seatScopeRef: scope })
+  expect(w.state().runs).toHaveLength(1)
+  expect(await s.openVestaNavigable('W-00001', 'ves-raced')).toMatchObject({
+    ok: true,
+    replayed: true,
+  })
 })
