@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<rect width="512" height="512" fill="#FADFE5"/>
+<g transform="translate(116 110) scale(2.8)">
+<path fill="#C2385A" d="M54 3 C56 20 80 30 80 53 C80 69 67 80 50 80 C33 80 20 69 20 53 C20 43 25 35 31 28 C32 36 36 40 41 40 C38 26 44 12 54 3 Z"/>
+<path fill="#FADFE5" d="M51 47 C52 55 62 57 62 65 C62 71 57 74 50 74 C43 74 38 71 38 65 C38 57 48 55 51 47 Z"/>
+<path fill="#C2385A" d="M10 83 C22 103 78 103 90 83 C76 93 24 93 10 83 Z"/>
+</g>
+</svg>

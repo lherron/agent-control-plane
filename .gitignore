@@ -57,3 +57,4 @@ coverage/
 # Playwright test artifacts
 packages/*/test-results/
 packages/*/playwright-report/
+__pycache__/
