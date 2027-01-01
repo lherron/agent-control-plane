@@ -1,6 +1,6 @@
 import type { HrcEventEnvelope } from 'hrc-core'
 import type { UnifiedSessionEvent } from 'spaces-runtime'
-import { readRecord, readOptionalString as readString } from './wrkf/value.js'
+import { readRecord, readOptionalString as readString } from './value.js'
 
 export type RawRunEventRecord = Pick<HrcEventEnvelope, 'eventKind' | 'eventJson'>
 

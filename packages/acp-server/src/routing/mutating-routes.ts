@@ -77,8 +77,4 @@ export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
     operation: 'runs.outbound-messages.create',
     resource: ({ params }) => ({ kind: 'run', id: params['runId'] }),
   },
-  'POST /v1/wrkf/actions/launch': {
-    operation: 'wrkf.actions.launch',
-    resource: ({ body }) => ({ kind: 'wrkf-task', id: readBodyString(body, 'taskId') }),
-  },
 } as const

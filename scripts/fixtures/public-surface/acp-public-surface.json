@@ -110,7 +110,6 @@
       "GET /v1/sessions/:sessionId",
       "GET /v1/sessions/:sessionId/events",
       "GET /v1/sessions/:sessionId/runs",
-      "GET /v1/wrkf/ping",
       "GET /v1/wrkq/projects/:project/timeline",
       "GET /v1/wrkq/tasks",
       "GET /v1/wrkq/tasks/:taskId",
@@ -213,10 +212,6 @@
       "POST /v1/sessions/reset",
       "POST /v1/sessions/resolve",
       "POST /v1/webhooks/wrkq",
-      "POST /v1/workflow-participant-runs",
-      "POST /v1/workflow-participant-runs/:runId/complete",
-      "POST /v1/workflow-participant-runs/:runId/fail",
-      "POST /v1/wrkf/actions/launch",
       "POST /v2/mobile/fitkit/measurements/dispatch",
       "POST /v2/mobile/fitkit/measurements/waive",
       "POST /v2/mobile/sessions/:hostSessionId/restart",
@@ -266,65 +261,6 @@
           "--server"
         ],
         "path": "acp"
-      },
-      {
-        "description": "manage ACP workflow tasks",
-        "options": [],
-        "path": "acp task"
-      },
-      {
-        "description": "start or resume a workflow participant run",
-        "options": [
-          "--actor",
-          "--agent",
-          "--as",
-          "--generation",
-          "--harness",
-          "--host-session-id",
-          "--hrc-run-id",
-          "--idempotency-key",
-          "--json",
-          "--lane-ref",
-          "--launch-id",
-          "--launch-runtime",
-          "--resume",
-          "--role",
-          "--runtime-id",
-          "--scope-ref",
-          "--server",
-          "--task"
-        ],
-        "path": "acp task run"
-      },
-      {
-        "description": "complete a workflow participant run",
-        "options": [
-          "--actor",
-          "--as",
-          "--evidence-ref",
-          "--idempotency-key",
-          "--json",
-          "--outcome",
-          "--run",
-          "--server",
-          "--summary"
-        ],
-        "path": "acp task run-complete"
-      },
-      {
-        "description": "launch governed task actions",
-        "options": [],
-        "path": "acp action"
-      },
-      {
-        "description": "launch governed triage for one task",
-        "options": [
-          "--actor",
-          "--force",
-          "--json",
-          "--server"
-        ],
-        "path": "acp action triage"
       },
       {
         "description": "manage ACP admin resources",
@@ -1064,8 +1000,6 @@
       "apiReferences": [],
       "capabilityReferences": [],
       "cliReferences": [
-        "acp action",
-        "acp action triage",
         "acp admin",
         "acp admin contributions",
         "acp admin contributions reconcile",
@@ -1133,20 +1067,14 @@
         "acp system-event",
         "acp system-event list",
         "acp system-event push",
-        "acp tail",
-        "acp task",
-        "acp task run",
-        "acp task run-complete"
+        "acp tail"
       ]
     },
     "packages/acp-server/README.md": {
       "apiReferences": [
         "GET /v1/wrkq/projects/:project/timeline",
         "GET /v1/wrkq/tasks",
-        "GET /v1/wrkq/tasks/:taskId",
-        "POST /v1/workflow-participant-runs",
-        "POST /v1/workflow-participant-runs/:runId/complete",
-        "POST /v1/workflow-participant-runs/:runId/fail"
+        "GET /v1/wrkq/tasks/:taskId"
       ],
       "capabilityReferences": [],
       "cliReferences": []
@@ -1632,17 +1560,14 @@
         "SessionResolver",
         "StoredRun",
         "UpdateRunInput",
-        "WrkfActionLaunchDeps",
-        "WrkfActionLaunchInput",
-        "WrkfActionLaunchResult",
-        "WrkfLifecycle"
+        "WrkqClientLifecycle"
       ],
       "rootValues": [
         "AcpHrcSdkClient",
         "createAcpHrcRouteReader",
         "createAcpServer",
         "createC2ScopeClient",
-        "createWrkfClientLifecycle",
+        "createWrkqClientLifecycle",
         "exactRouteKey",
         "formatStartupConfig",
         "InMemoryInputAdmissionStore",
@@ -1651,7 +1576,6 @@
         "InMemoryInputQueueStore",
         "InMemoryRunStore",
         "InMemorySessionAdmissionSequenceStore",
-        "launchAction",
         "parseCliArgs",
         "readC2Scope",
         "renderAcpServerHelp",

@@ -4,7 +4,7 @@ import type { Actor, Run } from 'acp-core'
 import { RunCorrelationConflictError, deriveRunId } from 'acp-state-store'
 import type { SessionRef } from 'agent-scope'
 
-import { readRecord } from '../wrkf/value.js'
+import { readRecord } from '../value.js'
 
 export { RunCorrelationConflictError, deriveRunId } from 'acp-state-store'
 

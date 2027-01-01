@@ -37,7 +37,7 @@ import {
 } from './server-config.js'
 import { StoreCommitBus } from './store-commit-bus.js'
 import { startViewedPictures } from './viewed-pictures.js'
-import { createWrkfClientLifecycle } from './wrkf/client-lifecycle.js'
+import { createWrkqClientLifecycle } from './wrkq-client-lifecycle.js'
 import type { CommitWaker } from './wrkq-commit-waker.js'
 
 /**
@@ -115,7 +115,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   const launcherDeps = resolveLauncherDeps(process.env, process.cwd(), {
     inputAttemptStore: stateStore.inputAttempts,
   })
-  const wrkfLifecycle = await createWrkfClientLifecycle({
+  const wrkqLifecycle = await createWrkqClientLifecycle({
     ...(process.env['WRKF_BIN'] !== undefined ? { command: process.env['WRKF_BIN'] } : {}),
     // Principal-only caller attribution (T-05381): ACP-server is a single wrkq
     // principal `agent:<actor>` for all its CAS writes / workflow mutations.
@@ -124,18 +124,18 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     // ACP neither interprets the locator nor selects another DB.
     dbLocator: options.wrkqDbLocator,
     clientInfo: { name: 'acp-server', version: ACP_SERVER_VERSION },
-    wrkfDisabled: isEnabledEnvFlag(process.env['ACP_WRKF_DISABLED']),
+    disabled: isEnabledEnvFlag(process.env['ACP_WRKF_DISABLED']),
   })
   const collaborationLedger =
-    wrkfLifecycle.client !== undefined
-      ? createCollaborationLedger(wrkfLifecycle.client, toPrincipalRef(options.actor))
+    wrkqLifecycle.client !== undefined
+      ? createCollaborationLedger(wrkqLifecycle.client, toPrincipalRef(options.actor))
       : undefined
   const inputQueueMaxDepth = readPositiveIntegerEnv('ACP_INPUT_QUEUE_MAX_DEPTH')
   const inputQueueTtlMs = readPositiveIntegerEnv('ACP_INPUT_QUEUE_TTL_MS')
   const aspcService = createAspcService({
     resolveProjectRoot: createAgentInspectionProjectRootResolver({
       adminStore,
-      loadRegistryProjects: () => loadWrkqProjectRegistry(wrkfLifecycle.client),
+      loadRegistryProjects: () => loadWrkqProjectRegistry(wrkqLifecycle.client),
     }),
   })
   const agentInspectionAuthority = {
@@ -147,7 +147,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   const ownedEnvRoot = process.env['ACP_DEV_ENV_ROOT']
   const fitkit = new FitkitSnapshotService(
     async (task) => {
-      const work = wrkfLifecycle.client
+      const work = wrkqLifecycle.client
       if (work === undefined) return undefined
       const owner = await work.wrkq.task.show({ task })
       const workflow = owner.meta?.['workflow']
@@ -167,7 +167,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       }),
     ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry'),
     async (task) => {
-      const owner = await wrkfLifecycle.client?.wrkq.task.show({ task })
+      const owner = await wrkqLifecycle.client?.wrkq.task.show({ task })
       return owner && { title: owner.title ?? null, state: owner.state ?? null }
     },
     (source, elapsedMs) =>
@@ -199,23 +199,22 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
         }
       : {}),
     attachmentBaseUrl: resolveAttachmentBaseUrl(options),
-    commitWaker: wrkfLifecycle.commitWaker,
-    ...(wrkfLifecycle.client !== undefined ? { workClient: wrkfLifecycle.client } : {}),
-    ...(wrkfLifecycle.principalRef !== undefined
-      ? { workClientPrincipalRef: wrkfLifecycle.principalRef }
+    commitWaker: wrkqLifecycle.commitWaker,
+    ...(wrkqLifecycle.client !== undefined ? { workClient: wrkqLifecycle.client } : {}),
+    ...(wrkqLifecycle.principalRef !== undefined
+      ? { workClientPrincipalRef: wrkqLifecycle.principalRef }
       : {}),
-    workClientForPrincipal: wrkfLifecycle.clientForPrincipal,
+    workClientForPrincipal: wrkqLifecycle.clientForPrincipal,
     ...(collaborationLedger !== undefined ? { collaborationLedger } : {}),
-    ...(wrkfLifecycle.client !== undefined
+    ...(wrkqLifecycle.client !== undefined
       ? {
           collaborationLedgerForPrincipal: async (principalRef: string) =>
             createCollaborationLedger(
-              await wrkfLifecycle.clientForPrincipal(principalRef),
+              await wrkqLifecycle.clientForPrincipal(principalRef),
               principalRef
             ),
         }
       : {}),
-    wrkf: wrkfLifecycle.wrkf,
   }
   const capabilityHost = await startAcpCapabilityHost({
     capabilitiesDir:
@@ -275,7 +274,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   let closed = false
   return {
     startupConfig: formatStartupConfig(options),
-    commitWaker: wrkfLifecycle.commitWaker,
+    commitWaker: wrkqLifecycle.commitWaker,
     async closeServer() {
       await acpServer.close?.()
     },
@@ -302,7 +301,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       }
       await fitkit.stop()
       // The wrkq store adapter holds no resources of its own; the underlying
-      // WorkClient is closed by wrkfLifecycle.close() below.
+      // WorkClient is closed by wrkqLifecycle.close() below.
       coordStore.close()
       adminStore?.close()
       conversationStore?.close()
@@ -311,7 +310,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       resolvedDeps.mobileImageInputStore?.close()
       resolvedDeps.pluginPagesHub.close()
       await capabilityHost.shutdown()
-      await wrkfLifecycle.close()
+      await wrkqLifecycle.close()
     },
   }
 }

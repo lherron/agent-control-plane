@@ -23,7 +23,6 @@ import type {
   HrcActiveRunContributionRequest,
   HrcActiveRunContributionResponse,
   HrcRuntimeIntent,
-  LaunchCommandScopedRunBinding,
 } from 'hrc-core'
 import type { HrcClient } from 'hrc-sdk'
 import type { AspcService } from 'spaces-aspc'
@@ -56,8 +55,7 @@ import type {
   callWorkstreamSeats,
 } from './seat-restart-client.js'
 import type { SessionRevivalOwner, SessionRevivalSdk } from './session-revival-owner.js'
-import type { WrkfLifecycle } from './wrkf/client-lifecycle.js'
-import type { AcpWrkfWorkflowPort } from './wrkf/port.js'
+import type { WrkqClientLifecycle } from './wrkq-client-lifecycle.js'
 
 export const DEFAULT_INTERFACE_DB_PATH = '/Users/lherron/praesidium/var/db/acp-interface.db'
 export const DEFAULT_STATE_DB_PATH = '/Users/lherron/praesidium/var/db/acp-state.db'
@@ -150,22 +148,6 @@ export type LaunchRoleScopedRun = (input: {
   runtimeId?: string | undefined
   launchId?: string | undefined
   generation?: number | undefined
-}>
-
-export type LaunchCommandScopedRun = (input: {
-  configuredTargetId: string
-  sessionRef: SessionRef
-  idempotencyKey: string
-  binding: LaunchCommandScopedRunBinding
-  stdinJson?: unknown | undefined
-}) => Promise<{
-  runId: string
-  hostSessionId: string
-  runtimeId: string
-  generation: number
-  transport: string
-  launchId?: string | undefined
-  replayed?: boolean | undefined
 }>
 
 export type AcpHrcClient = Pick<
@@ -279,11 +261,6 @@ export interface AcpServerDeps {
   agentRootResolver?: AgentRootResolver | undefined
   agentInspectionAuthority?: AgentInspectionAuthority | undefined
   launchRoleScopedRun?: LaunchRoleScopedRun | undefined
-  launchCommandScopedRun?: LaunchCommandScopedRun | undefined
-  triageCommandTargetId?: string | undefined
-  implCommandTargetId?: string | undefined
-  verifyCommandTargetId?: string | undefined
-  verifyCommandSessionRef?: SessionRef | undefined
   hrcClient?: AcpHrcClient | undefined
   /**
    * T-13243: HRC's read routes for launcher evidence, sweeps, the reaper and
@@ -336,14 +313,13 @@ export interface AcpServerDeps {
    */
   workClientPrincipalRef?: string | undefined
   /** Exact-principal wrkq connection for collaboration. */
-  workClientForPrincipal?: WrkfLifecycle['clientForPrincipal'] | undefined
+  workClientForPrincipal?: WrkqClientLifecycle['clientForPrincipal'] | undefined
   /** Ledger-first collaboration read port. */
   collaborationLedger?: CollaborationLedger | undefined
   /** Exact-principal collaboration mutation port. */
   collaborationLedgerForPrincipal?:
     | ((principalRef: string) => Promise<CollaborationLedger>)
     | undefined
-  wrkf?: AcpWrkfWorkflowPort | undefined
   /** Fixed Jobhunt hop configuration; production defaults resolve once per server. */
   jobhunt?: JobhuntOptions | undefined
   /** Plugin-page relay paths; tests inject fixtures, production reads fixed locations. */
@@ -378,7 +354,6 @@ export interface ResolvedAcpServerDeps extends AcpServerDeps {
   collaborationLedgerForPrincipal?:
     | ((principalRef: string) => Promise<CollaborationLedger>)
     | undefined
-  wrkf: AcpWrkfWorkflowPort | undefined
   jobhuntConfig: JobhuntConfig
   pluginPages: ResolvedPluginPagesOptions
   mobileAuthStore: MobileAuthStore
@@ -447,7 +422,6 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
     ...(deps.collaborationLedgerForPrincipal !== undefined
       ? { collaborationLedgerForPrincipal: deps.collaborationLedgerForPrincipal }
       : {}),
-    wrkf: deps.wrkf,
     jobhuntConfig: resolveJobhuntConfig(deps.jobhunt),
     pluginPages: resolvePluginPagesOptions(deps.pluginPages),
     mobileAuthStore: deps.mobileAuthStore ?? resolveMobileAuthStore(),

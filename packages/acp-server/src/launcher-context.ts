@@ -1,7 +1,7 @@
 import type { Actor } from 'acp-core'
 import type { HrcDispatchOrigin, HrcRuntimeIntent } from 'hrc-core'
 import type { InputAttemptStore, RunStore } from './deps.js'
-import { readRecord, readOptionalString as readString } from './wrkf/value.js'
+import { readRecord, readOptionalString as readString } from './value.js'
 
 export function resolveHrcDispatchOrigin(input: {
   inputAttemptStore: InputAttemptStore | undefined

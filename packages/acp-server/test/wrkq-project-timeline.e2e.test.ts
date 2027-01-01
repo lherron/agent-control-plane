@@ -16,8 +16,8 @@ import { writeFileSync } from 'node:fs'
 
 import type { WrkqContainerTimelineView, WrkqTimelineEntry } from '@wrkq/client'
 
-import { createWrkfClientLifecycle } from '../src/wrkf/client-lifecycle.js'
-import type { WrkfLifecycle } from '../src/wrkf/client-lifecycle.js'
+import { createWrkqClientLifecycle } from '../src/wrkq-client-lifecycle.js'
+import type { WrkqClientLifecycle } from '../src/wrkq-client-lifecycle.js'
 
 import { withWiredServer } from './fixtures/wired-server.js'
 
@@ -27,7 +27,7 @@ const SOURCE_TASK = 'T-10765'
 
 const evidence: Record<string, unknown> = { project: PROJECT }
 let baseUrl = process.env['ACP_WRKQ_TIMELINE_E2E_BASE_URL'] ?? ''
-let lifecycle: WrkfLifecycle | undefined
+let lifecycle: WrkqClientLifecycle | undefined
 let stopServer: (() => void) | undefined
 
 type ErrorBody = { error: { code: string; message: string; details?: Record<string, unknown> } }
@@ -65,7 +65,7 @@ function entryIdentity(entry: Record<string, unknown>): string {
 describe.skipIf(!ENABLED)('GET /v1/wrkq/projects/:project/timeline (real wrkq)', () => {
   beforeAll(async () => {
     if (baseUrl !== '') return
-    lifecycle = await createWrkfClientLifecycle({
+    lifecycle = await createWrkqClientLifecycle({
       principalRef: 'agent:acp-server',
       dbLocator: process.env['WRKQ_DB'],
       clientInfo: { name: 'acp-server-e2e', version: '0' },

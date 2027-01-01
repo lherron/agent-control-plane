@@ -42,17 +42,14 @@ export {
 } from './domain/run-store.js'
 export { resolveLaunchIntent } from './launch-role-scoped.js'
 export { exactRouteKey } from './routing/exact-routes.js'
-export { createWrkfClientLifecycle, type WrkfLifecycle } from './wrkf/client-lifecycle.js'
+export {
+  createWrkqClientLifecycle,
+  type WrkqClientLifecycle,
+} from './wrkq-client-lifecycle.js'
 export type {
   AdminAgentDetailResponse,
   AdminProjectDetailResponse,
 } from './handlers/admin-detail-response-types.js'
-export {
-  launchAction,
-  type WrkfActionLaunchDeps,
-  type WrkfActionLaunchInput,
-  type WrkfActionLaunchResult,
-} from './wrkf/action-launch.js'
 export {
   createC2ScopeClient,
   readC2Scope,

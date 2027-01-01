@@ -95,11 +95,6 @@ function toHrcSessionRef(scopeRef: string, laneRef: string): string {
   return `${scopeRef}/lane:${laneRef}`
 }
 
-function readCommandTargetId(env: NodeJS.ProcessEnv, name: string): string | undefined {
-  const value = env[name]?.trim()
-  return value && value.length > 0 ? value : undefined
-}
-
 function readHrcAgentSources(env: NodeJS.ProcessEnv): HrcAgentSources | undefined {
   const agentsRoot = env['ASP_AGENTS_ROOT']?.trim()
   const aspHome = env['ASP_HOME']?.trim()
@@ -161,13 +156,6 @@ export function resolveLauncherDeps(
       caller: 'acp-server:evidence',
     })
     const hrcAgentSources = readHrcAgentSources(env)
-    const triageCommandTargetId = readCommandTargetId(env, 'ACP_TRIAGE_COMMAND_TARGET_ID')
-    const implCommandTargetId = readCommandTargetId(env, 'ACP_IMPL_COMMAND_TARGET_ID')
-    const verifyCommandTargetId = readCommandTargetId(env, 'ACP_VERIFY_COMMAND_TARGET_ID')
-    const hasCommandTarget =
-      triageCommandTargetId !== undefined ||
-      implCommandTargetId !== undefined ||
-      verifyCommandTargetId !== undefined
 
     return {
       launchRoleScopedRun: createRealLauncher({
@@ -176,21 +164,6 @@ export function resolveLauncherDeps(
       hrcRoutes,
       runLivenessResolver: async (run) =>
         new Date(await lastObservedActivityMs(run, hrcRoutes)).toISOString(),
-      ...(triageCommandTargetId !== undefined ? { triageCommandTargetId } : {}),
-      ...(implCommandTargetId !== undefined ? { implCommandTargetId } : {}),
-      ...(verifyCommandTargetId !== undefined ? { verifyCommandTargetId } : {}),
-      ...(hasCommandTarget
-        ? {
-            launchCommandScopedRun: (request) =>
-              hrcClient.launchCommandScopedRun({
-                ...request,
-                sessionRef: toHrcSessionRef(
-                  request.sessionRef.scopeRef,
-                  request.sessionRef.laneRef
-                ),
-              }),
-          }
-        : {}),
       runtimeResolver: (sessionRef) =>
         resolveRealLauncherPlacement(sessionRef, {
           cwd,

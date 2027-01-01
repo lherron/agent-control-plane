@@ -93,9 +93,6 @@ import { handleListSessions } from '../handlers/sessions-list.js'
 import { handleResetSession } from '../handlers/sessions-reset.js'
 import { handleResolveSession } from '../handlers/sessions-resolve.js'
 import { handleWrkqWebhook } from '../handlers/webhooks-wrkq.js'
-import { handleCreateWorkflowParticipantRun } from '../handlers/workflow-participant-runs.js'
-import { handleLaunchWrkfAction } from '../handlers/wrkf-action-launch.js'
-import { handleWrkfPing } from '../handlers/wrkf-ping.js'
 import { handleListWrkqTasks } from '../handlers/wrkq-tasks.js'
 import { withActorAndAuthz } from '../middleware/actor-and-authz.js'
 
@@ -154,7 +151,6 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
       handleCreateInterfaceMessage
     ),
     [exactRouteKey('POST', '/v1/agent-pulpit/messages')]: handleCreateAgentPulpitMessage,
-    [exactRouteKey('POST', '/v1/workflow-participant-runs')]: handleCreateWorkflowParticipantRun,
     [exactRouteKey('POST', '/v1/inputs')]: maybeWrapMutatingRoute(
       'POST',
       '/v1/inputs',
@@ -245,13 +241,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/mobile/auth/devices')]: handleListMobileAuthDevices,
     [exactRouteKey('POST', '/v1/mobile/auth/devices/revoke')]: handleRevokeMobileAuthDevice,
     [exactRouteKey('POST', '/v1/mobile/auth/enforce')]: handleSetMobileAuthEnforce,
-    [exactRouteKey('GET', '/v1/wrkf/ping')]: handleWrkfPing,
     [exactRouteKey('GET', '/v1/wrkq/tasks')]: handleListWrkqTasks,
-    [exactRouteKey('POST', '/v1/wrkf/actions/launch')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/wrkf/actions/launch',
-      handleLaunchWrkfAction
-    ),
     // Loopback-trusted webhook ingest (no actor/authz wrapper).
     [exactRouteKey('POST', '/v1/webhooks/wrkq')]: handleWrkqWebhook,
   }

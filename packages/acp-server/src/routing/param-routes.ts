@@ -122,10 +122,6 @@ import { handleSessionEvents } from '../handlers/sessions-events.js'
 import { handleGetSession } from '../handlers/sessions-get.js'
 import { handleInterruptSession } from '../handlers/sessions-interrupt.js'
 import { handleListSessionRuns } from '../handlers/sessions-runs.js'
-import {
-  handleCompleteWorkflowParticipantRun,
-  handleFailWorkflowParticipantRun,
-} from '../handlers/workflow-participant-runs.js'
 import { handleGetWrkqProjectTimeline } from '../handlers/wrkq-project-timeline.js'
 import { handleGetWrkqTask } from '../handlers/wrkq-tasks.js'
 import { withActorAndAuthz } from '../middleware/actor-and-authz.js'
@@ -350,16 +346,6 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/sessions/:sessionId/runs', handleListSessionRuns),
     createParamRoute('POST', '/v1/sessions/:sessionId/interrupt', handleInterruptSession),
     createParamRoute('GET', '/v1/sessions/:sessionId/events', handleSessionEvents),
-    createParamRoute(
-      'POST',
-      '/v1/workflow-participant-runs/:runId/complete',
-      handleCompleteWorkflowParticipantRun
-    ),
-    createParamRoute(
-      'POST',
-      '/v1/workflow-participant-runs/:runId/fail',
-      handleFailWorkflowParticipantRun
-    ),
     createParamRoute('GET', '/v1/c2/threads/:id', handleThreadRead),
     createParamRoute('PATCH', '/v1/c2/threads/:id', handleThreadEdit),
     createParamRoute('POST', '/v1/c2/threads/:id/open', handleThreadOpen),

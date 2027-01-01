@@ -62,7 +62,6 @@ function makeDeps(captured: HrcRuntimeIntent[] = []): ResolvedAcpServerDeps {
     authorize: () => 'allow',
     defaultActor: { kind: 'system', id: 'test' },
     inputQueuePolicy: {},
-    wrkf: undefined,
   } as unknown as ResolvedAcpServerDeps
 }
 

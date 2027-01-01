@@ -4,7 +4,6 @@ import { repeatable } from 'cli-kit'
 import { Command, CommanderError } from 'commander'
 
 import { CliUsageError, exitWithError, writeCommandOutput } from './cli-runtime.js'
-import { runActionCommand } from './commands/action.js'
 import { runAdminContributionsReconcileCommand } from './commands/admin-contributions-reconcile.js'
 import { runAdminInterfaceBindingDisableCommand } from './commands/admin-interface-binding-disable.js'
 import { runAdminInterfaceBindingLintCommand } from './commands/admin-interface-binding-lint.js'
@@ -26,8 +25,6 @@ import { runSessionCommand } from './commands/session.js'
 import type { CommandDependencies, CommandOutput } from './commands/shared.js'
 import { runSystemEventCommand } from './commands/system-event.js'
 import { runTailCommand } from './commands/tail.js'
-import { runTaskRunCompleteCommand } from './commands/task-run-complete.js'
-import { runTaskRunCommand } from './commands/task-run.js'
 import { runServerCommand } from './server-runtime.js'
 
 type GlobalOptions = {
@@ -154,66 +151,6 @@ function common(cmd: Command): Command {
 
 function tabular(cmd: Command): Command {
   return common(cmd).option('--table', 'emit table output')
-}
-
-function addTaskCommands(program: Command, deps: CommandDependencies): void {
-  const task = program.command('task').description('manage ACP workflow tasks')
-
-  common(task.command('run').description('start or resume a workflow participant run'))
-    .requiredOption('--task <taskId>')
-    .requiredOption('--role <role>')
-    .option('--agent <agentId>')
-    .option('--harness <harness>')
-    .option('--hrc-run-id <id>')
-    .option('--runtime-id <id>')
-    .option('--launch-id <id>')
-    .option('--host-session-id <id>')
-    .option('--scope-ref <scopeRef>')
-    .option('--lane-ref <laneRef>')
-    .option('--generation <n>')
-    .option('--launch-runtime')
-    .option('--idempotency-key <key>')
-    .option('--resume')
-    .option('--as <actorRef>', 'actor alias (agent:id normalizes to id)')
-    .action(runLeaf(deps, [], runTaskRunCommand))
-
-  common(task.command('run-complete').description('complete a workflow participant run'))
-    .requiredOption('--run <runId>')
-    .requiredOption('--outcome <outcome>')
-    .option('--evidence-ref <ref>', 'evidence reference (repeatable)', repeatable(), [])
-    .option('--summary <text>')
-    .option('--idempotency-key <key>')
-    .option('--as <actorRef>', 'actor alias (agent:id normalizes to id)')
-    .action(runLeaf(deps, [], runTaskRunCompleteCommand))
-}
-
-function addActionCommands(program: Command, deps: CommandDependencies): void {
-  const action = program
-    .command('action')
-    .description('launch governed task actions')
-    .addHelpText(
-      'after',
-      `
-
-Default action launches use a stable idempotency key, so repeating the same
-command reports the existing action instead of starting a duplicate run. Use
---force only when you intentionally want a separate action attempt. The task
-project is resolved from wrkq before launch.`
-    )
-
-  common(action.command('triage').description('launch governed triage for one task'))
-    .argument('<taskId>')
-    .option('--force', 'create a separate triage attempt with a fresh idempotency key')
-    .addHelpText(
-      'after',
-      `
-
-By default this command reuses idempotency key task:<taskId>:action:triage,
-so a repeated invocation reports the existing action and does not launch a
-duplicate HRC run. Use --force only to intentionally create a separate triage
-attempt; it is not a retry/recovery switch.`
-    )
-    .action(runLeafWithPositionals(deps, ['triage'], runActionCommand))
 }
 
 function addAdminCommands(program: Command, deps: CommandDependencies): void {
@@ -541,8 +478,6 @@ export function buildProgram(
     .option('--actor <agentId>', 'actor agent id')
     .option('--json', 'emit JSON output')
 
-  addTaskCommands(program, deps)
-  addActionCommands(program, deps)
   addAdminCommands(program, deps)
   addGovernanceCommands(program, deps)
   addRuntimeCommands(program, deps)
