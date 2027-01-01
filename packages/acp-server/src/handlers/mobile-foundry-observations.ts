@@ -129,3 +129,37 @@ export const handleMobileFoundryObservations: RouteHandler = async ({ deps, url,
   )
   return Response.json({ version: 1, generatedAt: new Date().toISOString(), projects }, { headers })
 }
+
+/** The same route from one `foundry direct` call (T-18478). */
+export const handleFoundryObservations: RouteHandler = async ({ deps, url }) => {
+  const answer = await deps.foundry
+    ?.read<{ projects: Array<{ project: string; snapshot?: Record<string, unknown> }> }>(
+      'observer.snapshot',
+      { all_projects: true }
+    )
+    .catch(() => undefined)
+  if (!answer)
+    return Response.json(
+      { ok: false, code: 'observations_unavailable', message: 'Cannot read Foundry residents.' },
+      { status: 503, headers }
+    )
+  const project = url.searchParams.get('project')
+  const rows = answer.result.projects.filter((row) => project === null || row.project === project)
+  if (project !== null && rows.length === 0)
+    return Response.json(
+      { ok: false, code: 'unknown_project', message: 'Unknown Foundry project.' },
+      { status: 404, headers }
+    )
+  const projects = rows.map(({ project, snapshot }) =>
+    snapshot?.['project'] === project && validate(snapshot) ? snapshot : unavailable(project)
+  )
+  return Response.json(
+    {
+      version: 1,
+      generatedAt: new Date(answer.at).toISOString(),
+      ...(answer.stale ? { stale: true } : {}),
+      projects,
+    },
+    { headers }
+  )
+}

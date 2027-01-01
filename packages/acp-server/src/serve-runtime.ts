@@ -12,6 +12,7 @@ import { createAcpListenerHandlers } from './acp-listener.js'
 import { c2ConfigFromEnv } from './c2/config.js'
 import { createAcpServer } from './create-acp-server.js'
 import { resolveAcpServerDeps } from './deps.js'
+import { Foundry } from './fitkit/foundry.js'
 import { isRow, string } from './fitkit/owner.js'
 import { FitkitSnapshotService } from './fitkit/snapshot.js'
 import {
@@ -133,6 +134,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       aspcService.inspectAgentSelection(request),
   }
   const ownedEnvRoot = process.env['ACP_DEV_ENV_ROOT']
+  const foundryStateRoot = ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry')
   const fitkit = new FitkitSnapshotService(
     async (task) => {
       const work = wrkqLifecycle.client
@@ -153,7 +155,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
         event: 'fitkit.refresh',
         data: summary,
       }),
-    ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry'),
+    foundryStateRoot,
     async (task) => {
       const owner = await wrkqLifecycle.client?.wrkq.task.show({ task })
       return owner && { title: owner.title ?? null, state: owner.state ?? null }
@@ -168,6 +170,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   )
   const serverDeps = {
     fitkit,
+    foundry: new Foundry(foundryStateRoot),
     commitBus,
     ...(adminStore !== undefined ? { adminStore } : {}),
     agentInspectionAuthority,

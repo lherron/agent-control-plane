@@ -41,6 +41,7 @@ import {
 } from './domain/input-admission-stores.js'
 import { InMemoryInputAttemptStore, type InputAttemptStore } from './domain/input-attempt-store.js'
 import { InMemoryRunStore, type RunStore, type StoredRun } from './domain/run-store.js'
+import type { Foundry } from './fitkit/foundry.js'
 import type { FitkitSnapshotService } from './fitkit/snapshot.js'
 import type { AcpHrcSdkClient } from './hrc-client.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
@@ -239,6 +240,7 @@ export type AcpHrcClient = Pick<
 
 export interface AcpServerDeps {
   fitkit?: FitkitSnapshotService | undefined
+  foundry?: Foundry | undefined
   seatRestartCall?: SeatRestartCall | undefined
   sessionRevivalOwner?: SessionRevivalOwner | undefined
   seatHandoffCall?: SeatHandoffCall | undefined
@@ -413,6 +415,7 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
     widgetHub: deps.widgetHub ?? new WidgetEventHub(),
     pluginPagesHub: deps.pluginPagesHub ?? new PluginPagesHub(),
     fitkit: deps.fitkit,
+    foundry: deps.foundry,
   }
 }
 
