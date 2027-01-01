@@ -75,6 +75,25 @@ function describe(
   }
 }
 
+/** Validate a phone photo and describe it at its original size. */
+export async function originalThoughtImage(
+  bytes: Buffer,
+  contentType: MobileImageType
+): Promise<FittedThoughtImage> {
+  const dir = await mkdtemp(join(tmpdir(), 'acp-thought-image-'))
+  try {
+    const source = join(dir, contentType === 'image/png' ? 'source.png' : 'source.jpg')
+    await writeFile(source, bytes, { mode: 0o600 })
+    const size = await inspect(source, contentType)
+    if (size.width * size.height > MAX_SOURCE_PIXELS)
+      throw new ThreadRequestError('thought_image_dimensions_too_large', 413)
+    return describe(bytes, contentType, size)
+  } finally {
+    await rm(dir, { force: true, recursive: true })
+  }
+}
+
+/** Shrink a stored original to at most 512 KiB for thread-list views. */
 export async function fitThoughtImage(
   bytes: Buffer,
   contentType: MobileImageType

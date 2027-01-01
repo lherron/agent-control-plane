@@ -113,7 +113,7 @@ export async function editThought(
         ...(images.length && {
           meta: {
             ...current.meta,
-            [metaKey]: { v: 1, imageOnly, images } satisfies ThoughtImageMetadata,
+            [metaKey]: { v: 2, imageOnly, images } satisfies ThoughtImageMetadata,
           },
         }),
       },

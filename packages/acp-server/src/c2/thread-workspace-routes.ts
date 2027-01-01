@@ -433,12 +433,18 @@ function thoughtImageRoute(operation: 'thought-image-upload' | 'thought-image'):
           url.searchParams.get('source') === 'note' &&
           !url.searchParams.has('commentId')
         )
-          return await readThreadNoteImage(work, thread, params['attachmentId'] ?? '')
+          return await readThreadNoteImage(
+            work,
+            thread,
+            params['attachmentId'] ?? '',
+            url.searchParams.get('variant')
+          )
         return await readThoughtImage(
           work,
           thread,
           params['attachmentId'] ?? '',
-          url.searchParams.get('commentId')
+          url.searchParams.get('commentId'),
+          url.searchParams.get('variant')
         )
       }
       if (!deps.mobileImageInputStore) throw new ThreadRequestError('upload_unavailable', 503)

@@ -10,6 +10,7 @@ import {
   type FittedThoughtImage,
   MAX_THOUGHT_IMAGE_BYTES,
   fitThoughtImage,
+  originalThoughtImage,
 } from './thread-image-fit.js'
 import { LANCE, type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
 
@@ -17,12 +18,19 @@ const attachmentIdPattern = /^ATT-\d+$/
 const uploadIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 export const metaKey = 'acpThoughtImages'
 export const imageOnlyBody = '[Attached images]'
-export type StoredImage = ThoughtImagePlan & { id: string }
-export type ThoughtImageMetadata = { v: 1; imageOnly: boolean; images: StoredImage[] }
+export type StoredImage = ThoughtImagePlan & {
+  id: string
+  /** The stored ≤512 KiB copy refs describe; absent on pre-original photos. */
+  small?: ThoughtImagePlan & { id: string }
+}
+export type ThoughtImageMetadata = { v: 1 | 2; imageOnly: boolean; images: StoredImage[] }
 type ImageInput = { contentType: FittedThoughtImage['contentType']; bytes: Buffer }
 type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
 
-export type ThoughtImageRef = Omit<StoredImage, 'checksum'> & { kind: 'image'; url: string }
+export type ThoughtImageRef = Omit<StoredImage, 'checksum' | 'small'> & {
+  kind: 'image'
+  url: string
+}
 
 export type ThoughtSaveTimings = {
   attachmentsMs: number
@@ -57,20 +65,34 @@ function positiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
-export function isStoredImage(value: unknown): value is StoredImage {
+function isImagePlan(value: unknown, maxBytes: number): boolean {
   const candidate = record(value)
   if (!candidate) return false
-  const { id, contentType, sizeBytes, width, height, checksum } = candidate
+  const { contentType, sizeBytes, width, height, checksum } = candidate
   return (
-    typeof id === 'string' &&
-    attachmentIdPattern.test(id) &&
     (contentType === 'image/png' || contentType === 'image/jpeg') &&
     positiveInteger(sizeBytes) &&
-    sizeBytes <= MAX_THOUGHT_IMAGE_BYTES &&
+    sizeBytes <= maxBytes &&
     positiveInteger(width) &&
     positiveInteger(height) &&
     typeof checksum === 'string' &&
     /^[0-9a-f]{64}$/.test(checksum)
+  )
+}
+
+export function isStoredImage(value: unknown): value is StoredImage {
+  const candidate = record(value)
+  if (!candidate) return false
+  const { id, small } = candidate
+  const smallRecord = record(small)
+  return (
+    typeof id === 'string' &&
+    attachmentIdPattern.test(id) &&
+    isImagePlan(candidate, MOBILE_IMAGE_INPUT.maxBytes) &&
+    (small === undefined ||
+      (typeof smallRecord?.['id'] === 'string' &&
+        attachmentIdPattern.test(smallRecord['id']) &&
+        isImagePlan(small, MAX_THOUGHT_IMAGE_BYTES)))
   )
 }
 
@@ -81,7 +103,12 @@ export function thoughtImageMetadata(comment: {
   const value = record(comment.meta)?.[metaKey]
   if (comment.createdByPrincipalRef !== LANCE || value === undefined) return undefined
   const metadata = record(value)
-  if (!metadata || metadata['v'] !== 1 || typeof metadata['imageOnly'] !== 'boolean') return null
+  if (
+    !metadata ||
+    (metadata['v'] !== 1 && metadata['v'] !== 2) ||
+    typeof metadata['imageOnly'] !== 'boolean'
+  )
+    return null
   const images = metadata['images']
   if (
     !Array.isArray(images) ||
@@ -91,7 +118,7 @@ export function thoughtImageMetadata(comment: {
     new Set(images.map(({ id }) => id)).size !== images.length
   )
     return null
-  return { v: 1, imageOnly: metadata['imageOnly'], images }
+  return { v: metadata['v'], imageOnly: metadata['imageOnly'], images }
 }
 
 export async function threadAttachments(work: WorkClient, thread: Thread) {
@@ -132,13 +159,18 @@ export function attachedThoughtRefs(
   attachments: ReadonlyMap<string, ThoughtImageAttachment>
 ): ThoughtImageRef[] | null {
   const refs: ThoughtImageRef[] = []
-  for (const { id, checksum, ...image } of metadata.images) {
+  for (const { id, small, ...original } of metadata.images) {
     const attachment = attachments.get(id)
-    if (!attachment || !matchesPlan(attachment, { checksum, ...image })) return null
+    if (!attachment || !matchesPlan(attachment, original)) return null
+    // Installed phone builds validate refs against the small copy they load.
+    const shown = small ?? { ...original, id }
     refs.push({
       kind: 'image',
       id,
-      ...image,
+      contentType: shown.contentType,
+      sizeBytes: shown.sizeBytes,
+      width: shown.width,
+      height: shown.height,
       url: `/v1/mobile/c2/threads/${thread.id}/thought-images/${id}?commentId=${commentId}`,
     })
   }
@@ -201,6 +233,57 @@ function savedImage(
   return attachment
 }
 
+const ATTACHMENT_CHUNK_BYTES = 1024 * 1024
+type AddBytesResult = { committed: boolean; uploadId?: string; attachment?: WrkqAttachment }
+
+/** Upload in 1 MiB pieces. A lost session (wrkqd restart) restarts from seq 0. */
+async function uploadInPieces(
+  work: WorkClient,
+  thread: Thread,
+  name: string,
+  expected: ThoughtImagePlan,
+  bytes: Buffer,
+  idempotencyKey: string
+): Promise<WrkqAttachment> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      let uploadId: string | undefined
+      let result: AddBytesResult | undefined
+      const pieces = Math.max(1, Math.ceil(bytes.length / ATTACHMENT_CHUNK_BYTES))
+      for (let seq = 0; seq < pieces; seq++) {
+        result = await work.call<AddBytesResult>('wrkq.attachment.addBytes', {
+          task: thread.id,
+          actor: LANCE,
+          filename: name,
+          mimeType: expected.contentType,
+          idempotencyKey,
+          ...(uploadId ? { uploadId } : {}),
+          seq,
+          final: seq === pieces - 1,
+          contentBase64: bytes
+            .subarray(seq * ATTACHMENT_CHUNK_BYTES, (seq + 1) * ATTACHMENT_CHUNK_BYTES)
+            .toString('base64'),
+        })
+        if (result.uploadId && result.uploadId !== 'replayed') uploadId = result.uploadId
+        if (result.committed) break
+      }
+      const attachment = result?.attachment
+      if (
+        result?.committed &&
+        attachment?.taskUuid === thread.uuid &&
+        attachment.filename === name &&
+        matchesPlan(attachment, expected)
+      )
+        return attachment
+      throw new ThreadRequestError('thought_attachment_unconfirmed', 503)
+    } catch (error) {
+      if (error instanceof WorkRpcError && error.domainCode === 'WRKQ_NOT_FOUND' && attempt < 2)
+        continue
+      throw error
+    }
+  }
+}
+
 export async function writeAttachment(
   work: WorkClient,
   thread: Thread,
@@ -210,28 +293,7 @@ export async function writeAttachment(
   idempotencyKey = `acp/thread/thought-image/${name}`
 ): Promise<WrkqAttachment> {
   try {
-    const result = await work.call<{ committed: boolean; attachment?: WrkqAttachment }>(
-      'wrkq.attachment.addBytes',
-      {
-        task: thread.id,
-        actor: LANCE,
-        filename: name,
-        mimeType: expected.contentType,
-        idempotencyKey,
-        seq: 0,
-        final: true,
-        contentBase64: bytes.toString('base64'),
-      }
-    )
-    const attachment = result.attachment
-    if (
-      result.committed &&
-      attachment?.taskUuid === thread.uuid &&
-      attachment.filename === name &&
-      matchesPlan(attachment, expected)
-    )
-      return attachment
-    throw new ThreadRequestError('thought_attachment_unconfirmed', 503)
+    return await uploadInPieces(work, thread, name, expected, bytes, idempotencyKey)
   } catch (error) {
     const recovered = savedImage(await threadAttachments(work, thread), name, expected)
     if (recovered) return recovered
@@ -259,7 +321,7 @@ export async function prepareThoughtImages(
     await requireUnusedKey(work, idempotencyKey)
     for (const [index, uploadId] of uploadIds.entries()) {
       const staged = upload(store, scope, uploadId)
-      fitted.set(index, await fitThoughtImage(staged.bytes, staged.contentType))
+      fitted.set(index, await originalThoughtImage(staged.bytes, staged.contentType))
     }
     reservation = store.reserveThoughtRequest(idempotencyKey, {
       fingerprint,
@@ -278,7 +340,7 @@ export async function prepareThoughtImages(
     for (const [index, uploadId] of uploadIds.entries()) {
       if (pending[index]?.saved) continue
       const staged = upload(store, scope, uploadId)
-      fitted.set(index, await fitThoughtImage(staged.bytes, staged.contentType))
+      fitted.set(index, await originalThoughtImage(staged.bytes, staged.contentType))
     }
   }
   for (const [index, image] of fitted) {
@@ -301,9 +363,29 @@ export async function prepareThoughtImages(
       if (!bytes) throw new ThreadRequestError('thought_attachment_unconfirmed', 503)
       attachment = await writeAttachment(work, thread, item.name, item.expected, bytes)
     }
-    images.push({ id: attachment.id, ...item.expected })
+    const bytes =
+      fitted.get(index)?.bytes ??
+      (await readAttachmentBytes(work, thread, { id: attachment.id, ...item.expected }))
+    const fittedSmall = await fitThoughtImage(bytes, item.expected.contentType)
+    const smallPlan = plan(fittedSmall)
+    let small: StoredImage['small']
+    if (fittedSmall.checksum === item.expected.checksum) {
+      small = { id: attachment.id, ...item.expected }
+    } else {
+      const ext = smallPlan.contentType === 'image/png' ? 'png' : 'jpg'
+      const smallName = `thought-${sha256(idempotencyKey)}-${index + 1}-small.${ext}`
+      const smallAttachment = await writeAttachment(
+        work,
+        thread,
+        smallName,
+        smallPlan,
+        fittedSmall.bytes
+      )
+      small = { id: smallAttachment.id, ...smallPlan }
+    }
+    images.push({ id: attachment.id, ...item.expected, small })
   }
-  const metadata: ThoughtImageMetadata = { v: 1, imageOnly: !body.trim(), images }
+  const metadata: ThoughtImageMetadata = { v: 2, imageOnly: !body.trim(), images }
   const fresh = await threadAttachments(work, thread)
   if (!attachedThoughtRefs(thread, '', metadata, fresh))
     throw new ThreadRequestError('thought_attachment_unconfirmed', 503)
@@ -374,11 +456,67 @@ export async function liveComment(work: WorkClient, thread: Thread, id: string) 
   }
 }
 
+const SMALL_COPY_CACHE_BYTES = 32 * 1024 * 1024
+const smallCopies = new Map<string, FittedThoughtImage>()
+let smallCopyBytes = 0
+
+export function primeSmallCopy(
+  id: string,
+  originalChecksum: string,
+  fitted: FittedThoughtImage
+): void {
+  const key = `${id}:${originalChecksum}`
+  const previous = smallCopies.get(key)
+  if (previous) smallCopyBytes -= previous.bytes.length
+  smallCopies.delete(key)
+  smallCopies.set(key, fitted)
+  smallCopyBytes += fitted.bytes.length
+  for (const [oldestKey, oldest] of smallCopies) {
+    if (smallCopyBytes <= SMALL_COPY_CACHE_BYTES || oldestKey === key) break
+    smallCopies.delete(oldestKey)
+    smallCopyBytes -= oldest.bytes.length
+  }
+}
+
+/** The stored small copy of an original, fetched from wrkq (cached in memory). */
+export async function smallCopy(
+  work: WorkClient,
+  thread: Thread,
+  image: StoredImage
+): Promise<FittedThoughtImage> {
+  const shown = image.small ?? {
+    id: image.id,
+    contentType: image.contentType,
+    sizeBytes: image.sizeBytes,
+    width: image.width,
+    height: image.height,
+    checksum: image.checksum,
+  }
+  const key = `${shown.id}:${shown.checksum}`
+  const hit = smallCopies.get(key)
+  if (hit) {
+    smallCopies.delete(key)
+    smallCopies.set(key, hit)
+    return hit
+  }
+  const fitted: FittedThoughtImage = {
+    bytes: await readAttachmentBytes(work, thread, shown),
+    contentType: shown.contentType,
+    sizeBytes: shown.sizeBytes,
+    width: shown.width,
+    height: shown.height,
+    checksum: shown.checksum,
+  }
+  primeSmallCopy(shown.id, shown.checksum, fitted)
+  return fitted
+}
+
 export async function readThoughtImage(
   work: WorkClient,
   thread: Thread,
   id: string,
-  commentId: string | null
+  commentId: string | null,
+  variant: string | null = null
 ): Promise<Response> {
   const notFound = () => new ThreadRequestError('thought_image_not_found', 404)
   if (!attachmentIdPattern.test(id) || !commentId || !/^C-\d+$/.test(commentId)) throw notFound()
@@ -391,7 +529,10 @@ export async function readThoughtImage(
     !attachedThoughtRefs(thread, commentId, metadata, await threadAttachments(work, thread))
   )
     throw notFound()
-  return imageResponse(await readAttachmentBytes(work, thread, image), image.contentType)
+  if (variant === 'original')
+    return imageResponse(await readAttachmentBytes(work, thread, image), image.contentType)
+  const small = await smallCopy(work, thread, image)
+  return imageResponse(small.bytes, small.contentType)
 }
 
 export async function readAttachmentBytes(
@@ -400,20 +541,35 @@ export async function readAttachmentBytes(
   image: StoredImage
 ): Promise<Buffer> {
   const { id } = image
-  let content: WrkqAttachment & { contentBase64: string; offset: number; eof: boolean }
+  type BytesPage = WrkqAttachment & { contentBase64: string; offset: number; eof: boolean }
+  const pieces: Buffer[] = []
+  let offset = 0
+  let last: BytesPage | undefined
   try {
-    content = await work.call('wrkq.attachment.getBytes', { id, limit: MAX_THOUGHT_IMAGE_BYTES })
+    for (;;) {
+      const page: BytesPage = await work.call('wrkq.attachment.getBytes', {
+        id,
+        offset,
+        limit: ATTACHMENT_CHUNK_BYTES,
+      })
+      if (page.id !== id || page.taskUuid !== thread.uuid || page.offset !== offset)
+        throw new ThreadRequestError('thought_image_unconfirmed', 503)
+      const piece = Buffer.from(page.contentBase64, 'base64')
+      pieces.push(piece)
+      offset += piece.length
+      last = page
+      if (page.eof) break
+      if (!piece.length) throw new ThreadRequestError('thought_image_unconfirmed', 503)
+    }
   } catch (error) {
+    if (error instanceof ThreadRequestError) throw error
     if (missingThreadRecord(error)) throw new ThreadRequestError('thought_image_not_found', 404)
     throw error
   }
-  const bytes = Buffer.from(content.contentBase64, 'base64')
+  const bytes = Buffer.concat(pieces)
   if (
-    content.id !== id ||
-    content.taskUuid !== thread.uuid ||
-    content.offset !== 0 ||
-    !content.eof ||
-    !matchesPlan(content, image) ||
+    !last ||
+    !matchesPlan(last, image) ||
     bytes.length !== image.sizeBytes ||
     sha256(bytes) !== image.checksum
   )
@@ -426,6 +582,7 @@ export function imageResponse(bytes: Buffer, contentType: StoredImage['contentTy
     headers: {
       'Content-Type': contentType,
       'Content-Length': String(bytes.length),
+      ETag: `"${sha256(bytes)}"`,
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     },

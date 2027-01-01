@@ -6,7 +6,7 @@ import {
   type MobileImageInputStore,
   type PinnedThreadImage,
 } from '../mobile-image-input-store.js'
-import { fitThoughtImage } from './thread-image-fit.js'
+import { fitThoughtImage, originalThoughtImage } from './thread-image-fit.js'
 import {
   LANCE,
   THREAD_NOTE_IMAGE_LABEL,
@@ -25,6 +25,7 @@ import {
   isStoredImage,
   matchesPlan,
   readAttachmentBytes,
+  smallCopy,
   threadAttachments,
   writeAttachment,
 } from './thread-thought-images.js'
@@ -44,7 +45,7 @@ async function fitUploads(store: MobileImageInputStore, requestId: string, uploa
   for (const id of uploadIds) {
     const upload = store.readUpload(threadCreateUploadScope(requestId), id)
     if (!upload) throw new ThreadRequestError('thread_image_upload_not_found', 404)
-    fitted.push(await fitThoughtImage(upload.bytes, upload.contentType))
+    fitted.push(await originalThoughtImage(upload.bytes, upload.contentType))
   }
   return fitted
 }
@@ -79,7 +80,25 @@ async function saveNoteImage(
       bytes,
       `acp/thread/note-image/${name}`
     )
-    const image = { ...plan, id: attachment.id }
+    const fittedSmall = await fitThoughtImage(bytes, plan.contentType)
+    const { bytes: smallBytes, ...smallPlan } = fittedSmall
+    let small: StoredImage['small']
+    if (fittedSmall.checksum === plan.checksum) {
+      small = { id: attachment.id, ...plan }
+    } else {
+      const smallExt = smallPlan.contentType === 'image/png' ? 'png' : 'jpg'
+      const smallName = `note-${key}-${index + 1}${previous}-small.${smallExt}`
+      const smallAttachment = await writeAttachment(
+        work,
+        thread,
+        smallName,
+        smallPlan,
+        smallBytes,
+        `acp/thread/note-image/${smallName}`
+      )
+      small = { id: smallAttachment.id, ...smallPlan }
+    }
+    const image = { ...plan, id: attachment.id, small }
     if (await fetchIfPresent(work, thread, image)) return image
     previous = `-${attachment.id}`
   }
@@ -224,25 +243,40 @@ export async function threadNoteAttachments(
   const images = await noteImages(work, thread)
   if (!images) return undefined
   const attachments = await threadAttachments(work, thread)
-  return images.flatMap(({ checksum, ...image }) => {
-    const attachment = attachments.get(image.id)
-    if (!attachment || !matchesPlan(attachment, { checksum, ...image })) return []
+  return images.flatMap(({ small, ...original }) => {
+    const attachment = attachments.get(original.id)
+    if (!attachment || !matchesPlan(attachment, original)) return []
+    const shown = small ?? { ...original, id: original.id }
     return [
       {
         kind: 'image',
-        ...image,
-        url: `/v1/mobile/c2/threads/${thread.id}/thought-images/${image.id}?source=note`,
+        id: original.id,
+        contentType: shown.contentType,
+        sizeBytes: shown.sizeBytes,
+        width: shown.width,
+        height: shown.height,
+        url: `/v1/mobile/c2/threads/${thread.id}/thought-images/${original.id}?source=note`,
       },
     ]
   })
 }
 
-export async function readThreadNoteImage(work: WorkClient, thread: Thread, id: string) {
+export async function readThreadNoteImage(
+  work: WorkClient,
+  thread: Thread,
+  id: string,
+  variant: string | null = null
+) {
   const images = await noteImages(work, thread)
   const image = images?.find((item) => item.id === id)
-  const bytes = image && (await fetchIfPresent(work, thread, image))
-  if (!bytes) throw new ThreadRequestError('thought_image_not_found', 404)
-  return imageResponse(bytes, image.contentType)
+  if (!image) throw new ThreadRequestError('thought_image_not_found', 404)
+  if (variant === 'original') {
+    const bytes = await fetchIfPresent(work, thread, image)
+    if (!bytes) throw new ThreadRequestError('thought_image_not_found', 404)
+    return imageResponse(bytes, image.contentType)
+  }
+  const small = await smallCopy(work, thread, image)
+  return imageResponse(small.bytes, small.contentType)
 }
 
 export async function threadNoteImagePrompt(work: WorkClient, thread: Thread): Promise<string> {
