@@ -1,6 +1,6 @@
 import { type Definition, OwnerRefusal, type OwnerRow } from './owner.js'
 import { type FitkitSnapshot, type FitkitSnapshotService, hasUsableRead } from './snapshot.js'
-import { measurementsView, overviewView, projectView } from './views.js'
+import { measurementsView, overviewView } from './views.js'
 
 export const FITKIT_STALE_HEADER = 'X-Fitkit-Stale'
 
@@ -8,12 +8,9 @@ export type DesktopRead =
   | 'overview'
   | 'standups'
   | 'measurements'
-  | 'definitions'
   | 'plays'
   | 'history'
   | 'revisions'
-  | 'projects'
-  | 'project'
 
 function desktopDefinitions(definitions: readonly Definition[], kind: Definition['kind']) {
   return definitions
@@ -101,12 +98,9 @@ export async function desktopRead(
   // An empty retained roster may itself be the last authoritative observation.
   const hasCohort = snapshot.residents.length === 0 || hasUsableRead(snapshot)
   switch (view) {
-    case 'definitions':
     case 'plays':
       if (!snapshot.definitions) return unavailable()
-      return Response.json(
-        desktopDefinitions(snapshot.definitions, view === 'plays' ? 'play' : 'check')
-      )
+      return Response.json(desktopDefinitions(snapshot.definitions, 'play'))
     case 'measurements':
       return hasCohort ? cohortJson(snapshot, measurementsView(snapshot)) : unavailable()
     case 'overview': {
@@ -118,24 +112,6 @@ export async function desktopRead(
           desktopDefinitions(snapshot.definitions, 'check'),
           snapshot.standards
         )
-      )
-    }
-    case 'projects':
-      return cohortJson(
-        snapshot,
-        snapshot.residents.map(({ project }) => project)
-      )
-    case 'project': {
-      const name = params['name']
-      const found = snapshot.residents.find(({ project }) => project === name)
-      if (found) return cohortJson(snapshot, projectView(found))
-      if (snapshot.registryStale) return unavailable()
-      return Response.json(
-        {
-          message: `no fitkit config for project ${name ?? ''}`,
-          details: { code: 'fitkit_project_not_found' },
-        },
-        { status: 404 }
       )
     }
     case 'standups':

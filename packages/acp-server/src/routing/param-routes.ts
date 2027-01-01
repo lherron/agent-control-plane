@@ -56,11 +56,7 @@ import { handleGetAdminProjectDetail } from '../handlers/admin-projects-detail.j
 import { handleGetAdminProject, handleSetProjectDefaultAgent } from '../handlers/admin-projects.js'
 import { handleInspectAgentSelection } from '../handlers/agent-inspection.js'
 import { handleRequeueDelivery } from '../handlers/delivery-requeue.js'
-import {
-  handleFitkitHistory,
-  handleFitkitProject,
-  handleFitkitRevisions,
-} from '../handlers/fitkit.js'
+import { handleFitkitHistory, handleFitkitRevisions } from '../handlers/fitkit.js'
 import { handleAckGatewayDelivery } from '../handlers/gateway-deliveries-ack.js'
 import { handleFailGatewayDelivery } from '../handlers/gateway-deliveries-fail.js'
 import { handleGetGatewayDelivery } from '../handlers/gateway-deliveries-get.js'
@@ -213,7 +209,6 @@ export function buildParamRoutes(): ParamRoute[] {
     ),
     createParamRoute('GET', '/v1/fitkit/plays/:play/history', handleFitkitHistory),
     createParamRoute('GET', '/v1/fitkit/standards/:scope/:slug/revisions', handleFitkitRevisions),
-    createParamRoute('GET', '/v1/fitkit/projects/:name', handleFitkitProject),
     createParamRoute('POST', DESIGN_OPEN, handleDesignOpen),
     createParamRoute('GET', DESIGN_COMMENTS, handleDesignComments),
     createParamRoute('POST', DESIGN_COMMENTS, handleDesignComments),

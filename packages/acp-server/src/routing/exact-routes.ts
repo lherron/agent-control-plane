@@ -28,11 +28,9 @@ import { handleCreateAgentPulpitMessage } from '../handlers/agent-pulpit-message
 import { handleListFailedDeliveries } from '../handlers/delivery-list-failed.js'
 import { handleGetDeploymentCoherence } from '../handlers/deployment-coherence.js'
 import {
-  handleFitkitDefinitions,
   handleFitkitMeasurements,
   handleFitkitOverview,
   handleFitkitPlays,
-  handleFitkitProjects,
   handleFitkitStandups,
 } from '../handlers/fitkit.js'
 import { handleHealth } from '../handlers/health.js'
@@ -132,9 +130,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v1/fitkit/overview')]: handleFitkitOverview,
     [exactRouteKey('GET', '/v1/fitkit/standups')]: handleFitkitStandups,
     [exactRouteKey('GET', '/v1/fitkit/measurements')]: handleFitkitMeasurements,
-    [exactRouteKey('GET', '/v1/fitkit/definitions')]: handleFitkitDefinitions,
     [exactRouteKey('GET', '/v1/fitkit/plays')]: handleFitkitPlays,
-    [exactRouteKey('GET', '/v1/fitkit/projects')]: handleFitkitProjects,
     [exactRouteKey('GET', '/admin/agents')]: handleCatalogAgentInspection,
     [exactRouteKey('POST', '/v1/interface/bindings')]: maybeWrapMutatingRoute(
       'POST',

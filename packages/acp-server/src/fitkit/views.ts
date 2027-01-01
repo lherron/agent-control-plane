@@ -25,7 +25,7 @@ export function observedChecks(reading: ResidentRead): OwnerRow[] {
   )
 }
 
-export function projectView(project: ResidentSnapshot) {
+function projectView(project: ResidentSnapshot) {
   const { reading, observation } = project
   if (reading === undefined || observation === 'offline') {
     return {
