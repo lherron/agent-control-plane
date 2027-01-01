@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -183,20 +184,21 @@ describe('workspace-doctor', () => {
     }
   })
 
-  test('keeps a nested copy when no root resolution exists', async () => {
+  test('without a root copy, a store entry of another version goes whole and the pinned one stays', async () => {
+    const entry = (version: string) => `node_modules/.bun/@types+bun@${version}`
     const tree = await makeDoctorTree([
-      { rel: 'packages/member/node_modules/@types/bun', version: '1.4.0' },
+      { rel: `${entry('1.4.0')}/node_modules/@types/bun`, version: '1.4.0' },
+      { rel: `${entry('1.3.14')}/node_modules/@types/bun`, version: '1.3.14' },
     ])
 
     try {
+      expect(tree.run('--check').exitCode).toBe(1)
       const result = tree.run()
       expect(result.exitCode).toBe(0)
-      expect(result.output).toContain('no root resolution to compare against; kept')
-      expect(
-        await Bun.file(
-          join(tree.root, 'packages/member/node_modules/@types/bun/package.json')
-        ).exists()
-      ).toBeTrue()
+      expect(result.output).toContain('pruned 1 stale nested copy')
+      expect(existsSync(join(tree.root, entry('1.4.0')))).toBe(false)
+      expect(existsSync(join(tree.root, entry('1.3.14'), 'node_modules/@types/bun'))).toBe(true)
+      expect(tree.run('--check').exitCode).toBe(0)
     } finally {
       await rm(tree.root, { recursive: true, force: true })
     }
