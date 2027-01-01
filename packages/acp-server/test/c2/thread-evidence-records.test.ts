@@ -261,20 +261,20 @@ test('activity fences its cursor on separate records and maps their history', as
   )
   const history = [
     {
-      id: 1,
-      event_type: 'task.ext.put',
-      resource_id: 'W-00001',
-      timestamp: '2026-11-23T00:00:00Z',
-      principal_ref: 'agent:cody',
-      payload: JSON.stringify({ ns: 'acp', kind: 'thread.output', id: 'o-59' }),
-    },
-    {
       id: 2,
       event_type: 'task.ext.delete',
       resource_id: 'W-00001',
       timestamp: '2026-11-23T00:01:00Z',
       principal_ref: 'agent:cody',
       payload: JSON.stringify({ ns: 'acp', kind: 'thread.output', id: 'o-gone' }),
+    },
+    {
+      id: 1,
+      event_type: 'task.ext.put',
+      resource_id: 'W-00001',
+      timestamp: '2026-11-23T00:00:00Z',
+      principal_ref: 'agent:cody',
+      payload: JSON.stringify({ ns: 'acp', kind: 'thread.output', id: 'o-59' }),
     },
   ]
   const { work, seed } = surfaceOwner({ v: 1, outputs, pins: [] }, history)
