@@ -103,6 +103,36 @@ describe('POST /v1/mobile/sessions', () => {
     }, client)
   })
 
+  test('a replayed start passes on why HRC left the first message out, and steers nothing', async () => {
+    const { client } = createMobileSessionHrcClient()
+    const startRuntime = client.startRuntime
+    client.startRuntime = async (request) => {
+      const started = await startRuntime(request)
+      return {
+        ...started,
+        ...(started.claim ? { claim: { ...started.claim, replayed: true } } : {}),
+        initialPrompt: { delivered: false, reason: 'delivery_not_confirmed' },
+      } as unknown as typeof started
+    }
+    let steers = 0
+    client.steer = async () => {
+      steers += 1
+      throw new Error('unexpected steer')
+    }
+    await withMobileSessionServer(async ({ post, json }) => {
+      const response = await post({ initialPrompt: 'Look at the build.' })
+      expect(response.status).toBe(200)
+      expect(await json(response)).toMatchObject({
+        replayed: true,
+        initialPrompt: {
+          delivered: false,
+          reason: 'delivery not confirmed; check the session before resending',
+        },
+      })
+      expect(steers).toBe(0)
+    }, client)
+  })
+
   test.each([
     { delivered: true, runId: 'run-launch', submissionId: 'hrc-launch' },
     { delivered: false, reason: 'runtime_reused' },

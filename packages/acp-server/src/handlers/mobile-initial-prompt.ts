@@ -35,6 +35,11 @@ export function claimStartPrompt(
       }
 }
 
+/** Installed phones show a reason they don't know as it is, after "instructions not sent:". */
+const REASON_TEXT: Record<string, string> = {
+  delivery_not_confirmed: 'delivery not confirmed; check the session before resending',
+}
+
 type InitialPromptDelivery =
   | Extract<StartRuntimeInitialPrompt, { delivered: true }>
   | { delivered: true; idempotencyKey: string }
@@ -79,8 +84,10 @@ export async function deliverMobileInitialPrompt(input: {
       submissionId: startResult.submissionId,
     }
   }
-  if (startResult?.reason === 'runtime_reused') {
-    return { delivered: false, reason: 'runtime_reused' }
+  // HRC's answer is final, except that a self-brokered start leaves the steer to ACP. The set of reasons is open.
+  const reason: string | undefined = startResult?.reason
+  if (reason !== undefined && reason !== 'self_brokered') {
+    return { delivered: false, reason: REASON_TEXT[reason] ?? reason }
   }
   // A self-brokered claim or an older HRC can still need the guarded steer.
   if (
