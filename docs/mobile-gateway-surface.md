@@ -651,77 +651,65 @@ they satisfy the canonical agent-scope token grammar (`[A-Za-z0-9._-]{1,64}`).
 Tokens outside that grammar are rejected as `malformed_request` before any HRC
 call.
 
-The task token selects the HRC creation policy:
+An ordinary start is one call to HRC, `POST /v1/seats/summon`. HRC places the
+seat, resolves its launch, claims it, starts it on its home node and delivers
+the first message. The task token selects what HRC may claim:
 
-| `taskId` | HRC START shape | Collision behavior |
+| `taskId` | Summon | When the seat is taken |
 |---|---|---|
-| `primary`, `minisvc` | `{ baseSessionRef, conflictPolicy: "suffix" }` | Walks the roster family (`primary` → `primary-nova` → ...). |
-| `primary`, `minisvc` with `scopeConfirmation.mode: "require"` | `{ baseSessionRef, conflictPolicy: "confirm" }` | Requires confirmation before claiming an alternate slot. |
-| `hrcdev` and every other valid token | `{ sessionRef, conflictPolicy: "reject" }` | Claims that one scope or refuses it; no next slot, no reuse of a live conversation. |
+| `primary`, `minisvc` with `scopeConfirmation.mode: "require"` | `confirm`, and `confirmed_task_id` once confirmed | Starts nothing. Refuses with `session_scope_confirmation_required` and a proposal at `detail.scopeConfirmation`. |
+| `primary`, `minisvc` from an older build | `fresh` | Starts the first free seat of the roster (`primary` → `primary-nova` → ...). |
+| `hrcdev` and every other valid token | neither | Refuses with `session_scope_occupied`. |
 
-Both shapes send `summonIntent: "implicit"`, the durable request-derived
-`idempotencyKey`, and `restartStyle: "reuse_pty"`, and neither carries a
-`hostSessionId` or any destination-node assertion: HRC owns placement and
-resolves where the named scope lives from policy and registry state. Both
-responses must carry HRC's claim, and the response DTO (`claimedScope`,
-`sessionRef`, `hostSessionId`, `runtimeId`, `status`, `replayed`) is projected
-from that claim rather than from what ACP asked for.
+The answer (`claimedScope`, `sessionRef`, `hostSessionId`, `runtimeId`, `status`,
+`replayed`) is the seat HRC claimed, never the one ACP asked for. Repeating a
+request with the same `requestId` returns the same seat with `replayed: true`
+and never sends the message again.
 
 `initialPrompt` is an optional string. ACP trims it and treats an empty value
 as absent. A trimmed string over 16 KiB of UTF-8 returns HTTP 400
-`malformed_request` with `details.field: "initialPrompt"`. On claim paths,
-HRC binds the trimmed prompt to the start idempotency key. When starting a
-fresh runtime, HRC appends the prompt to priming and delivers both in one
-first turn. A self-brokered claim or a start response without prompt delivery
-evidence can still use ACP's steer as `agent:lance`, provided the start is
-unreplayed and ACP finds the matching runtime created at or after request
-arrival. Acting Force requests that support an opening prompt pass it to HRC
-as `firstTurn` and report the owner's delivery receipt.
+`malformed_request` with `details.field: "initialPrompt"`. HRC appends the
+message to priming and delivers both in one first turn. Acting Force requests
+that support an opening prompt pass it to HRC as `firstTurn` and report the
+owner's delivery receipt.
 
-When the request includes a nonempty prompt, a successful session response
-includes `initialPrompt: { delivered: true, runId, submissionId }` when HRC
-carries the prompt at birth, `initialPrompt: { delivered: true, idempotencyKey }`
-after HRC admits a fallback steer, or `initialPrompt: { delivered: false, reason }`
-if delivery fails or ACP skips it. `runtime_reused` means HRC reused a runtime
-and ACP skips delivery. For the fallback, `runtime_not_fresh` covers replays, unavailable
-runtime evidence and a force restart whose launch failed. Other reasons are
-HRC's error code or submission refusal reason, HRC's `expired` or `cancelled`
-disposition when it supplies no reason, or `steer_failed` for an untyped
-failure. A request without a nonempty prompt omits the response field.
+When the request has text or photos, a successful answer includes
+`initialPrompt: { delivered: true, runId, submissionId }` or
+`initialPrompt: { delivered: false, reason }`. ACP passes HRC's reason on. On a
+repeat, installed phones throw the typed text away for `runtime_reused` and
+`runtime_not_fresh`, and keep it for any other reason. `runtime_reused` means
+that the seat was already running. `delivery_not_confirmed` means that HRC
+can't tell whether an earlier attempt delivered the message; ACP sends it as
+`delivery not confirmed; check the session before resending`. When HRC answers
+`initial_message_undelivered`, the seat did start, and ACP returns the session
+with `delivered: false`. A request without text or photos omits the field.
 
 `imageUploadIds` names up to four photos staged on
 `POST /v1/mobile/c2/threads/create-image-uploads/:requestId` under the same
-`requestId`. On ordinary (non-`force`) creation with photos, ACP validates and
-resolves the local upload paths, appends them to `initialPrompt`, and sends
-`localOnly: true` on HRC `POST /v1/runtimes/start`. HRC checks placement before
-forwarding or claiming anything and refuses `422 scope_not_local` if the scope
-or any roster member is homed on another node; ACP maps `scope_not_local` to
-HTTP `422` `remote_seat_images_unsupported` with `attemptState: "not_claimed"`.
-Starts without photos omit `localOnly`. `force` starts with photos keep ACP's
-preflight locality check because they call the seat-restart route instead of
-`/v1/runtimes/start`.
+`requestId`. On an ordinary start ACP passes the local
+paths of the photos to HRC, which sends the bytes along when the seat lives on
+another node. `force` starts with photos keep ACP's preflight check and refuse a
+seat on another node with HTTP 422 `remote_seat_images_unsupported`, because
+they call the seat-restart module.
 
-Reaching HRC is not the same as landing a session. Suffix starts additionally
-require every member of the claimed roster family (`<taskId>`, `<taskId>-nova`,
-...) to name the local node through an exact `[placement.task-defaults]` entry in
-the agent profile, so a quick-pick lane with no such declaration is refused
-downstream with `stale_context`, not by ACP. Exact starts are refused with
-`session_scope_occupied` when that scope is already open, which ACP maps to HTTP
-409 with the stable message `that scope is already open`; the existing
-`session_roster_exhausted` / `idempotency_key_conflict` /
-`roster_claim_superseded` 409 mappings are unchanged.
+HRC's refusals `session_scope_occupied`, `session_scope_confirmation_required`,
+`session_roster_exhausted`, `idempotency_key_conflict` and
+`roster_claim_superseded` are HTTP 409 with a stable message. Any other refusal
+is the nested error envelope with HRC's code, message and detail. Its status
+matters: after a 4xx the phone takes it that nothing started, and its next press
+is a new request. A refusal code that ACP doesn't know is therefore HTTP 502,
+unless HRC itself answered 400.
 
 `viewerWindow` has no ACP default: when the client omits it, HRC derives the
 presentation from the scope shape; a supplied value is forwarded as
-`presentation.viewerWindow`. Explicit selection takes a `harness` of
+`viewer_window`. Explicit selection takes a `harness` of
 `claude-hrcpty` or `codex-hrcpty` and a nonempty `model`. The optional
 `reasoningEffort` accepts `low`, `medium`, `high`, or `xhigh`. The Fable picker
 sends `medium`. Requests with only model or effort remain supported.
-Ordinary creation forwards the supplied fields to declaration resolution as
-`provision.harness`, `provision.model`, and `provision.reasoning_effort`. ACP
-checks the requested directives before forwarding the resolved intent to HRC.
-After successful admission, the response includes the returned
-`summonDirectives`. If HRC refuses an incompatible live runtime, the route
+Ordinary creation forwards the supplied fields as `provision`. The response
+includes the `summonDirectives` the launch was resolved with. ACP logs
+`mobile.session.directives_not_preserved` when they differ from the request, and
+refuses nothing, because the seat has started by then. If HRC refuses an incompatible live runtime, the route
 returns HTTP 409 `successor_provision_conflict` with the owner’s detail,
 including the committed identity.
 
@@ -743,19 +731,6 @@ returns HTTP 502 `force_outcome_unknown` with the original `requestId` and
 `detail.active` containing `sessionRef`, `hostSessionId`, and `generation`.
 Only a promptless exact Launch with the same key and all three matching
 identity fields is eligible for a user-initiated resend after that response.
-
-Before any HRC claim or start request, the route obtains the runtime-intent
-`harness` and `execution` from HRC declaration resolution
-(`HrcClient.resolveRuntimeIntent`) at ACP's resolved placement with ACP's agent
-sources; base scope, placement, bundle, correlation, request identity, conflict
-policy and viewer choice stay ACP's own, and there is no in-process declaration
-interpretation and no fallback. A declaration-resolution rejection sends no
-claim or start request and is the one bounded exception to the flat error law:
-it is returned in the nested ACP error envelope at the HRC domain status with
-the HRC code and detail unchanged plus `stage: "declaration"`,
-`attemptState: "not_claimed"` and the `requestId` (`runtime_unavailable` 503,
-`declaration_invalid` 422, `unsupported_capability` 422, `malformed_request`
-400 with detail code `configured_context_mismatch`).
 
 ### Bearer auth
 

@@ -2,12 +2,7 @@ import { writeLogLine } from 'acp-core'
 import { type SessionRef, parseScopeRef } from 'agent-scope'
 import { resolveControlSocketPath } from 'hrc-core'
 import type { createAcpServer } from './create-acp-server.js'
-import type {
-  AcpHrcClient,
-  AcpRuntimePlacement,
-  HrcAgentSources,
-  InputAttemptStore,
-} from './deps.js'
+import type { AcpHrcClient, AcpRuntimePlacement, InputAttemptStore } from './deps.js'
 import { createEchoLauncher } from './echo-launcher.js'
 import { AcpHrcSdkClient } from './hrc-client.js'
 import { lastObservedActivityMs } from './integration/interface-run-dispatcher.js'
@@ -95,21 +90,6 @@ function toHrcSessionRef(scopeRef: string, laneRef: string): string {
   return `${scopeRef}/lane:${laneRef}`
 }
 
-function readHrcAgentSources(env: NodeJS.ProcessEnv): HrcAgentSources | undefined {
-  const agentsRoot = env['ASP_AGENTS_ROOT']?.trim()
-  const aspHome = env['ASP_HOME']?.trim()
-  if (
-    (agentsRoot === undefined || agentsRoot === '') &&
-    (aspHome === undefined || aspHome === '')
-  ) {
-    return undefined
-  }
-  return {
-    ...(agentsRoot !== undefined && agentsRoot !== '' ? { agentsRoot } : {}),
-    ...(aspHome !== undefined && aspHome !== '' ? { aspHome } : {}),
-  }
-}
-
 export function resolveLauncherDeps(
   env: NodeJS.ProcessEnv = process.env,
   cwd = process.cwd(),
@@ -155,7 +135,6 @@ export function resolveLauncherDeps(
       userAgent: ACP_SERVER_USER_AGENT,
       caller: 'acp-server:evidence',
     })
-    const hrcAgentSources = readHrcAgentSources(env)
 
     return {
       launchRoleScopedRun: createRealLauncher({
@@ -188,7 +167,6 @@ export function resolveLauncherDeps(
               : {}),
           })),
       hrcClient,
-      ...(hrcAgentSources !== undefined ? { hrcAgentSources } : {}),
       sessionResolver: async (sessionRef) => {
         const result = await hrcClient.resolveSession({
           sessionRef: toHrcSessionRef(sessionRef.scopeRef, sessionRef.laneRef),

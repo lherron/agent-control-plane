@@ -1,307 +1,47 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { HrcDomainError, HrcErrorCode } from 'hrc-core'
-import { deriveMobileSessionIdempotencyKey } from '../src/handlers/mobile-sessions-create.js'
-import type { HrcRouteReader } from '../src/hrc-route-reader.js'
+import type { MobileImageInputStore } from '../src/mobile-image-input-store.js'
 import {
   BASE_SCOPE_REF,
   BASE_SESSION_REF,
   CLAIMED_SESSION_REF,
   REQUEST_ID,
   createMobileSessionHrcClient,
+  summonRefusal,
+  summoned,
   withMobileSessionServer,
 } from './fixtures/mobile-session-creation.js'
 
-const HRCDEV_SESSION_REF = 'agent:mable:project:hrc-runtime:task:hrcdev/lane:main'
+const UPLOADS = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002']
+const uploads = {
+  routeImagePath: (_scope: string, id: string) => `/uploads/${id}.png`,
+} as unknown as MobileImageInputStore
 
 describe('POST /v1/mobile/sessions', () => {
-  test.each([
-    ['suffix', {}],
-    ['confirm', { scopeConfirmation: { mode: 'require', confirmedTaskId: 'primary-nova' } }],
-    ['reject', { taskId: 'hrcdev' }],
-  ] as const)('steers the trimmed prompt to the %s claim once', async (policy, fields) => {
-    const { client, starts } = createMobileSessionHrcClient()
-    const steers: Parameters<typeof client.steer>[0][] = []
-    client.steer = async (input) => {
-      steers.push(input)
-      return {
-        admission: 'admitted',
-        submissionId: 'hrc-test',
-        disposition: { type: 'absorbed', turnId: 'turn-test' },
-      } as Awaited<ReturnType<typeof client.steer>>
-    }
-    const reads: Parameters<HrcRouteReader['readRuntimes']>[0][] = []
-    const routes = {
-      readRuntimes: async (query: Parameters<HrcRouteReader['readRuntimes']>[0]) => {
-        reads.push(query)
-        return [
-          {
-            runtimeId: 'rt-mobile-new-session',
-            hostSessionId: 'hsid-mobile-new-session',
-            status: 'ready',
-            createdAt: new Date().toISOString(),
-          },
-        ]
-      },
-    } as HrcRouteReader
-    await withMobileSessionServer(
-      async ({ post, json }) => {
-        const request = { ...fields, initialPrompt: '  ship it  ' }
-        const started = await post(request)
-        expect(started.status).toBe(200)
-        const response = await json<{
-          sessionRef: string
-          initialPrompt: { delivered: boolean; idempotencyKey: string }
-        }>(started)
-        expect(response.initialPrompt).toEqual({
-          delivered: true,
-          idempotencyKey: `${deriveMobileSessionIdempotencyKey(REQUEST_ID)}:initial-prompt`,
-        })
-        expect(starts[0]).toMatchObject({
-          conflictPolicy: policy,
-          runtimeIntent: { initialPrompt: 'ship it' },
-          coldBirth: { promptMode: 'append-to-priming' },
-        })
-        expect(steers).toEqual([
-          {
-            target: response.sessionRef,
-            body: 'ship it',
-            origin: { principalRef: 'agent:lance' },
-            idempotencyKey: response.initialPrompt.idempotencyKey,
-          },
-        ])
-        expect(await json(await post(request))).toMatchObject({
-          replayed: true,
-          initialPrompt: { delivered: false, reason: 'runtime_not_fresh' },
-        })
-        expect(steers).toHaveLength(1)
-        expect(reads).toEqual([
-          { runtimeId: 'rt-mobile-new-session', hostSessionId: 'hsid-mobile-new-session' },
-        ])
-      },
-      client,
-      undefined,
-      routes
-    )
-  })
-
-  test('validates the byte cap and treats whitespace as absent before HRC delivery', async () => {
-    const { client, starts, resolveCalls } = createMobileSessionHrcClient()
-    await withMobileSessionServer(async ({ post, json }) => {
-      const oversized = await post({ initialPrompt: 'é'.repeat(8193) })
-      expect(oversized.status).toBe(400)
-      expect(await json(oversized)).toMatchObject({
-        error: { code: 'malformed_request', details: { field: 'initialPrompt' } },
-      })
-      const wrongType = await post({ initialPrompt: 17 })
-      expect(wrongType.status).toBe(400)
-      expect(resolveCalls).toHaveLength(0)
-      const blank = await post({ initialPrompt: '  \n ' })
-      expect(blank.status).toBe(200)
-      expect(await json(blank)).not.toHaveProperty('initialPrompt')
-      expect(starts[0]?.runtimeIntent).not.toHaveProperty('initialPrompt')
-      expect(starts[0]).not.toHaveProperty('coldBirth')
-    }, client)
-  })
-
-  test('a replayed start passes on why HRC left the first message out, and steers nothing', async () => {
-    const { client } = createMobileSessionHrcClient()
-    const startRuntime = client.startRuntime
-    client.startRuntime = async (request) => {
-      const started = await startRuntime(request)
-      return {
-        ...started,
-        ...(started.claim ? { claim: { ...started.claim, replayed: true } } : {}),
-        initialPrompt: { delivered: false, reason: 'delivery_not_confirmed' },
-      } as unknown as typeof started
-    }
-    let steers = 0
-    client.steer = async () => {
-      steers += 1
-      throw new Error('unexpected steer')
-    }
-    await withMobileSessionServer(async ({ post, json }) => {
-      const response = await post({ initialPrompt: 'Look at the build.' })
-      expect(response.status).toBe(200)
-      expect(await json(response)).toMatchObject({
-        replayed: true,
-        initialPrompt: {
-          delivered: false,
-          reason: 'delivery not confirmed; check the session before resending',
-        },
-      })
-      expect(steers).toBe(0)
-    }, client)
-  })
-
-  test.each([
-    { delivered: true, runId: 'run-launch', submissionId: 'hrc-launch' },
-    { delivered: false, reason: 'runtime_reused' },
-  ] as const)('projects the native prompt result without a fallback: %j', async (result) => {
-    const { client } = createMobileSessionHrcClient()
-    const startRuntime = client.startRuntime
-    client.startRuntime = async (request) => ({
-      ...(await startRuntime(request)),
-      initialPrompt: result,
-    })
-    let fallbackCalls = 0
-    client.steer = async () => {
-      fallbackCalls += 1
-      throw new Error('unexpected steer')
-    }
-    const routes = {
-      readRuntimes: async () => {
-        fallbackCalls += 1
-        return []
-      },
-    } as unknown as HrcRouteReader
-    await withMobileSessionServer(
-      async ({ post, json }) => {
-        const response = await post({ initialPrompt: 'ship it' })
-        expect(response.status).toBe(200)
-        expect(await json(response)).toMatchObject({ initialPrompt: result, replayed: false })
-        expect(fallbackCalls).toBe(0)
-      },
-      client,
-      undefined,
-      routes
-    )
-  })
-
-  test.each([
-    ['old runtime', 'runtime_not_fresh'],
-    ['missing row', 'runtime_not_fresh'],
-    ['failed read', 'runtime_not_fresh'],
-    ['HTTP error', HrcErrorCode.RUNTIME_UNAVAILABLE],
-    ['refused admission', 'seat_not_available'],
-    ['untyped error', 'steer_failed'],
-  ] as const)('keeps the start successful on %s', async (failure, reason) => {
-    const { client } = createMobileSessionHrcClient()
-    const startRuntime = client.startRuntime
-    client.startRuntime = async (request) => ({
-      ...(await startRuntime(request)),
-      initialPrompt: { delivered: false, reason: 'self_brokered' },
-    })
-    let steers = 0
-    client.steer = async () => {
-      steers += 1
-      if (failure === 'HTTP error')
-        throw new HrcDomainError(HrcErrorCode.RUNTIME_UNAVAILABLE, 'private prompt')
-      if (failure === 'untyped error') throw new Error('private prompt')
-      return { admission: 'rejected', submissionId: 'hrc-test', reason: 'seat_not_available' }
-    }
-    const routes = {
-      readRuntimes: async () => {
-        if (failure === 'failed read') throw new Error('reader unavailable')
-        if (failure === 'missing row') return []
-        return [
-          {
-            runtimeId: 'rt-mobile-new-session',
-            hostSessionId: 'hsid-mobile-new-session',
-            status: 'ready',
-            createdAt:
-              failure === 'old runtime' ? '2020-01-01T00:00:00.000Z' : new Date().toISOString(),
-          },
-        ]
-      },
-    } as unknown as HrcRouteReader
-    await withMobileSessionServer(
-      async ({ post, json }) => {
-        const response = await post({ initialPrompt: `  ${'é'.repeat(8192)}  ` })
-        expect(response.status).toBe(200)
-        expect(await json(response)).toMatchObject({
-          runtimeId: 'rt-mobile-new-session',
-          initialPrompt: { delivered: false, reason },
-        })
-        expect(steers).toBe(reason === 'runtime_not_fresh' ? 0 : 1)
-      },
-      client,
-      undefined,
-      routes
-    )
-  })
-
-  test('passes only the base scope to HRC and projects the claimed scope prominently', async () => {
-    const { client, starts } = createMobileSessionHrcClient()
-
+  test('an older build starts the first free seat of the roster with one summon', async () => {
+    const { client, summons } = createMobileSessionHrcClient()
     await withMobileSessionServer(async ({ post, json }) => {
       const response = await post({ viewerWindow: 'console-e2e' })
-
       expect(response.status).toBe(200)
       expect(await json(response)).toEqual({
         claimedScope: 'mable@hrc-runtime:primary-nova',
         sessionRef: CLAIMED_SESSION_REF,
         hostSessionId: 'hsid-mobile-new-session',
         runtimeId: 'rt-mobile-new-session',
-        status: 'ready',
+        status: 'busy',
         replayed: false,
       })
-      expect(starts).toHaveLength(1)
-      expect(starts[0]).toMatchObject({
-        baseSessionRef: BASE_SESSION_REF,
-        conflictPolicy: 'suffix',
-        summonIntent: 'implicit',
-        idempotencyKey: deriveMobileSessionIdempotencyKey(REQUEST_ID),
-        restartStyle: 'reuse_pty',
-        runtimeIntent: {
-          placement: {
-            correlation: {
-              sessionRef: {
-                scopeRef: BASE_SCOPE_REF,
-                laneRef: 'main',
-              },
-            },
-          },
-          harness: { provider: 'anthropic', interactive: true },
-          execution: { preferredMode: 'headless' },
-          presentation: { viewerWindow: 'console-e2e' },
+      expect(summons).toEqual([
+        {
+          session_ref: BASE_SESSION_REF,
+          request_id: expect.stringMatching(/^acp-mobile-session:v1:[a-f0-9]{64}$/),
+          fresh: true,
+          viewer_window: 'console-e2e',
         },
-      })
-      expect('hostSessionId' in (starts[0] as unknown as Record<string, unknown>)).toBe(false)
+      ])
     }, client)
   })
 
-  /**
-   * T-07603 removed the service-default window key. ACP no longer names a window
-   * at all: HRC derives placement from scope shape, so a mobile `:primary` session
-   * reaches the operator's interactive window with NO hint on the wire. The
-   * explicit-hint case above is the complement — a client-supplied key is still
-   * forwarded and still overrides the derived placement.
-   */
-  test('sends NO presentation hint when the client does not ask for a window', async () => {
-    const { client, starts } = createMobileSessionHrcClient()
-
-    await withMobileSessionServer(async ({ post }) => {
-      const response = await post()
-
-      expect(response.status).toBe(200)
-      expect(starts).toHaveLength(1)
-      expect(starts[0]?.runtimeIntent).not.toHaveProperty('presentation')
-    }, client)
-  })
-
-  test.each(['primary', 'minisvc', ' minisvc '] as const)(
-    'sends the %s quick-pick lane to HRC as a suffix roster start',
-    async (rawTaskId) => {
-      const taskId = rawTaskId.trim()
-      const { client, starts } = createMobileSessionHrcClient()
-      await withMobileSessionServer(async ({ post }) => {
-        const response = await post({ taskId: rawTaskId })
-        expect(response.status).toBe(200)
-        expect(starts).toHaveLength(1)
-        expect(starts[0]).toMatchObject({
-          baseSessionRef: `agent:mable:project:hrc-runtime:task:${taskId}/lane:main`,
-          conflictPolicy: 'suffix',
-          summonIntent: 'implicit',
-        })
-        expect('sessionRef' in (starts[0] as unknown as Record<string, unknown>)).toBe(false)
-        expect(starts[0]).not.toHaveProperty('hostSessionId')
-        expect(starts[0]).not.toHaveProperty('nodeId')
-      }, client)
-    }
-  )
-
-  // Any task id inside the canonical scope-token grammar (up to 64 chars) is an
-  // exact start; surrounding whitespace is trimmed before the scope is built.
+  // Any task id inside the canonical scope-token grammar names one exact seat.
   test.each([
     'hrcdev',
     'T-07301',
@@ -309,109 +49,197 @@ describe('POST /v1/mobile/sessions', () => {
     'codex-01a014ac.7723',
     'a'.repeat(64),
     ' hrcdev ',
-  ])('sends the operator-typed %s scope to HRC as an exact reject start', async (rawTaskId) => {
-    const taskId = rawTaskId.trim()
-    const { client, starts } = createMobileSessionHrcClient()
-    await withMobileSessionServer(async ({ post, json }) => {
-      const response = await post({ taskId: rawTaskId })
-      const exactSessionRef = `agent:mable:project:hrc-runtime:task:${taskId}/lane:main`
-
-      expect(response.status).toBe(200)
-      expect(starts).toHaveLength(1)
-      expect(starts[0]).toEqual({
-        sessionRef: exactSessionRef,
-        conflictPolicy: 'reject',
-        summonIntent: 'implicit',
-        idempotencyKey: deriveMobileSessionIdempotencyKey(REQUEST_ID),
-        restartStyle: 'reuse_pty',
-        runtimeIntent: expect.objectContaining({
-          placement: expect.objectContaining({
-            correlation: {
-              sessionRef: {
-                scopeRef: `agent:mable:project:hrc-runtime:task:${taskId}`,
-                laneRef: 'main',
-              },
-            },
-          }),
-        }),
-      })
-      // The exact response DTO is the same shape as the roster one, built
-      // from the scope HRC says it claimed.
-      expect(await json(response)).toEqual({
-        claimedScope: `mable@hrc-runtime:${taskId}`,
-        sessionRef: exactSessionRef,
-        hostSessionId: 'hsid-mobile-new-session',
-        runtimeId: 'rt-mobile-new-session',
-        status: 'ready',
-        replayed: false,
-      })
+  ])('summons exactly the operator-typed seat %s', async (taskId) => {
+    const { client, summons } = createMobileSessionHrcClient()
+    await withMobileSessionServer(async ({ post }) => {
+      expect((await post({ taskId })).status).toBe(200)
+      expect(summons).toEqual([
+        {
+          session_ref: `agent:mable:project:hrc-runtime:task:${taskId.trim()}/lane:main`,
+          request_id: expect.any(String),
+        },
+      ])
     }, client)
   })
 
   test.each([
-    ['suffix roster', undefined, CLAIMED_SESSION_REF, 'mable@hrc-runtime:primary-nova'],
-    ['exact', 'hrcdev', HRCDEV_SESSION_REF, 'mable@hrc-runtime:hrcdev'],
-  ] as const)(
-    'replays a %s start on the same logical press with the same derived key and claimed scope',
-    async (_label, taskId, claimedSessionRef, claimedScope) => {
-      const { client, starts } = createMobileSessionHrcClient()
-
-      await withMobileSessionServer(async ({ post, json }) => {
-        const body = taskId === undefined ? {} : { taskId }
-        const first = await post(body)
-        const retry = await post(body)
-        const nextPress = await post({ ...body, requestId: 'ios-press-next' })
-
-        expect([first.status, retry.status, nextPress.status]).toEqual([200, 200, 200])
-        expect(starts).toHaveLength(3)
-        const [firstKey, retryKey, nextKey] = starts.map((start) => start.idempotencyKey)
-        expect(retryKey).toBe(firstKey)
-        // A different press is a different logical request.
-        expect(nextKey).not.toBe(firstKey)
-        // Namespaced, versioned, and opaque: the client requestId never reaches HRC.
-        expect(firstKey).toMatch(/^acp-mobile-session:v1:[a-f0-9]{64}$/)
-        expect(firstKey).not.toContain(REQUEST_ID)
-        if (taskId !== undefined) {
-          expect(
-            starts.slice(0, 2).map((start) => (start as { sessionRef?: string }).sessionRef)
-          ).toEqual([claimedSessionRef, claimedSessionRef])
-        }
-        expect(
-          await json<{ sessionRef: string; claimedScope: string; replayed: boolean }>(first)
-        ).toMatchObject({
-          sessionRef: claimedSessionRef,
-          claimedScope,
+    ['text', { initialPrompt: '  ship it  ' }, { body: 'ship it' }],
+    ['photos', { imageUploadIds: UPLOADS }, { images: UPLOADS.map((id) => `/uploads/${id}.png`) }],
+    [
+      'both',
+      { initialPrompt: 'look', imageUploadIds: UPLOADS.slice(0, 1) },
+      { body: 'look', images: [`/uploads/${UPLOADS[0]}.png`] },
+    ],
+  ])('a first message of %s goes with the summon', async (_what, fields, sent) => {
+    const { client, summons } = createMobileSessionHrcClient()
+    await withMobileSessionServer(
+      async ({ post, json }) => {
+        expect(await json(await post({ taskId: 'hrcdev', ...fields }))).toMatchObject({
           replayed: false,
+          initialPrompt: { delivered: true, runId: 'run-first', submissionId: 'submission-first' },
         })
-        expect(
-          await json<{ sessionRef: string; claimedScope: string; replayed: boolean }>(retry)
-        ).toMatchObject({
-          sessionRef: claimedSessionRef,
-          claimedScope,
-          replayed: true,
+        expect(summons[0]).toEqual({
+          session_ref: expect.any(String),
+          request_id: expect.any(String),
+          ...sent,
         })
-      }, client)
-    }
-  )
+      },
+      client,
+      uploads
+    )
+  })
 
-  test('refuses an occupied exact scope with the stable 409 message', async () => {
-    const { client } = createMobileSessionHrcClient({
-      startError: new HrcDomainError(
-        HrcErrorCode.SESSION_SCOPE_OCCUPIED,
-        'exact scope agent:mable:project:hrc-runtime:task:hrcdev is occupied',
-        { scopeRef: 'agent:mable:project:hrc-runtime:task:hrcdev' }
-      ),
-    })
-
+  test('validates the byte cap and treats whitespace as absent before HRC', async () => {
+    const { client, summons } = createMobileSessionHrcClient()
     await withMobileSessionServer(async ({ post, json }) => {
-      const response = await post({ taskId: 'hrcdev' })
+      const oversized = await post({ initialPrompt: 'é'.repeat(8193) })
+      expect(oversized.status).toBe(400)
+      expect(await json(oversized)).toMatchObject({
+        error: { code: 'malformed_request', details: { field: 'initialPrompt' } },
+      })
+      expect((await post({ initialPrompt: 17 })).status).toBe(400)
+      expect(summons).toHaveLength(0)
+      expect(await json(await post({ initialPrompt: '  \n ' }))).not.toHaveProperty('initialPrompt')
+      expect(summons[0]).not.toHaveProperty('body')
+    }, client)
+  })
 
+  test('the same press repeats under one request id; the next press has another', async () => {
+    const { client, summons } = createMobileSessionHrcClient()
+    await withMobileSessionServer(async ({ post, json }) => {
+      await post({ initialPrompt: 'ship it' })
+      expect(await json(await post({ initialPrompt: 'ship it' }))).toMatchObject({
+        replayed: true,
+        initialPrompt: { delivered: false, reason: 'runtime_reused' },
+      })
+      await post({ requestId: 'ios-press-next' })
+      const [first, again, next] = summons.map((summon) => summon.request_id)
+      expect(again).toBe(first)
+      expect(next).not.toBe(first)
+      expect(first).not.toContain(REQUEST_ID)
+    }, client)
+  })
+
+  // The phone throws the typed text away for the first two and keeps it for any other.
+  test.each([
+    ['runtime_reused', 'runtime_reused'],
+    ['runtime_not_fresh', 'runtime_not_fresh'],
+    ['delivery_not_confirmed', 'delivery not confirmed; check the session before resending'],
+    ['a_reason_from_later', 'a_reason_from_later'],
+    [undefined, 'delivery not confirmed; check the session before resending'],
+  ])('passes the reason %s on', async (reason, shown) => {
+    const { client } = createMobileSessionHrcClient((request) => {
+      const answer = summoned(request, true)
+      const initialPrompt = reason ? { delivered: false, reason } : undefined
+      return { ...answer, hrc: { ...answer.hrc, initialPrompt } as typeof answer.hrc }
+    })
+    await withMobileSessionServer(async ({ post, json }) => {
+      expect(await json(await post({ initialPrompt: 'ship it' }))).toMatchObject({
+        replayed: true,
+        initialPrompt: { delivered: false, reason: shown },
+      })
+    }, client)
+  })
+
+  test('a seat that started without its message is still a session', async () => {
+    const { client } = createMobileSessionHrcClient((request) => {
+      const { hrc } = summoned(request)
+      const claimResult = { ...hrc, initialPrompt: { delivered: false, reason: 'runtime_reused' } }
+      const error = summonRefusal('initial_message_undelivered')
+      throw Object.assign(error, { detail: { partial: true, claimResult } })
+    })
+    await withMobileSessionServer(async ({ post, json }) => {
+      const response = await post({ taskId: 'hrcdev', initialPrompt: 'ship it' })
+      expect(response.status).toBe(200)
+      expect(await json(response)).toEqual({
+        claimedScope: 'mable@hrc-runtime:hrcdev',
+        sessionRef: 'agent:mable:project:hrc-runtime:task:hrcdev/lane:main',
+        hostSessionId: 'hsid-mobile-new-session',
+        runtimeId: 'rt-mobile-new-session',
+        status: 'busy',
+        replayed: false,
+        initialPrompt: { delivered: false, reason: 'runtime_reused' },
+      })
+    }, client)
+  })
+
+  test('a model HRC did not keep is logged, and the started session is still returned', async () => {
+    const { client, summons } = createMobileSessionHrcClient((request) => ({
+      ...summoned(request),
+      summon_directives: { model: 'opus' },
+    }))
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await withMobileSessionServer(async ({ post, json }) => {
+        const response = await post({ model: 'sol', reasoningEffort: 'high' })
+        expect(response.status).toBe(200)
+        expect(await json(response)).toMatchObject({ summonDirectives: { model: 'opus' } })
+        expect(summons[0]?.provision).toEqual({ model: 'sol', reasoning_effort: 'high' })
+      }, client)
+      expect(warn.mock.calls.map((call) => String(call[0])).join()).toContain(
+        'mobile.session.directives_not_preserved'
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test.each([
+    ['session_scope_occupied', 'that scope is already open'],
+    ['session_roster_exhausted', 'too many open sessions'],
+    ['idempotency_key_conflict', 'requestId was reused for a different session request'],
+    ['roster_claim_superseded', 'try again'],
+  ])('maps %s to the mobile 409 response', async (code, message) => {
+    const { client } = createMobileSessionHrcClient(() => {
+      throw summonRefusal(code, { scopeRef: BASE_SCOPE_REF })
+    })
+    const errorLog = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await withMobileSessionServer(async ({ post, json }) => {
+        const response = await post()
+        expect(response.status).toBe(409)
+        expect(await json(response)).toEqual({ ok: false, requestId: REQUEST_ID, code, message })
+        expect(errorLog).toHaveBeenCalledTimes(code === 'idempotency_key_conflict' ? 1 : 0)
+      }, client)
+    } finally {
+      errorLog.mockRestore()
+    }
+  })
+
+  test('successor_provision_conflict keeps its own message and detail', async () => {
+    const { client } = createMobileSessionHrcClient(() => {
+      throw summonRefusal('successor_provision_conflict', { runtimeId: 'rt-live' })
+    })
+    await withMobileSessionServer(async ({ post, json }) => {
+      const response = await post()
       expect(response.status).toBe(409)
       expect(await json(response)).toEqual({
         ok: false,
         requestId: REQUEST_ID,
-        code: HrcErrorCode.SESSION_SCOPE_OCCUPIED,
-        message: 'that scope is already open',
+        code: 'successor_provision_conflict',
+        message: 'HRC detail for successor_provision_conflict',
+        detail: { runtimeId: 'rt-live' },
+      })
+    }, client)
+  })
+
+  // A 4xx tells the phone that nothing started, so its next press is a new request.
+  // A start that may have happened must therefore never answer one.
+  test.each([
+    ['declaration_invalid', 422, 422],
+    ['runtime_unavailable', 503, 503],
+    ['malformed_request', 409, 400],
+    ['invalid_input', 400, 400],
+    ['a_code_from_later', 409, 502],
+  ])("%s (HRC %i) reaches the phone as %i with HRC's own detail", async (code, hrc, status) => {
+    const { client } = createMobileSessionHrcClient(() => {
+      throw summonRefusal(code, { source: 'test' }, hrc)
+    })
+    await withMobileSessionServer(async ({ post, json }) => {
+      const response = await post()
+      expect(response.status).toBe(status)
+      expect(await json(response)).toEqual({
+        error: { code, message: `HRC detail for ${code}`, details: { source: 'test' } },
       })
     }, client)
   })
@@ -424,7 +252,7 @@ describe('POST /v1/mobile/sessions', () => {
     ['   ', 'taskId must be a non-empty string'],
     [7, 'taskId must be a non-empty string'],
   ] as const)('rejects the malformed task token %p before calling HRC', async (taskId, message) => {
-    const { client, starts } = createMobileSessionHrcClient()
+    const { client, summons } = createMobileSessionHrcClient()
     await withMobileSessionServer(async ({ post, json }) => {
       const response = await post({ taskId })
       expect(response.status).toBe(400)
@@ -435,38 +263,8 @@ describe('POST /v1/mobile/sessions', () => {
         error: { code: 'malformed_request', details: { field: 'taskId' } },
       })
       if (message !== undefined) expect(body.error.message).toContain(message)
-      expect(starts.length).toBe(0)
+      expect(summons.length).toBe(0)
     }, client)
-  })
-
-  test.each([
-    [HrcErrorCode.SESSION_ROSTER_EXHAUSTED, 'too many open sessions'],
-    [HrcErrorCode.IDEMPOTENCY_KEY_CONFLICT, 'requestId was reused for a different session request'],
-    [HrcErrorCode.ROSTER_CLAIM_SUPERSEDED, 'try again'],
-  ] as const)('maps %s to the mobile 409 response', async (code, message) => {
-    const { client } = createMobileSessionHrcClient({
-      startError: new HrcDomainError(code, `HRC detail for ${code}`, { source: 'test' }),
-    })
-    const errorLog = spyOn(console, 'error').mockImplementation(() => {})
-
-    try {
-      await withMobileSessionServer(async ({ post, json }) => {
-        const response = await post()
-
-        expect(response.status).toBe(409)
-        expect(await json(response)).toEqual({
-          ok: false,
-          requestId: REQUEST_ID,
-          code,
-          message,
-        })
-        expect(errorLog).toHaveBeenCalledTimes(
-          code === HrcErrorCode.IDEMPOTENCY_KEY_CONFLICT ? 1 : 0
-        )
-      }, client)
-    } finally {
-      errorLog.mockRestore()
-    }
   })
 
   test.each([
@@ -475,7 +273,7 @@ describe('POST /v1/mobile/sessions', () => {
   ] as const)(
     'rejects an invalid %s scope token before calling HRC',
     async (_field, scope, reason) => {
-      const { client, starts } = createMobileSessionHrcClient()
+      const { client, summons } = createMobileSessionHrcClient()
 
       await withMobileSessionServer(async ({ post, json }) => {
         const response = await post(scope)
@@ -486,7 +284,7 @@ describe('POST /v1/mobile/sessions', () => {
         }>(response)
         expect(body.error.code).toBe('malformed_request')
         expect(body.error.message).toContain(reason)
-        expect(starts.length).toBe(0)
+        expect(summons.length).toBe(0)
       }, client)
     }
   )

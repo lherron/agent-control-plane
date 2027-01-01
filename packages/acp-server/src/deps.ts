@@ -172,6 +172,7 @@ export type AcpHrcClient = Pick<
   | 'resolveRuntimeIntent'
   | 'sendInFlightInput'
   | 'startRuntime'
+  | 'summonSeat'
   // T-13271: Lance's c2 answers steer (card contract rev 5.2).
   | 'steer'
   | 'tailEvents'
@@ -236,11 +237,6 @@ export type AcpHrcClient = Pick<
   getActiveRunContribution(inputApplicationId: string): Promise<HrcActiveRunContributionResponse>
 }
 
-export type HrcAgentSources = {
-  agentsRoot?: string | undefined
-  aspHome?: string | undefined
-}
-
 export interface AcpServerDeps {
   fitkit?: FitkitSnapshotService | undefined
   seatRestartCall?: SeatRestartCall | undefined
@@ -265,13 +261,6 @@ export interface AcpServerDeps {
   hrcRoutes?: import('./hrc-route-reader.js').HrcRouteReader | undefined
   /** T-12207: C2 mobile cards host config; the routes answer home_unavailable without it. */
   c2?: AcpC2Config | undefined
-  /**
-   * T-08572: caller agent-source context for HRC declaration resolution
-   * (ASP_AGENTS_ROOT/ASP_HOME from the acp-server launcher env). Attached only
-   * where the real launcher wires runtimeResolver; test/dev modes leave it
-   * undefined. Keys with unset or empty env values are omitted.
-   */
-  hrcAgentSources?: HrcAgentSources | undefined
   /**
    * T-08598: daemon placement fetch (`POST /v1/placements/resolve`) used by
    * the real launcher resolvers and the bundle-rebuild paths. Attached where

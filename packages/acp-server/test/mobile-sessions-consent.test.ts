@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { HrcDomainError } from 'hrc-core'
 import {
   BASE_SCOPE_REF,
   BASE_SESSION_REF,
   REQUEST_ID,
   createMobileSessionHrcClient,
+  summonRefusal,
   withMobileSessionServer,
 } from './fixtures/mobile-session-creation.js'
 
@@ -12,7 +12,7 @@ describe('mobile alternate scope consent (T-13458)', () => {
   test.each(['primary', 'minisvc'])(
     'requires confirmation for %s and preserves exact approval',
     async (taskId) => {
-      const { client, starts } = createMobileSessionHrcClient()
+      const { client, summons } = createMobileSessionHrcClient()
       await withMobileSessionServer(async ({ post }) => {
         for (const confirmedTaskId of [undefined, `${taskId}-nova`]) {
           const response = await post({
@@ -24,13 +24,12 @@ describe('mobile alternate scope consent (T-13458)', () => {
             },
           })
           expect(response.status).toBe(200)
-          expect(starts.at(-1)).toMatchObject({
-            conflictPolicy: 'confirm',
-            baseSessionRef: `agent:mable:project:hrc-runtime:task:${taskId}/lane:main`,
+          expect(summons.at(-1)).toMatchObject({
+            session_ref: `agent:mable:project:hrc-runtime:task:${taskId}/lane:main`,
+            confirm: true,
           })
-          expect((starts.at(-1) as unknown as Record<string, unknown>)['confirmedTaskId']).toBe(
-            confirmedTaskId
-          )
+          expect(summons.at(-1)?.confirmed_task_id).toBe(confirmedTaskId)
+          expect(summons.at(-1)).not.toHaveProperty('fresh')
         }
       }, client)
     }
@@ -48,21 +47,20 @@ describe('mobile alternate scope consent (T-13458)', () => {
         isLive: true,
       },
     }
-    const { client, starts } = createMobileSessionHrcClient({
-      startError: new HrcDomainError('session_scope_confirmation_required', 'confirm alternate', {
-        scopeConfirmation,
-      }),
+    const { client, summons } = createMobileSessionHrcClient(() => {
+      throw summonRefusal('session_scope_confirmation_required', { scopeConfirmation })
     })
     await withMobileSessionServer(async ({ post, json }) => {
       const response = await post({ scopeConfirmation: { mode: 'require' } })
       expect(response.status).toBe(409)
-      expect(await json(response)).toMatchObject({
+      expect(await json(response)).toEqual({
         ok: false,
         requestId: REQUEST_ID,
         code: 'session_scope_confirmation_required',
+        message: 'confirm the alternate scope before creating a session',
         detail: { scopeConfirmation },
       })
-      expect(starts).toHaveLength(1)
+      expect(summons).toHaveLength(1)
     }, client)
   })
 
@@ -80,8 +78,7 @@ describe('mobile alternate scope consent (T-13458)', () => {
     await withMobileSessionServer(async ({ post }) => {
       const response = await post(extra)
       expect(response.status).toBe(400)
-      expect(fixture.resolveCalls).toHaveLength(0)
-      expect(fixture.starts).toHaveLength(0)
+      expect(fixture.summons).toHaveLength(0)
     }, fixture.client)
   })
 })

@@ -1,14 +1,5 @@
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
 import { writeLogLine } from 'acp-core'
-import {
-  messageWithImages,
-  renderImageMessage,
-  resolveUploadedImagePaths,
-} from '../c2/message-images.js'
-import { ThreadRequestError } from '../c2/thread-records.js'
-import { formatSessionIdentityHandle } from './shared.js'
-
 import {
   buildScopeRef,
   formatSessionRef,
@@ -17,19 +8,13 @@ import {
   validateToken,
 } from 'agent-scope'
 import { HrcDomainError, HrcErrorCode } from 'hrc-core'
-import type {
-  DeclarationRunMode,
-  HrcRuntimeIntent,
-  ResolveRuntimeIntentRequest,
-  ResolveRuntimeIntentResponse,
-  ResolvedDeclarationAgentSources,
-  RestartStyle,
-  StartRuntimeRequest,
-} from 'hrc-core'
+import type { StartRuntimeResponse, SummonSeatRequest } from 'hrc-core'
 
+import { messageWithImages, resolveUploadedImagePaths } from '../c2/message-images.js'
+import { ThreadRequestError } from '../c2/thread-records.js'
 import { json } from '../http.js'
-import { resolveLaunchIntent } from '../launch-role-scoped.js'
 import {
+  isRecord,
   parseJsonBody,
   readOptionalTrimmedStringField,
   requireRecord,
@@ -37,13 +22,14 @@ import {
 } from '../parsers/body.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { handleForcePrimary, parseMobileForce } from './mobile-force-primary.js'
+import { initialPromptDelivery, parseMobileInitialPrompt } from './mobile-initial-prompt.js'
 import {
-  claimStartPrompt,
-  deliverMobileInitialPrompt,
-  parseMobileInitialPrompt,
-} from './mobile-initial-prompt.js'
-import { parseMobileProvision, unpreservedProvision } from './mobile-provision.js'
+  type MobileProvision,
+  parseMobileProvision,
+  unpreservedProvision,
+} from './mobile-provision.js'
 import { restartRefusal } from './mobile-sessions-restart.js'
+import { formatSessionIdentityHandle } from './shared.js'
 
 const IDEMPOTENCY_KEY_PREFIX = 'acp-mobile-session:v1:'
 const DEFAULT_MOBILE_TASK_ID = 'primary'
@@ -61,7 +47,6 @@ const ALLOWED_FIELDS = new Set([
   'initialPrompt',
   'imageUploadIds',
 ])
-const MOBILE_RESTART_STYLE: RestartStyle = 'reuse_pty'
 
 /**
  * The quick-pick lanes the mobile roster owns. Pressing one of these means
@@ -159,128 +144,37 @@ function parseScopeConfirmation(
   return { mode: 'require' }
 }
 
-export type MobileSessionConflictPolicy = 'suffix' | 'reject'
-
 /**
- * Quick-pick roster lanes keep the suffix family; anything the operator typed
- * by hand — including the pinned `hrcdev` lane — names ONE exact scope, so it
- * claims that scope or is refused. There is no next slot to walk and no reuse
- * of somebody else's live conversation.
+ * Which seat HRC may claim. A build that asks for confirmation gets a proposal
+ * when its seat is taken. An older build gets the first free seat of the
+ * roster. A task the operator typed is that one seat or a refusal.
  */
-export function resolveMobileConflictPolicy(taskId: string): MobileSessionConflictPolicy {
-  return ROSTER_MOBILE_TASK_IDS.has(taskId) ? 'suffix' : 'reject'
-}
-
-/**
- * ACP names the scope and nothing else: `summonIntent: 'implicit'` leaves HRC
- * to resolve where that scope lives from policy and registry state, so no node
- * assertion crosses this boundary in either shape.
- */
-export function buildMobileStartRequest(input: {
-  conflictPolicy: MobileSessionConflictPolicy
-  sessionRef: string
-  runtimeIntent: HrcRuntimeIntent
-  initialPrompt?: string | undefined
-  idempotencyKey: string
-  scopeConfirmation?: MobileScopeConfirmation | undefined
-  localOnly?: boolean | undefined
-}): StartRuntimeRequest {
-  const intent = claimStartPrompt(input.runtimeIntent, input.initialPrompt)
-  const localOnly = input.localOnly ? { localOnly: true } : {}
-  if (input.conflictPolicy === 'suffix') {
-    return {
-      baseSessionRef: input.sessionRef,
-      ...intent,
-      conflictPolicy: input.scopeConfirmation === undefined ? 'suffix' : 'confirm',
-      ...(input.scopeConfirmation?.confirmedTaskId !== undefined
-        ? { confirmedTaskId: input.scopeConfirmation.confirmedTaskId }
-        : {}),
-      summonIntent: 'implicit',
-      idempotencyKey: input.idempotencyKey,
-      restartStyle: MOBILE_RESTART_STYLE,
-      ...localOnly,
-    }
-  }
+function seatChoice(
+  taskId: string,
+  confirmation: MobileScopeConfirmation | undefined
+): Pick<SummonSeatRequest, 'fresh' | 'confirm' | 'confirmed_task_id'> {
+  if (confirmation === undefined) return ROSTER_MOBILE_TASK_IDS.has(taskId) ? { fresh: true } : {}
   return {
-    sessionRef: input.sessionRef,
-    ...intent,
-    conflictPolicy: 'reject',
-    summonIntent: 'implicit',
-    idempotencyKey: input.idempotencyKey,
-    restartStyle: MOBILE_RESTART_STYLE,
-    ...localOnly,
+    confirm: true,
+    ...(confirmation.confirmedTaskId !== undefined
+      ? { confirmed_task_id: confirmation.confirmedTaskId }
+      : {}),
   }
 }
 
-/**
- * T-08572 bounded pre-start branch: any declaration-resolution rejection sends
- * no claim or start request. Typed HRC rejections keep the HRC status, code
- * and detail, labelled with the declaration stage. Untyped rejections keep
- * today's projection without the label.
- */
-function declarationFailure(error: unknown, requestId: string): unknown {
-  if (error instanceof HrcDomainError) {
-    return new HrcDomainError(error.code, error.message, {
-      ...error.detail,
-      stage: 'declaration',
-      attemptState: 'not_claimed',
-      requestId,
-    })
-  }
-  return error
+/** Summon wraps the start route's own detail; installed phones read it unwrapped. */
+function unwrapSummonError(error: HrcDomainError): HrcDomainError {
+  if (!('hrc_code' in error.detail)) return error
+  const own = error.detail['detail']
+  return new HrcDomainError(error.code, error.message, isRecord(own) ? own : {}, error.httpStatus)
 }
 
-function realpathOrNull(path: string): string | null {
-  try {
-    return realpathSync(path)
-  } catch {
-    return null
-  }
-}
-
-/**
- * T-08572 non-substitution assertion on the producer's single-provenance echo:
- * provenance must be caller-side, every sent key must echo the same directory
- * by realpath (never raw strings), and the intent placement agentRoot must be
- * the base agentRoot. Fails closed before the start request as internal_error
- * with no attempt-state label.
- */
-function assertDeclarationProvenance(input: {
-  sentAgentSources: { agentsRoot?: string | undefined; aspHome?: string | undefined } | undefined
-  agentSources: ResolvedDeclarationAgentSources | undefined
-  sentAgentRoot: string
-  intentAgentRoot: unknown
-}): void {
-  const fail = (reason: string): never => {
-    throw new HrcDomainError(
-      HrcErrorCode.INTERNAL_ERROR,
-      `HRC declaration echo mismatch: ${reason}`,
-      {
-        reason,
-      }
-    )
-  }
-  const provenance = input.agentSources?.provenance
-  if (provenance !== 'caller-agent-root' && provenance !== 'caller') {
-    fail(`provenance ${provenance ?? 'missing'}`)
-  }
-  for (const key of ['agentsRoot', 'aspHome'] as const) {
-    const sent = input.sentAgentSources?.[key]
-    if (sent === undefined) continue
-    const echoed = input.agentSources?.[key]
-    if (typeof echoed !== 'string') fail(`echo missing ${key}`)
-    const sentReal = realpathOrNull(sent)
-    const echoedReal = typeof echoed === 'string' ? realpathOrNull(echoed) : null
-    if (sentReal === null || echoedReal === null || sentReal !== echoedReal) {
-      fail(`echo substituted ${key}`)
-    }
-  }
-  const sentRootReal = realpathOrNull(input.sentAgentRoot)
-  const intentRootReal =
-    typeof input.intentAgentRoot === 'string' ? realpathOrNull(input.intentAgentRoot) : null
-  if (sentRootReal === null || intentRootReal === null || sentRootReal !== intentRootReal) {
-    fail('intent agentRoot')
-  }
+/** The seat started without its message: the start route's answer is in the refusal. */
+function startedWithoutMessage(error: HrcDomainError): StartRuntimeResponse | undefined {
+  const { code }: { code: string } = error
+  return code === 'initial_message_undelivered'
+    ? (error.detail['claimResult'] as StartRuntimeResponse)
+    : undefined
 }
 
 function isMobileSessionErrorCode(code: string): code is MobileSessionErrorCode {
@@ -295,24 +189,20 @@ function mobileSessionErrorResponse(input: {
   taskId: string
 }): Response | undefined {
   const { code }: { code: string } = input.error
-  if (code === HrcErrorCode.SCOPE_NOT_LOCAL) {
-    return json(
-      {
-        ok: false,
-        requestId: input.requestId,
-        code: 'remote_seat_images_unsupported',
-        message: 'remote_seat_images_unsupported',
-        attemptState: 'not_claimed',
-        detail: input.error.detail,
-      },
-      422
-    )
-  }
   if (code === 'successor_provision_conflict') {
     const refused = restartRefusal(input.error)
     return json({ ...refused.body, requestId: input.requestId }, refused.status)
   }
-  if (!isMobileSessionErrorCode(input.error.code)) return undefined
+  if (!isMobileSessionErrorCode(input.error.code)) {
+    if (input.error.status !== undefined) return undefined
+    // A code this build doesn't know. A 4xx tells the phone that nothing
+    // started, and its next press would be a new request. So only HRC's 400
+    // stays one; any other may have started, and the phone repeats the same one.
+    return json(
+      { error: { code, message: input.error.message, details: input.error.detail } },
+      input.error.httpStatus === 400 ? 400 : 502
+    )
+  }
 
   if (input.error.code === HrcErrorCode.IDEMPOTENCY_KEY_CONFLICT) {
     writeLogLine({
@@ -348,14 +238,12 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
     throw new Error('acp-server hrcClient: no HRC client wired')
   }
 
-  const receivedAt = new Date().toISOString()
   const body = requireRecord(await parseJsonBody(request))
   assertAllowedFields(body)
   const agentId = requireTrimmedStringField(body, 'agentId')
   const projectId = requireTrimmedStringField(body, 'projectId')
   const requestId = requireTrimmedStringField(body, 'requestId')
-  const idempotencyKey = deriveMobileSessionIdempotencyKey(requestId)
-  let initialPrompt = parseMobileInitialPrompt(body)
+  const initialPrompt = parseMobileInitialPrompt(body)
   const taskId = resolveMobileTaskId(body)
   const scopeConfirmation = parseScopeConfirmation(body, taskId)
   const force = parseMobileForce(body)
@@ -371,171 +259,90 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
   // agentId and projectId request fields before any placement or HRC call.
   parseScopeRef(baseScopeRef)
   const baseSession = normalizeSessionRef({ scopeRef: baseScopeRef, laneRef: 'main' })
-  let hasImages = false
-  if ('imageUploadIds' in body) {
-    const confirmed = scopeConfirmation?.confirmedTaskId
-    const scope = confirmed
-      ? buildScopeRef({ agentId, projectId, taskId: confirmed })
-      : baseScopeRef
-    try {
-      if (force !== undefined) {
-        initialPrompt =
-          (await messageWithImages(
-            deps,
-            body,
-            formatSessionRef({ scopeRef: scope, laneRef: 'main' }),
-            initialPrompt ?? ''
-          )) || undefined
-      } else {
-        const paths = resolveUploadedImagePaths(deps, body)
-        hasImages = paths.length > 0
-        if (hasImages) {
-          initialPrompt = renderImageMessage(initialPrompt ?? '', paths) || undefined
-        }
-      }
-    } catch (error) {
-      if (!(error instanceof ThreadRequestError)) throw error
-      return json(
-        {
-          ok: false,
-          requestId,
-          code: error.message,
-          message: error.message,
-          attemptState: 'not_claimed',
-        },
-        error.status
-      )
-    }
+  const sessionRef = formatSessionRef(baseSession)
+  let images: string[] = []
+  let forcePrompt = initialPrompt
+  try {
+    if (force === undefined) images = resolveUploadedImagePaths(deps, body)
+    else
+      forcePrompt =
+        (await messageWithImages(deps, body, sessionRef, initialPrompt ?? '')) || undefined
+  } catch (error) {
+    if (!(error instanceof ThreadRequestError)) throw error
+    return json(
+      {
+        ok: false,
+        requestId,
+        code: error.message,
+        message: error.message,
+        attemptState: 'not_claimed',
+      },
+      error.status
+    )
   }
   if (force !== undefined) {
     return await handleForcePrimary({
       deps,
       force,
       requestId,
-      sessionRef: formatSessionRef(baseSession),
-      initialPrompt,
+      sessionRef,
+      initialPrompt: forcePrompt,
       provision,
     })
   }
 
-  const baseIntent = await resolveLaunchIntent(deps, baseSession)
-  const declarationRequest: ResolveRuntimeIntentRequest = {
-    agentId,
-    agentRoot: baseIntent.placement.agentRoot,
-    ...(baseIntent.placement.projectRoot !== undefined
-      ? { projectRoot: baseIntent.placement.projectRoot }
-      : {}),
-    cwd: baseIntent.placement.cwd as string,
-    runMode: baseIntent.placement.runMode as DeclarationRunMode,
-    interactive: true,
-    preferredMode: 'headless',
-    ...(provision !== undefined ? { provision } : {}),
-    ...(deps.hrcAgentSources !== undefined ? { agentSources: deps.hrcAgentSources } : {}),
-  }
-  let resolved: ResolveRuntimeIntentResponse
-  try {
-    resolved = await deps.hrcClient.resolveRuntimeIntent(declarationRequest)
-  } catch (error) {
-    throw declarationFailure(error, requestId)
-  }
-  const unpreserved =
-    provision === undefined ? [] : unpreservedProvision(provision, resolved.intent.summonDirectives)
-  if (unpreserved.length > 0) {
-    throw new HrcDomainError(
-      HrcErrorCode.INTERNAL_ERROR,
-      `HRC did not preserve the requested ${unpreserved.join(' and ')} directive`,
-      { unpreserved }
-    )
-  }
-  for (const warning of resolved.declaration.warnings) {
-    writeLogLine({
-      level: 'warn',
-      component: 'mobile',
-      event: 'mobile.session.declaration_warning',
-      data: { requestId, warning },
-    })
-  }
-  assertDeclarationProvenance({
-    sentAgentSources: deps.hrcAgentSources,
-    agentSources: resolved.declaration.agentSources,
-    sentAgentRoot: baseIntent.placement.agentRoot,
-    intentAgentRoot: (resolved.intent.placement as { agentRoot?: unknown } | undefined)?.agentRoot,
-  })
-  const runtimeIntent = {
-    ...baseIntent,
-    harness: resolved.intent.harness,
-    execution: resolved.intent.execution,
-    ...(provision?.harness !== undefined && resolved.intent.selection !== undefined
-      ? { selection: resolved.intent.selection }
-      : {}),
-    ...(provision !== undefined && resolved.intent.provision !== undefined
-      ? { provision: resolved.intent.provision }
-      : {}),
-    ...(provision !== undefined && resolved.intent.summonDirectives !== undefined
-      ? { summonDirectives: resolved.intent.summonDirectives }
-      : {}),
-    ...(viewerWindow !== undefined ? { presentation: { viewerWindow } } : {}),
-  }
-
-  const conflictPolicy = resolveMobileConflictPolicy(taskId)
-
-  try {
-    const started = await deps.hrcClient.startRuntime(
-      buildMobileStartRequest({
-        conflictPolicy,
-        scopeConfirmation,
-        sessionRef: formatSessionRef(baseSession),
-        runtimeIntent,
-        initialPrompt,
-        idempotencyKey,
-        ...(hasImages ? { localOnly: true } : {}),
-      })
-    )
-    // Both claim-and-start shapes report the scope they actually claimed; the
-    // response DTO is projected from that claim, never from what ACP asked for.
-    if (started.claim === undefined) {
-      throw new Error(`HRC ${conflictPolicy} start response did not include the claimed session`)
-    }
-
+  const answer = (
+    started: StartRuntimeResponse,
+    applied?: MobileProvision | undefined
+  ): Response => {
+    // The seat HRC claimed, never the one ACP asked for.
+    const { claim } = started
+    if (claim === undefined)
+      throw new Error('HRC summon answer did not include the claimed session')
     return json({
-      claimedScope: formatSessionIdentityHandle(started.claim.scopeRef, started.claim.identity),
-      sessionRef: started.claim.sessionRef,
+      claimedScope: formatSessionIdentityHandle(claim.scopeRef, claim.identity),
+      sessionRef: claim.sessionRef,
       hostSessionId: started.hostSessionId,
       runtimeId: started.runtimeId,
       status: started.status,
-      replayed: started.claim.replayed,
-      ...(provision !== undefined && resolved.intent.summonDirectives !== undefined
-        ? { summonDirectives: resolved.intent.summonDirectives }
-        : {}),
-      ...(initialPrompt !== undefined
-        ? {
-            initialPrompt: await deliverMobileInitialPrompt({
-              deps,
-              hrc: deps.hrcClient,
-              initialPrompt,
-              requestId,
-              receivedAt,
-              idempotencyKey,
-              sessionRef: started.claim.sessionRef,
-              hostSessionId: started.hostSessionId,
-              runtimeId: started.runtimeId,
-              replayed: started.claim.replayed,
-              startResult: started.initialPrompt,
-            }),
-          }
+      replayed: claim.replayed,
+      ...(applied !== undefined ? { summonDirectives: applied } : {}),
+      ...(initialPrompt !== undefined || images.length > 0
+        ? { initialPrompt: initialPromptDelivery(started.initialPrompt) }
         : {}),
     })
-  } catch (error) {
-    if (error instanceof HrcDomainError) {
-      const mapped = mobileSessionErrorResponse({
-        error,
-        requestId,
-        agentId,
-        projectId,
-        taskId,
+  }
+
+  try {
+    const summoned = await deps.hrcClient.summonSeat({
+      session_ref: sessionRef,
+      request_id: deriveMobileSessionIdempotencyKey(requestId),
+      ...seatChoice(taskId, scopeConfirmation),
+      ...(initialPrompt !== undefined ? { body: initialPrompt } : {}),
+      ...(images.length > 0 ? { images } : {}),
+      ...(provision !== undefined
+        ? { provision: provision as SummonSeatRequest['provision'] }
+        : {}),
+      ...(viewerWindow !== undefined ? { viewer_window: viewerWindow } : {}),
+    })
+    const applied = summoned.summon_directives as MobileProvision | undefined
+    const unpreserved = provision === undefined ? [] : unpreservedProvision(provision, applied)
+    if (unpreserved.length > 0) {
+      writeLogLine({
+        level: 'warn',
+        component: 'mobile',
+        event: 'mobile.session.directives_not_preserved',
+        data: { requestId, sessionRef: summoned.session_ref, requested: provision, applied },
       })
-      if (mapped !== undefined) return mapped
     }
+    return answer(summoned.hrc, applied)
+  } catch (caught) {
+    if (!(caught instanceof HrcDomainError)) throw caught
+    const started = startedWithoutMessage(caught)
+    if (started !== undefined) return answer(started)
+    const error = unwrapSummonError(caught)
+    const mapped = mobileSessionErrorResponse({ error, requestId, agentId, projectId, taskId })
+    if (mapped !== undefined) return mapped
     throw error
   }
 }
