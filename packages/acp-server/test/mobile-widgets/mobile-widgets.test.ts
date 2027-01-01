@@ -925,6 +925,87 @@ describe('ACP widgets adapter over the kernel module (T-18459)', () => {
     }
   })
 
+  test('Hub retries a change whose read fails once, and delivers it exactly once', async () => {
+    const fake = makeFakeWidgetsClient()
+    await fake.client.put({ body: { widgetId: 'w-retry', html: '<p>r</p>' } })
+    let failNext = false
+    const flaky: WidgetsClient = {
+      ...fake.client,
+      async get(widgetId, version) {
+        if (failNext) {
+          failNext = false
+          throw new SeatRestartRefusal('unavailable', 'slow read', { status: 503 })
+        }
+        return fake.client.get(widgetId, version)
+      },
+    }
+    const hub = new WidgetEventHub(flaky)
+    const events: Array<{ type: string; revision: number }> = []
+    hub.subscribe((event) => {
+      events.push({ type: event.type, revision: 'revision' in event ? event.revision : -1 })
+    })
+    await hub.sync()
+    expect(events.filter((e) => e.type === 'widget.updated').length).toBe(1)
+    failNext = true
+    await fake.client.state('w-retry', { ops: [{ op: 'set', path: ['n'], value: 1 }] })
+    await hub.sync()
+    expect(events.filter((e) => e.type === 'widget.state').length).toBe(0)
+    await hub.sync()
+    expect(events.filter((e) => e.type === 'widget.state').length).toBe(1)
+    await hub.sync()
+    expect(events.filter((e) => e.type === 'widget.state').length).toBe(1)
+    hub.stop()
+  })
+
+  test('A held subscription sees its snapshot before any newer event', async () => {
+    const fake = makeFakeHrc()
+    const { req, deps } = makeTestServer({ hrcClient: fake.hrcClient })
+    await req('POST', '/v1/mobile/widgets', { widgetId: 'w-order', html: '<p>v1</p>' })
+
+    // Delay the first snapshot read, capturing revision 1 as the module saw it.
+    const client = deps.widgetsClient
+    const realGet = client.get.bind(client)
+    let releaseGet: (() => void) | undefined
+    let captured: Awaited<ReturnType<typeof realGet>> | undefined
+    client.get = async (widgetId: string, version?: number) => {
+      if (widgetId === 'w-order' && captured === undefined) {
+        captured = await realGet(widgetId, version)
+        await new Promise<void>((resolve) => {
+          releaseGet = resolve
+        })
+        return captured
+      }
+      return realGet(widgetId, version)
+    }
+
+    const match = parseMobileRouteKind('/v1/mobile/widgets/stream')
+    if (!match) throw new Error('expected widgets route match')
+    const frames: Array<Record<string, unknown>> = []
+    const ws: MobileWebSocketLike = {
+      data: buildMobileUpgradeData(deps, 'http://127.0.0.1:18470/v1/mobile/widgets/stream', match),
+      send(msg: string) {
+        frames.push(JSON.parse(msg) as Record<string, unknown>)
+        return msg.length
+      },
+      close() {},
+    }
+    handleMobileWebSocketMessage(
+      ws,
+      JSON.stringify({ type: 'widget.subscribe', id: 'sub-order', widgetId: 'w-order' })
+    )
+    // While the snapshot is held, the widget moves to revision 2.
+    await req('PUT', '/v1/mobile/widgets/w-order/html', { html: '<p>v2</p>' })
+    await deps.widgetHub.sync()
+    releaseGet?.()
+    await tick()
+    const subFrames = frames.filter((f) => f['id'] === 'sub-order')
+    expect(subFrames[0]?.['type']).toBe('widget.snapshot')
+    expect(subFrames[1]?.['type']).toBe('widget.updated')
+    expect(subFrames[1]?.['revision']).toBe(2)
+    client.get = realGet
+    closeMobileWebSocket(ws)
+  })
+
   test('Bearer auth gate admits loopback & paired mobile device, refuses unpaired remote peer', async () => {
     const { req, auth, cleanup } = makeTestServer({ enforceAuth: true })
     try {

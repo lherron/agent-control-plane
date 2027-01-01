@@ -5,7 +5,7 @@ import {
   resolveTargetSessionRef,
 } from 'acp-state-store'
 
-import { SeatRestartRefusal, SeatRestartUnanswered } from '../kernel-client.js'
+import { SeatRestartRefusal, SeatRestartUnanswered, effectUnknown } from '../kernel-client.js'
 import {
   WidgetsUnavailableError,
   isKernelConnectFailure,
@@ -214,6 +214,17 @@ export const handlePostMobileWidgetError: RouteHandler = async (context) => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** The idempotency key the module derives from this request body, if any. */
+function sendKeyFromBody(widgetId: string, body: Record<string, unknown>): string | undefined {
+  if (typeof body['idempotencyKey'] === 'string' && body['idempotencyKey'].trim()) {
+    return body['idempotencyKey'].trim()
+  }
+  if (typeof body['requestId'] === 'string' && body['requestId']) {
+    return `widget:${widgetId}:${body['requestId']}`
+  }
+  return undefined
+}
+
 export const handleSendMobileWidget: RouteHandler = async (context) => {
   try {
     const widgetId = context.params['id'] ?? ''
@@ -295,6 +306,37 @@ export const handleSendMobileWidget: RouteHandler = async (context) => {
           ok: false,
           state: 'failed',
           error: 'kernel unreachable; send was not started',
+          ...withRequest,
+        })
+      }
+      if (effectUnknown(error)) {
+        // The kernel may already have accepted the send and steered the
+        // seat: never answer failed. A settled read for the request's key
+        // answers instead; anything else is uncertain, as below.
+        const key = sendKeyFromBody(widgetId, body)
+        if (key) {
+          try {
+            const result = await context.deps.widgetsClient.sendResult(key)
+            if (result.state !== 'pending') {
+              return json({
+                ok: result.state === 'resolved',
+                state: result.state,
+                idempotencyKey: result.idempotencyKey,
+                receipt: result.receipt,
+                error: result.error,
+                ...withRequest,
+              })
+            }
+          } catch {
+            // The outcome stays unread: uncertain.
+          }
+        }
+        return json({
+          ok: false,
+          state: 'unknown',
+          ...(key ? { idempotencyKey: key } : {}),
+          receipt: null,
+          error: 'send outcome is uncertain',
           ...withRequest,
         })
       }
