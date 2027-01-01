@@ -1,6 +1,7 @@
 import { expect } from 'bun:test'
-import { waitForFakePage } from './app-acp-fixture.test.js'
 
+import type { WorkClient } from '@wrkq/client'
+import { openInterfaceStore } from 'acp-interface-store'
 import { GatewayDiscordApp } from '../app.js'
 
 type FakeDiscordFile = {
@@ -147,12 +148,12 @@ export type LiveProgressHarness = {
   client: FakeClient
   eventRequests: URL[]
   interfaceMessages: unknown[]
-  cancelledRunIds: string[]
   /** T-12177: POST /v1/interface/ledger-inputs/:envelopeId/cancel calls. */
   ledgerCancels: Array<{ envelopeId: string; body: Record<string, unknown> }>
   emit: (event: Record<string, unknown>) => void
   closeEvents: () => void
-  enqueueDelivery: (text: string) => void
+  /** The seat's answer in the room, as the ledger egress hands it to Discord. */
+  reply: (text: string) => Promise<void>
   inboundMessage: () => never
   webhook: () => FakeWebhook
 }
@@ -172,7 +173,6 @@ export function createLiveProgressHarness(
     interfaceMessageResponse?: (ingressCount: number) => Record<string, unknown>
     beforeInterfaceMessageResponse?: () => Promise<void>
     typingRefreshMs?: number
-    ledgerHumanEgress?: ConstructorParameters<typeof GatewayDiscordApp>[0]['ledgerHumanEgress']
     ledgerCancelResponse?: (envelopeId: string) => Response | Promise<Response>
   } = {}
 ): LiveProgressHarness {
@@ -182,10 +182,8 @@ export function createLiveProgressHarness(
 
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
   const pendingEvents: string[] = []
-  const deliveries: unknown[] = []
   const eventRequests: URL[] = []
   const interfaceMessages: unknown[] = []
-  const cancelledRunIds: string[] = []
   const ledgerCancels: LiveProgressHarness['ledgerCancels'] = []
   let ingressCount = 0
 
@@ -233,10 +231,12 @@ export function createLiveProgressHarness(
       await options.beforeInterfaceMessageResponse?.()
       return Response.json(
         options.interfaceMessageResponse?.(ingressCount) ?? {
-          inputAttemptId: 'ia_live_progress',
-          runId: ingressCount === 1 ? 'run_live_progress' : `run_live_progress_${ingressCount}`,
-          hostSessionId: 'hsid_live_progress',
-          generation: 7,
+          currentState: {
+            delivery: 'collaboration_ledger',
+            roomUuid: 'room_live_progress',
+            roomKey: 'R-00001',
+            envelopeId: `EN-${ingressCount}`,
+          },
         },
         { status: 201 }
       )
@@ -256,65 +256,6 @@ export function createLiveProgressHarness(
         (await options.ledgerCancelResponse?.(envelopeId)) ??
         Response.json({ outcome: 'interrupted', node: 'max3', runtimeId: 'rt_live_progress' })
       )
-    }
-
-    const cancelMatch = url.pathname.match(/^\/v1\/runs\/([^/]+)\/cancel$/)
-    if (cancelMatch !== null) {
-      expect(request.method).toBe('POST')
-      cancelledRunIds.push(decodeURIComponent(cancelMatch[1] ?? ''))
-      return Response.json({
-        run: {
-          runId: decodeURIComponent(cancelMatch[1] ?? ''),
-          status: 'cancelled',
-        },
-      })
-    }
-
-    if (url.pathname.startsWith('/v1/runs/')) {
-      const runId = decodeURIComponent(url.pathname.slice('/v1/runs/'.length))
-      const hrcRunId =
-        runId === 'run_live_progress'
-          ? 'hrc_run_live_progress'
-          : `hrc_${runId.replace(/^run_/, 'run_')}`
-
-      if (runId === 'run_queued_future') {
-        return Response.json({
-          run: {
-            runId,
-            status: 'queued',
-            hrcRunId: null,
-            hostSessionId: 'hsid_live_progress',
-            runtimeId: null,
-            generation: 7,
-          },
-          queue: { status: 'queued', seq: 1 },
-        })
-      }
-
-      if (runId === 'run_remote_acp') {
-        return Response.json({
-          run: {
-            runId,
-            status: 'running',
-            transport: 'federated-message',
-            hrcRunId: null,
-            hostSessionId: null,
-            runtimeId: null,
-            generation: null,
-          },
-        })
-      }
-
-      return Response.json({
-        run: {
-          runId,
-          status: 'running',
-          hrcRunId,
-          hostSessionId: 'hsid_live_progress',
-          runtimeId: 'rt_live_progress',
-          generation: 7,
-        },
-      })
     }
 
     if (url.pathname === '/v1/session-refs/events') {
@@ -339,20 +280,6 @@ export function createLiveProgressHarness(
       })
     }
 
-    if (url.pathname === '/v1/gateway/discord_prod/deliveries/stream') {
-      await waitForFakePage(request, () => deliveries.length > 0)
-      const drained = deliveries.splice(0)
-      return Response.json({ deliveries: drained, nextCursor: null })
-    }
-
-    if (url.pathname === '/v1/gateway/deliveries/dr_live_progress/ack') {
-      return Response.json({})
-    }
-
-    if (url.pathname === '/v1/gateway/deliveries/dr_live_progress/fail') {
-      return Response.json({})
-    }
-
     return new Response('not found', { status: 404 })
   }
 
@@ -362,9 +289,11 @@ export function createLiveProgressHarness(
     client: client as never,
     fetchImpl,
     ...(options.typingRefreshMs !== undefined ? { typingRefreshMs: options.typingRefreshMs } : {}),
-    ...(options.ledgerHumanEgress !== undefined
-      ? { ledgerHumanEgress: options.ledgerHumanEgress }
-      : {}),
+    // The app is never started, so it makes no wrkq call.
+    ledgerHumanEgress: {
+      client: {} as WorkClient,
+      store: openInterfaceStore({ dbPath: ':memory:' }),
+    },
     dashboardSnapshotImpl: async () => ({
       type: 'dashboard_snapshot',
       cursors: { lastHrcSeq: LIVE_PROGRESS_HRC_TAIL },
@@ -378,7 +307,6 @@ export function createLiveProgressHarness(
     client,
     eventRequests,
     interfaceMessages,
-    cancelledRunIds,
     ledgerCancels,
     emit: (event) =>
       enqueue(
@@ -392,8 +320,23 @@ export function createLiveProgressHarness(
       streamController?.close()
       streamController = undefined
     },
-    enqueueDelivery: (text) => {
-      deliveries.push(finalDeliveryBody(text))
+    reply: async (text) => {
+      const { ledger } = app as unknown as {
+        ledger: { sendLedgerEnvelopeSink(sink: unknown): Promise<unknown> }
+      }
+      await ledger.sendLedgerEnvelopeSink({
+        kind: 'human-notice',
+        channelId: channel.id,
+        payload: { content: text, username: 'smokey' },
+        envelope: {
+          id: 'EN-90001',
+          messageSeq: 90001,
+          roomKey: 'R-00001',
+          createdAt: new Date().toISOString(),
+          from: { principalRef: 'agent:smokey' },
+        },
+        route: { roomUuid: 'room_live_progress', bindingId: 'ifb_live_progress' },
+      })
     },
     inboundMessage: () =>
       ({
@@ -456,30 +399,6 @@ export function toolEnd(seq: number, toolUseId: string, toolName: string): Recor
     toolName,
     result: { content: [{ type: 'text', text: 'ok' }] },
   })
-}
-
-export function finalDeliveryBody(text: string) {
-  return {
-    deliveryRequestId: 'dr_live_progress',
-    gatewayId: 'discord_prod',
-    bindingId: 'ifb_live_progress',
-    sessionRef: {
-      scopeRef: 'agent:smokey:project:agent-spaces',
-      laneRef: 'main',
-    },
-    scopeRef: 'agent:smokey:project:agent-spaces',
-    laneRef: 'main',
-    runId: 'run_live_progress',
-    conversationRef: 'channel:chan_live_progress',
-    replyToMessageRef: 'discord:message:msg_live_progress',
-    body: {
-      kind: 'text/markdown',
-      text,
-    },
-    bodyKind: 'text/markdown',
-    bodyText: text,
-    createdAt: '2026-05-06T19:01:00.000Z',
-  }
 }
 
 export async function waitFor(predicate: () => boolean, timeoutMs = 4_000): Promise<void> {

@@ -12,15 +12,10 @@
   },
   "dependencies": {
     "@wrkq/client": "latest",
-    "acp-cli": "*",
     "acp-core": "*",
-    "acp-interface-store": "*",
-    "acp-server": "*",
-    "acp-state-store": "*",
     "agent-scope": "0.1.1-dev.20261203120020",
     "hrc-core": "0.5.13-dev.20261231212802",
-    "hrc-sdk": "0.5.13-dev.20261231212802",
-    "spaces-runtime": "0.1.1-dev.20261203120020"
+    "hrc-sdk": "0.5.13-dev.20261231212802"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

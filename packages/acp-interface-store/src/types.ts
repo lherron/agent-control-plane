@@ -70,7 +70,6 @@ export type DeliveryRequestStatus = CoreDeliveryRequestStatus
 export type DeliveryBodyKind = 'text/markdown'
 
 export type DeliveryOutcome = CoreDeliveryOutcome
-export type OutboundAttachmentState = 'pending' | 'consumed' | 'delivered' | 'failed'
 
 export type InterfaceBinding = {
   bindingId: string
@@ -138,31 +137,6 @@ export type DeliveryRequest = {
   deliveredAt?: string | undefined
   failureCode?: string | undefined
   failureMessage?: string | undefined
-}
-
-export type OutboundAttachment = {
-  outboundAttachmentId: string
-  runId: string
-  state: OutboundAttachmentState
-  consumedByDeliveryRequestId?: string | undefined
-  path: string
-  filename: string
-  contentType: string
-  sizeBytes: number
-  alt?: string | undefined
-  createdAt: string
-  updatedAt: string
-}
-
-export type CreateOutboundAttachmentInput = {
-  outboundAttachmentId?: string | undefined
-  runId: string
-  path: string
-  filename: string
-  contentType: string
-  sizeBytes: number
-  alt?: string | undefined
-  createdAt?: string | undefined
 }
 
 export type EnqueueDeliveryRequestInput = {

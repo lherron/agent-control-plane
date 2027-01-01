@@ -11,7 +11,6 @@ import { DiscordLedgerDeliveryRepo } from './repos/discord-ledger-delivery-repo.
 import { DiscordLedgerProjectionRepo } from './repos/discord-ledger-projection-repo.js'
 import { LastDeliveryContextRepo } from './repos/last-delivery-context-repo.js'
 import { MessageSourceRepo } from './repos/message-source-repo.js'
-import { OutboundAttachmentRepo } from './repos/outbound-attachment-repo.js'
 import type { RepoContext } from './repos/shared.js'
 import { WorkCardPositionRepo } from './repos/work-card-position-repo.js'
 import Database, { type SqliteDatabase } from './sqlite.js'
@@ -31,7 +30,6 @@ export interface InterfaceStore {
   readonly lastDeliveryContext: LastDeliveryContextRepo
   readonly deliveryTargets: DeliveryTargetResolver
   readonly messageSources: MessageSourceRepo
-  readonly outboundAttachments: OutboundAttachmentRepo
   readonly workCardPosition: WorkCardPositionRepo
   runInTransaction<T>(fn: (store: InterfaceStore) => T): T
   close(): void
@@ -226,23 +224,6 @@ function initializeSchema(sqlite: SqliteDatabase): void {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (scope_ref, lane_ref)
     );
-
-    CREATE TABLE IF NOT EXISTS outbound_attachments (
-      outboundAttachmentId TEXT PRIMARY KEY,
-      runId TEXT NOT NULL,
-      state TEXT NOT NULL CHECK (state IN ('pending', 'consumed', 'delivered', 'failed')),
-      consumedByDeliveryRequestId TEXT NULL,
-      path TEXT NOT NULL,
-      filename TEXT NOT NULL,
-      contentType TEXT NOT NULL,
-      sizeBytes INTEGER NOT NULL,
-      alt TEXT NULL,
-      createdAt TEXT NOT NULL,
-      updatedAt TEXT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS outbound_attachments_run_state_idx
-      ON outbound_attachments (runId, state);
 
     CREATE TABLE IF NOT EXISTS managed_resource_provenance_interface (
       provenance_id TEXT PRIMARY KEY,
@@ -586,7 +567,6 @@ export function openInterfaceStore(options: OpenInterfaceStoreOptions): Interfac
       lastDeliveryContext,
     }),
     messageSources: new MessageSourceRepo(context),
-    outboundAttachments: new OutboundAttachmentRepo(context),
     workCardPosition: new WorkCardPositionRepo(context),
     runInTransaction<T>(fn: (activeStore: InterfaceStore) => T): T {
       return sqlite.transaction(() => fn(store))()

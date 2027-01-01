@@ -28,8 +28,7 @@ describe('GatewayDiscordApp live progress edit failure fallback', () => {
     expect(webhook.failedEdits).toHaveLength(1)
     expect(webhook.edits).toHaveLength(0)
 
-    harness.enqueueDelivery('Final answer after progress edit failure.')
-    await harness.app.pollDeliveriesOnce()
+    await harness.reply('Final answer after progress edit failure.')
 
     expect(webhook.edits).toHaveLength(1)
     expect(webhook.edits[0]?.payload.content).toContain('Final answer after progress edit failure.')

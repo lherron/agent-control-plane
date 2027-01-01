@@ -26,7 +26,6 @@
       "GET /v1/gateway/:gatewayId/deliveries/stream",
       "GET /v1/gateway/deliveries",
       "GET /v1/gateway/deliveries/:deliveryRequestId",
-      "GET /v1/input-attempts/:inputAttemptId",
       "GET /v1/interface/bindings",
       "GET /v1/media/attachments/:spoolId/:filename",
       "GET /v1/mobile/apis/:apiId/*path",
@@ -84,13 +83,7 @@
       "GET /v1/mobile/widgets/:id",
       "GET /v1/mobile/widgets/events",
       "GET /v1/mobile/widgets/stream",
-      "GET /v1/runs/:runId",
-      "GET /v1/runs/:runId/outbound-attachments",
       "GET /v1/session-refs/events",
-      "GET /v1/sessions",
-      "GET /v1/sessions/:sessionId",
-      "GET /v1/sessions/:sessionId/events",
-      "GET /v1/sessions/:sessionId/runs",
       "GET /v1/wrkq/projects/:project/timeline",
       "GET /v1/wrkq/tasks",
       "GET /v1/wrkq/tasks/:taskId",
@@ -110,7 +103,6 @@
       "PATCH /v1/mobile/c2/threads/:id/thoughts/:commentId",
       "PATCH /v1/mobile/widgets/:id/state",
       "POST /admin/agents/:agentId/inspect",
-      "POST /v1/admin/contributions/reconcile",
       "POST /v1/agent-pulpit/messages",
       "POST /v1/c2/route/pick",
       "POST /v1/c2/route/send",
@@ -125,7 +117,6 @@
       "POST /v1/gateway/deliveries/:deliveryRequestId/ack",
       "POST /v1/gateway/deliveries/:deliveryRequestId/fail",
       "POST /v1/gateway/deliveries/:deliveryRequestId/requeue",
-      "POST /v1/inputs",
       "POST /v1/interface/bindings",
       "POST /v1/interface/ledger-inputs/:envelopeId/cancel",
       "POST /v1/interface/messages",
@@ -170,13 +161,6 @@
       "POST /v1/mobile/widgets/:id/edit",
       "POST /v1/mobile/widgets/:id/errors",
       "POST /v1/mobile/widgets/:id/send",
-      "POST /v1/runs/:runId/cancel",
-      "POST /v1/runs/:runId/outbound-attachments",
-      "POST /v1/runs/:runId/outbound-messages",
-      "POST /v1/runtime/resolve",
-      "POST /v1/sessions/:sessionId/interrupt",
-      "POST /v1/sessions/reset",
-      "POST /v1/sessions/resolve",
       "POST /v2/mobile/fitkit/measurements/dispatch",
       "POST /v2/mobile/fitkit/measurements/waive",
       "POST /v2/mobile/sessions/:hostSessionId/restart",
@@ -188,23 +172,12 @@
   },
   "capabilities": {
     "smokeAliases": [
-      "acp.artifact.create.run_outbound_attachment",
       "acp.effect.ack.gateway_delivery",
       "acp.effect.fail.gateway_delivery",
       "acp.effect.retry.gateway_delivery",
       "acp.effect.watch.gateway_deliveries",
-      "acp.execution.cancel.run",
-      "acp.execution.get.run",
-      "acp.execution.start.workflow_participant_run",
-      "acp.execution.start.wrkf_action",
       "acp.publication.create.gateway_message",
-      "acp.publication.create.run_outbound_message",
       "acp.session.ingest_interface_message",
-      "acp.session.interrupt",
-      "acp.session.resolve",
-      "acp.session.resolve_runtime",
-      "acp.session.submit_input",
-      "acp.session.watch_events",
       "acp.surface.bind.interface"
     ]
   },
@@ -292,222 +265,6 @@
         "path": "acp admin interface binding lint"
       },
       {
-        "description": "manage input contributions",
-        "options": [],
-        "path": "acp admin contributions"
-      },
-      {
-        "description": "reconcile input contributions from HRC",
-        "options": [
-          "--actor",
-          "--all-pending",
-          "--input-application-id",
-          "--json",
-          "--server"
-        ],
-        "path": "acp admin contributions reconcile"
-      },
-      {
-        "description": "resolve runtime placement",
-        "options": [],
-        "path": "acp runtime"
-      },
-      {
-        "description": "resolve runtime placement",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--table"
-        ],
-        "path": "acp runtime resolve"
-      },
-      {
-        "description": "resolve, inspect, and control sessions",
-        "options": [],
-        "path": "acp session"
-      },
-      {
-        "description": "resolve sessions",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp session resolve"
-      },
-      {
-        "description": "list sessions",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp session list"
-      },
-      {
-        "description": "show sessions",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp session show"
-      },
-      {
-        "description": "runs sessions",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp session runs"
-      },
-      {
-        "description": "reset sessions",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp session reset"
-      },
-      {
-        "description": "interrupt sessions",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp session interrupt"
-      },
-      {
-        "description": "inspect or cancel runs",
-        "options": [],
-        "path": "acp run"
-      },
-      {
-        "description": "show one run",
-        "options": [
-          "--actor",
-          "--json",
-          "--project",
-          "--run",
-          "--server",
-          "--table"
-        ],
-        "path": "acp run show"
-      },
-      {
-        "description": "cancel one run",
-        "options": [
-          "--actor",
-          "--json",
-          "--project",
-          "--run",
-          "--server",
-          "--table"
-        ],
-        "path": "acp run cancel"
-      },
-      {
-        "description": "manage outbound attachments",
-        "options": [],
-        "path": "acp run attachment"
-      },
-      {
-        "description": "add one outbound attachment",
-        "options": [
-          "--actor",
-          "--alt",
-          "--content-type",
-          "--filename",
-          "--json",
-          "--project",
-          "--run",
-          "--server"
-        ],
-        "path": "acp run attachment add"
-      },
-      {
-        "description": "list outbound attachments",
-        "options": [
-          "--actor",
-          "--json",
-          "--project",
-          "--run",
-          "--server"
-        ],
-        "path": "acp run attachment list"
-      },
-      {
-        "description": "clear outbound attachments",
-        "options": [
-          "--actor",
-          "--json",
-          "--project",
-          "--run",
-          "--server"
-        ],
-        "path": "acp run attachment clear"
-      },
-      {
-        "description": "send an input or active-run outbound message",
-        "options": [
-          "--actor",
-          "--contribution-fallback",
-          "--contribution-semantics",
-          "--idempotency-key",
-          "--intent",
-          "--json",
-          "--lane-ref",
-          "--meta",
-          "--no-dispatch",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--table",
-          "--text",
-          "--wait",
-          "--wait-interval-ms",
-          "--wait-timeout-ms"
-        ],
-        "path": "acp send"
-      },
-      {
         "description": "send agent pulpit messages",
         "options": [],
         "path": "acp agent-pulpit"
@@ -528,36 +285,6 @@
           "--text"
         ],
         "path": "acp agent-pulpit send"
-      },
-      {
-        "description": "live-stream session events",
-        "options": [
-          "--actor",
-          "--from-seq",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--table"
-        ],
-        "path": "acp tail"
-      },
-      {
-        "description": "render a session replay",
-        "options": [
-          "--actor",
-          "--json",
-          "--lane-ref",
-          "--project",
-          "--scope-ref",
-          "--server",
-          "--session",
-          "--source",
-          "--table"
-        ],
-        "path": "acp render"
       },
       {
         "description": "operate the mobile surface (pairing and bearer auth)",
@@ -757,8 +484,6 @@
       "capabilityReferences": [],
       "cliReferences": [
         "acp admin",
-        "acp admin contributions",
-        "acp admin contributions reconcile",
         "acp admin interface",
         "acp admin interface binding",
         "acp admin interface binding disable",
@@ -786,26 +511,7 @@
         "acp mobile devices revoke",
         "acp mobile devices sessions",
         "acp mobile pairing-code",
-        "acp render",
-        "acp run",
-        "acp run attachment",
-        "acp run attachment add",
-        "acp run attachment clear",
-        "acp run attachment list",
-        "acp run cancel",
-        "acp run show",
-        "acp runtime",
-        "acp runtime resolve",
-        "acp send",
-        "acp server status",
-        "acp session",
-        "acp session interrupt",
-        "acp session list",
-        "acp session reset",
-        "acp session resolve",
-        "acp session runs",
-        "acp session show",
-        "acp tail"
+        "acp server status"
       ]
     },
     "packages/acp-server/README.md": {
@@ -897,15 +603,6 @@
         "EvidenceProducer",
         "EvidenceRecord",
         "EvidenceStore",
-        "InputAdmissionKind",
-        "InputAdmissionRecord",
-        "InputApplication",
-        "InputApplicationStatus",
-        "InputAttempt",
-        "InputIntent",
-        "InputQueueItem",
-        "InputQueueStatus",
-        "InputResetPolicy",
         "InterfaceBinding",
         "InterfaceBindingLookup",
         "InterfaceBindingStatus",
@@ -933,9 +630,6 @@
         "RoleBindings",
         "RoleMap",
         "RoleSpec",
-        "Run",
-        "RunStatus",
-        "Session",
         "SupervisorBinding",
         "SupervisorCapabilities",
         "SupervisorRunRecord",
@@ -1065,7 +759,6 @@
         "ApplyManagedBindingResult",
         "BeginDiscordLedgerDeliveryAttemptInput",
         "BeginDiscordLedgerDeliveryAttemptResult",
-        "CreateOutboundAttachmentInput",
         "DeliveryBodyKind",
         "DeliveryFailureInput",
         "DeliveryOutcome",
@@ -1091,8 +784,6 @@
         "ManagedBindingDriftReport",
         "ManagedBindingProvenanceRecord",
         "OpenInterfaceStoreOptions",
-        "OutboundAttachment",
-        "OutboundAttachmentState",
         "RecordDiscordLedgerProjectionRouteInput",
         "RecordIfNewMessageSourceResult",
         "RequeueDeliveryRequestResult",
@@ -1119,52 +810,27 @@
       "rootExportSource": "./src/index.ts",
       "rootTypes": [
         "AcpHrcClient",
-        "AcpRuntimePlacement",
         "AcpServer",
         "AcpServerCliOptions",
         "AcpServerDeps",
         "AgentInspectionAuthority",
-        "AgentRootResolver",
         "AuthorizeFn",
         "CardScope",
         "CommitWaker",
         "DeliveryTargetResolver",
-        "DispatchFence",
-        "HrcEventQuery",
-        "HrcEventRow",
-        "HrcRouteReader",
-        "InputAdmissionStore",
-        "InputApplicationStore",
-        "InputAttemptStore",
-        "InputQueueStore",
-        "LaunchRoleScopedRun",
-        "RunStore",
-        "RuntimeResolver",
-        "SessionAdmissionSequenceStore",
-        "SessionResolver",
-        "StoredRun",
-        "UpdateRunInput",
         "WrkqClientLifecycle"
       ],
       "rootValues": [
         "AcpHrcSdkClient",
         "callCardScope",
-        "createAcpHrcRouteReader",
         "createAcpServer",
         "createWrkqClientLifecycle",
         "exactRouteKey",
         "formatStartupConfig",
-        "InMemoryInputAdmissionStore",
-        "InMemoryInputApplicationStore",
-        "InMemoryInputAttemptStore",
-        "InMemoryInputQueueStore",
-        "InMemoryRunStore",
-        "InMemorySessionAdmissionSequenceStore",
         "kernelSocket",
         "parseCliArgs",
         "renderAcpServerHelp",
         "resolveCliOptions",
-        "resolveLaunchIntent",
         "startAcpServeBin",
         "WrkqCommitWaker"
       ]
@@ -1177,26 +843,8 @@
       "rootExportSource": "./src/index.ts",
       "rootTypes": [
         "AcpStateStore",
-        "AcquireLaunchClaimInput",
-        "AcquireLaunchClaimResult",
         "AppendTransitionOutboxInput",
-        "CreateInputAttemptInput",
-        "CreateOrGetRunInput",
-        "CreateOrGetRunResult",
         "CreateOrUpsertWidgetInput",
-        "DispatchFence",
-        "InputAdmissionCreateInput",
-        "InputAdmissionRecord",
-        "InputAdmissionUpdateInput",
-        "InputApplication",
-        "InputApplicationCreateInput",
-        "InputApplicationUpdateInput",
-        "InputAttemptCreateResult",
-        "InputQueueCreateInput",
-        "InputQueueItem",
-        "InputQueueStatus",
-        "InputQueueUpdateInput",
-        "InputResetPolicy",
         "MobileTimelineAtomInput",
         "MobileTimelineAtomRecord",
         "MobileTimelineOpenableContractVersion",
@@ -1216,11 +864,8 @@
         "OpenAcpStateStoreOptions",
         "PutWidgetHtmlInput",
         "ReserveWidgetSendResult",
-        "StoredInputAttempt",
-        "StoredRun",
         "TransitionOutboxRecord",
         "TransitionOutboxStatus",
-        "UpdateRunInput",
         "WidgetDevice",
         "WidgetErrorKind",
         "WidgetFit",
@@ -1230,14 +875,8 @@
         "applyWidgetHtmlEdits",
         "applyWidgetStateOps",
         "canonicalJson",
-        "deriveRunId",
         "formatWidgetSendEnvelope",
         "hashWidgetSendRequest",
-        "InputAdmissionRepo",
-        "InputApplicationRepo",
-        "InputAttemptConflictError",
-        "InputAttemptRepo",
-        "InputQueueRepo",
         "isEmptiedToolRow",
         "isOpenableTimeline",
         "MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION",
@@ -1252,9 +891,6 @@
         "normalizeWidgetTarget",
         "openAcpStateStore",
         "resolveTargetSessionRef",
-        "RunCorrelationConflictError",
-        "RunRepo",
-        "SessionAdmissionSequenceRepo",
         "stripLaneFromRef",
         "TransitionOutboxRepo",
         "WIDGET_ID_PATTERN",

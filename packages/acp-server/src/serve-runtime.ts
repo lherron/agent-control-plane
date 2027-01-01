@@ -15,17 +15,15 @@ import {
   createAgentInspectionProjectRootResolver,
   loadWrkqProjectRegistry,
 } from './handlers/agent-inspection.js'
-import { resolveLauncherDeps } from './launcher-deps.js'
+import { connectHrc } from './hrc-connection.js'
 import { MobileImageInputStore } from './mobile-image-input-store.js'
 import { startMobileTimelineCleanup } from './mobile-timeline-cleanup.js'
-import { startServeWorkers } from './serve-workers.js'
 import {
   type AcpServerCliOptions,
   DEFAULT_CAP_CATALOG_STATE_DIR,
   bindAcpHostListeners,
   formatStartupConfig,
   isEnabledEnvFlag,
-  readPositiveIntegerEnv,
   resolveAcpBaseUrl,
   resolveAttachmentBaseUrl,
   resolveBindHosts,
@@ -64,30 +62,11 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   const interfaceStore = openInterfaceStore({
     dbPath: options.interfaceDbPath,
     onCommit: (tables) => {
-      if (tables.has('delivery_requests') || tables.has('outbound_attachments') || tables.has('*'))
-        commitBus.notify('deliveries')
+      if (tables.has('delivery_requests') || tables.has('*')) commitBus.notify('deliveries')
     },
   })
-  const stateStore = openAcpStateStore({
-    dbPath: options.stateDbPath,
-    onCommit: (tables) => {
-      if (tables.has('runs') || tables.has('*')) commitBus.notify('runs')
-      if (
-        [
-          'input_attempts',
-          'input_admissions',
-          'input_applications',
-          'input_queue',
-          'session_admission_sequence',
-          '*',
-        ].some((table) => tables.has(table))
-      )
-        commitBus.notify('admissions')
-    },
-  })
-  const launcherDeps = resolveLauncherDeps(process.env, process.cwd(), {
-    inputAttemptStore: stateStore.inputAttempts,
-  })
+  const stateStore = openAcpStateStore({ dbPath: options.stateDbPath })
+  const hrcClient = connectHrc()
   const wrkqLifecycle = await createWrkqClientLifecycle({
     ...(process.env['WRKF_BIN'] !== undefined ? { command: process.env['WRKF_BIN'] } : {}),
     // Principal-only caller attribution (T-05381): ACP-server is a single wrkq
@@ -103,8 +82,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     wrkqLifecycle.client !== undefined
       ? createCollaborationLedger(wrkqLifecycle.client, toPrincipalRef(options.actor))
       : undefined
-  const inputQueueMaxDepth = readPositiveIntegerEnv('ACP_INPUT_QUEUE_MAX_DEPTH')
-  const inputQueueTtlMs = readPositiveIntegerEnv('ACP_INPUT_QUEUE_TTL_MS')
   const aspcService = createAspcService({
     resolveProjectRoot: createAgentInspectionProjectRootResolver({
       loadRegistryProjects: () => loadWrkqProjectRegistry(wrkqLifecycle.client),
@@ -125,17 +102,9 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     agentInspectionAuthority,
     interfaceStore,
     stateStore,
-    ...launcherDeps,
+    hrcClient,
     // T-12207: the C2 cards host is always on where this instance has HRC.
-    ...(launcherDeps.hrcClient !== undefined ? { c2: {} } : {}),
-    ...(inputQueueMaxDepth !== undefined || inputQueueTtlMs !== undefined
-      ? {
-          inputQueuePolicy: {
-            ...(inputQueueMaxDepth !== undefined ? { maxDepth: inputQueueMaxDepth } : {}),
-            ...(inputQueueTtlMs !== undefined ? { ttlMs: inputQueueTtlMs } : {}),
-          },
-        }
-      : {}),
+    ...(hrcClient !== undefined ? { c2: {} } : {}),
     attachmentBaseUrl: resolveAttachmentBaseUrl(options),
     commitWaker: wrkqLifecycle.commitWaker,
     ...(wrkqLifecycle.client !== undefined ? { workClient: wrkqLifecycle.client } : {}),
@@ -174,8 +143,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   // createAcpServer keeps what is already filled in.
   const resolvedDeps = resolveAcpServerDeps({
     ...serverDeps,
-    mobileImageInputStore:
-      launcherDeps.hrcClient === undefined ? undefined : new MobileImageInputStore(),
+    mobileImageInputStore: hrcClient === undefined ? undefined : new MobileImageInputStore(),
   })
   const acpServer = createAcpServer(resolvedDeps)
   const accessLogger = await createAccessLogger(process.env['ACP_ACCESS_LOG_PATH'])
@@ -198,12 +166,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       }),
     options.port
   )
-  const { interfaceRunDispatcher, inputQueueDispatcher } = startServeWorkers({
-    resolvedDeps,
-    stateStore,
-    commitBus,
-  })
-
   const timelineCleanup = startMobileTimelineCleanup(stateStore.mobileTimeline)
 
   const stopViewedPictures =
@@ -225,12 +187,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       stopViewedPictures?.()
       await timelineCleanup.stop()
       await acpServer.close?.()
-      if (interfaceRunDispatcher !== undefined) {
-        await interfaceRunDispatcher.stop()
-      }
-      if (inputQueueDispatcher !== undefined) {
-        await inputQueueDispatcher.stop()
-      }
       commitBus.close()
       for (const bunServer of bunServers) {
         bunServer.stop(true)

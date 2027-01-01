@@ -70,13 +70,13 @@ Read-only live checks:
 
 Actions run only against C2-owner-provided disposable fixture seats (on the isolated rig, or a fixture seat the C2 owner has cleared in production scope), never against a real seat's rows.
 
-Scratch-only driving is narrow. acp-server has the card service only when `ACP_REAL_HRC_LAUNCHER=1` wires an HRC client, and dev-env does not set that flag by default. A default dev-env acp-server therefore has no C2 service. It answers as follows (T-12334; T-12767 for the last three v2 routes):
+Scratch-only driving is narrow. acp-server has the card service only when it has an HRC client, and dev-env sets `ACP_HRC_DISABLED=1` by default. A default dev-env acp-server therefore has no C2 service. It answers as follows (T-12334; T-12767 for the last three v2 routes):
 - `GET /v1/mobile/c2/v2/snapshot`: 503 `home_unavailable` within 0 ms, because the route needs the C2 service, not only a kernel;
 - `POST /v1/mobile/c2/v2/actions` (an `answer` and a `delete` both, T-14892), `GET /v1/mobile/c2/v2/actions/:requestId` and `GET /v1/mobile/c2/v2/artifacts/:id`: 503 `home_unavailable`, with nothing executed;
 - `GET /v1/mobile/c2/cards` and `POST /v1/mobile/c2/actions`: 410 `wire_version_unsupported` with `wire: 2`;
 - `GET /v1/c2/cards/members?v=2`: 200 with `status: "unavailable"` and no entries (T-15954).
 
-Launched with that flag and a kernel fixture that refuses `c2.view`, the snapshot is still 503 `home_unavailable`. Photos on a `delete` are 400, and an `answer` naming an unstaged photo is 404 `image_not_found` with `not_submitted` (T-17862).
+Launched with `ACP_HRC_DISABLED=0` and a kernel fixture that refuses `c2.view`, the snapshot is still 503 `home_unavailable`. Photos on a `delete` are 400, and an `answer` naming an unstaged photo is 404 `image_not_found` with `not_submitted` (T-17862).
 
 A positive scratch snapshot or action needs that flag and an isolated kernel with the module. The fixture agents have `harness = "codex"`, so a birth would start a real provider session. That is outside upkeep authority.
 

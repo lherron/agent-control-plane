@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import type { InterfaceStore } from 'acp-interface-store'
 
@@ -24,56 +24,45 @@ function seedBinding(
 }
 
 describe('POST /v1/agent-pulpit/messages', () => {
-  test('binding mode enqueues a delivery and does not launch a run', async () => {
-    const launchRoleScopedRun = mock(async () => {
-      throw new Error('agent pulpit must not launch runs')
+  test('binding mode enqueues a delivery', async () => {
+    await withWiredServer(async (fixture) => {
+      seedBinding(fixture.interfaceStore)
+
+      const response = await fixture.request({
+        method: 'POST',
+        path: '/v1/agent-pulpit/messages',
+        headers: { 'x-acp-actor': 'agent:media-ingest' },
+        body: {
+          bindingId: 'ifb_mneme',
+          gatewayType: 'discord',
+          agentId: 'mneme',
+          projectId: 'media-ingest',
+          text: 'Transcription finished.',
+          idempotencyKey: 'media-ingest:finished:1',
+        },
+      })
+      const payload = await fixture.json<{
+        delivery: { deliveryRequestId: string; status: string; runId?: string }
+      }>(response)
+
+      expect(response.status).toBe(201)
+      expect(payload.delivery.deliveryRequestId).toMatch(/^dr_/)
+      expect(payload.delivery.status).toBe('queued')
+      expect(payload.delivery.runId).toBeUndefined()
+
+      expect(fixture.interfaceStore.deliveries.listQueuedForGateway('acp-discord-smoke')).toEqual([
+        expect.objectContaining({
+          bindingId: 'ifb_mneme',
+          gatewayId: 'acp-discord-smoke',
+          scopeRef: 'agent:mneme:project:media-ingest',
+          laneRef: 'main',
+          conversationRef: 'channel:mneme',
+          bodyKind: 'text/markdown',
+          bodyText: 'Transcription finished.',
+          actor: { kind: 'agent', id: 'media-ingest' },
+        }),
+      ])
     })
-
-    await withWiredServer(
-      async (fixture) => {
-        seedBinding(fixture.interfaceStore)
-
-        const response = await fixture.request({
-          method: 'POST',
-          path: '/v1/agent-pulpit/messages',
-          headers: { 'x-acp-actor': 'agent:media-ingest' },
-          body: {
-            bindingId: 'ifb_mneme',
-            gatewayType: 'discord',
-            agentId: 'mneme',
-            projectId: 'media-ingest',
-            text: 'Transcription finished.',
-            idempotencyKey: 'media-ingest:finished:1',
-          },
-        })
-        const payload = await fixture.json<{
-          delivery: { deliveryRequestId: string; status: string; runId?: string }
-        }>(response)
-
-        expect(response.status).toBe(201)
-        expect(payload.delivery.deliveryRequestId).toMatch(/^dr_/)
-        expect(payload.delivery.status).toBe('queued')
-        expect(payload.delivery.runId).toBeUndefined()
-        expect(launchRoleScopedRun).not.toHaveBeenCalled()
-        expect(fixture.runStore.listRuns()).toHaveLength(0)
-
-        expect(fixture.interfaceStore.deliveries.listQueuedForGateway('acp-discord-smoke')).toEqual(
-          [
-            expect.objectContaining({
-              bindingId: 'ifb_mneme',
-              gatewayId: 'acp-discord-smoke',
-              scopeRef: 'agent:mneme:project:media-ingest',
-              laneRef: 'main',
-              conversationRef: 'channel:mneme',
-              bodyKind: 'text/markdown',
-              bodyText: 'Transcription finished.',
-              actor: { kind: 'agent', id: 'media-ingest' },
-            }),
-          ]
-        )
-      },
-      { launchRoleScopedRun }
-    )
   })
 
   test('primary mode resolves one active discord project-level binding', async () => {

@@ -18,8 +18,6 @@
 		<string>/Users/lherron/praesidium/var/logs/agent-control-plane/acp-server.log</string>
 		<key>ACP_PORT</key>
 		<string>18470</string>
-		<key>ACP_REAL_HRC_LAUNCHER</key>
-		<string>1</string>
 		<key>ACP_RUNTIME_DIR</key>
 		<string>/Users/lherron/praesidium/var/run/acp</string>
 		<key>ACP_STATE_DB_PATH</key>

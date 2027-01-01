@@ -1,6 +1,5 @@
 import { WorkRpcError } from '@wrkq/client'
 import { ActorValidationError } from 'acp-core'
-import { InputAttemptConflictError } from 'acp-state-store'
 import { HrcDomainError } from 'hrc-core'
 
 import { logErrorStack } from './request-log.js'
@@ -163,19 +162,6 @@ function mapTypedErrorResponse(error: unknown): Response | undefined {
         },
       } satisfies AcpErrorBody,
       status
-    )
-  }
-
-  if (error instanceof InputAttemptConflictError) {
-    return json(
-      {
-        error: {
-          code: 'idempotency_conflict',
-          message: error.message,
-          details: { idempotencyKey: error.idempotencyKey },
-        },
-      } satisfies AcpErrorBody,
-      409
     )
   }
 

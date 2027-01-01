@@ -62,22 +62,6 @@ export function requireNumberField(input: Record<string, unknown>, field: string
   return value
 }
 
-export function readOptionalBooleanField(
-  input: Record<string, unknown>,
-  field: string
-): boolean | undefined {
-  const value = input[field]
-  if (value === undefined) {
-    return undefined
-  }
-
-  if (typeof value !== 'boolean') {
-    badRequest(`${field} must be a boolean`, { field })
-  }
-
-  return value
-}
-
 export function readOptionalRecordField(
   input: Record<string, unknown>,
   field: string

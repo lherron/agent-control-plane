@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { resolveCliOptions, resolveLauncherDeps } from '../src/cli.js'
+import { resolveCliOptions } from '../src/cli.js'
 
 test('port parsing retains numeric prefixes and the env zero value', () => {
   for (const [args, port, expected] of [
@@ -18,14 +18,4 @@ test('port parsing retains numeric prefixes and the env zero value', () => {
 test('help bypasses a missing locator but retains input validation', () => {
   expect(resolveCliOptions(['--help'], {}).options.wrkqDbLocator).toBe('')
   expect(() => resolveCliOptions(['--help'], { ACP_HOST: '::' })).toThrow('must not bind')
-})
-
-test('launcher defaults are inert and the removed dev flow launcher is ignored', async () => {
-  expect(resolveLauncherDeps({})).toEqual({})
-  expect(resolveLauncherDeps({ ACP_DEV_FLOW_LAUNCHER: '1' })).toEqual({})
-  const deps = resolveLauncherDeps({ ACP_DEV_FLOW_LAUNCHER: '1', ACP_DEV_ECHO_LAUNCHER: '1' })
-  expect(await deps.agentRootResolver?.({ agentId: 'cody' } as never)).toBe(
-    '/tmp/acp-dev-echo/cody'
-  )
-  expect(deps.hrcClient).toBeUndefined()
 })

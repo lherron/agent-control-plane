@@ -1,6 +1,5 @@
 import type { InterfaceSessionRef } from 'acp-core'
 import type { Client } from 'discord.js'
-import type { GatewayAcpClient } from './acp-client.js'
 import { type adaptHrcLifecycleEvent, canonicalSessionRefFromEvent } from './hrc-event-adapter.js'
 import type { DiscordAgentMessageIdentity } from './identity.js'
 import type { RunState } from './session-events-manager.js'
@@ -9,7 +8,6 @@ import type { RenderFrame, UiHandle } from './types.js'
 import type { DiscordOutput } from './discord-output.js'
 import { canonicalSessionRefString } from './discord-session-ref.js'
 import { log } from './gateway-log.js'
-import { asRecord, pickNonEmptyString, truncateReason } from './ingress-failure.js'
 import type { LedgerInFlight } from './ledger-responses.js'
 
 const PENDING_PLACEHOLDER_TIMEOUT_MS = 300_000
@@ -18,11 +16,7 @@ export type PendingPlaceholder = {
   sessionRef: string
   projectId: string
   pendingSince: number
-  acpRunId?: string | undefined
   claimedHrcRunId?: string | undefined
-  expectedHrcRunId?: string | undefined
-  expectedHostSessionId?: string | undefined
-  expectedGeneration?: number | undefined
   identity?: DiscordAgentMessageIdentity | undefined
   promptPreview?: string | undefined
   pendingTimeout: ReturnType<typeof setTimeout>
@@ -57,29 +51,11 @@ export function eventTimestampIsClaimable(input: {
   return input.pendingSince <= eventMs
 }
 
-type AcpRunLookupResponse = {
-  run?: {
-    status?: string | undefined
-    hrcRunId?: string | undefined
-    hostSessionId?: string | undefined
-    runtimeId?: string | undefined
-    generation?: number | undefined
-    errorCode?: string | undefined
-    errorMessage?: string | undefined
-  }
-  queue?: {
-    status?: string | undefined
-    seq?: number | undefined
-  }
-}
-
 export class PendingResponses {
-  readonly placeholdersByRunId = new Map<string, PendingPlaceholder>()
   private readonly pendingPlaceholdersBySessionRef = new Map<string, PendingPlaceholder[]>()
   readonly activePlaceholdersByMessageId = new Map<string, PendingPlaceholder>()
   constructor(
     private readonly options: {
-      acp: Pick<GatewayAcpClient, 'baseUrl' | 'fetch'>
       client: Client
       ensureLiveSubscriptionForSessionRef: (sessionRef: string, projectId: string) => void
       failPlaceholder: DiscordOutput['failPlaceholder']
@@ -96,13 +72,9 @@ export class PendingResponses {
   ) {}
 
   clear(): void {
-    for (const placeholder of this.placeholdersByRunId.values()) {
-      this.clearPlaceholderTimers(placeholder)
-    }
     for (const placeholders of this.pendingPlaceholdersBySessionRef.values()) {
       for (const placeholder of placeholders) this.clearPlaceholderTimers(placeholder)
     }
-    this.placeholdersByRunId.clear()
     this.pendingPlaceholdersBySessionRef.clear()
     this.activePlaceholdersByMessageId.clear()
   }
@@ -137,8 +109,9 @@ export class PendingResponses {
           })
         } else {
           this.removePendingPlaceholder(pending, 'pending_timeout')
-          void this.describePendingPlaceholderTimeout(pending).then((reason) =>
-            this.options.failPlaceholder(pending.ui, reason)
+          void this.options.failPlaceholder(
+            pending.ui,
+            `ACP did not answer within ${PENDING_PLACEHOLDER_TIMEOUT_MS / 1000}s, and no HRC progress events reached Discord.`
           )
         }
       }, PENDING_PLACEHOLDER_TIMEOUT_MS),
@@ -148,7 +121,6 @@ export class PendingResponses {
           trace: { gatewayId: this.options.gatewayId, projectId: input.projectId },
           data: {
             sessionRef,
-            acpRunId: pending.acpRunId,
             claimedHrcRunId: pending.claimedHrcRunId,
             timeoutMs: this.options.liveProgressTimeoutMs,
           },
@@ -218,112 +190,6 @@ export class PendingResponses {
     }
   }
 
-  private async describePendingPlaceholderTimeout(pending: PendingPlaceholder): Promise<string> {
-    const elapsedSeconds = Math.round((Date.now() - pending.pendingSince) / 1000)
-    const runId = pending.acpRunId
-    if (runId === undefined) {
-      return `ACP did not return a run id within ${elapsedSeconds}s, and no HRC progress events reached Discord.`
-    }
-
-    let payload: AcpRunLookupResponse | undefined
-    try {
-      const response = await this.options.acp.fetch(
-        `${this.options.acp.baseUrl}/v1/runs/${encodeURIComponent(runId)}`
-      )
-      if (!response.ok) {
-        return `ACP run ${runId} produced no HRC progress within ${elapsedSeconds}s, and status lookup returned HTTP ${response.status}.`
-      }
-      payload = (await response.json()) as AcpRunLookupResponse
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      return truncateReason(
-        `ACP run ${runId} produced no HRC progress within ${elapsedSeconds}s, and status lookup failed: ${reason}`
-      )
-    }
-
-    const status = payload.run?.status
-    const queueStatus = payload.queue?.status
-    const queueSuffix =
-      queueStatus !== undefined
-        ? ` (queue ${queueStatus}${payload.queue?.seq !== undefined ? `, seq ${payload.queue.seq}` : ''})`
-        : ''
-
-    if (status === 'queued') {
-      return `ACP queued run ${runId}${queueSuffix}, but it was not dispatched to HRC within ${elapsedSeconds}s. Another active or stale run is likely blocking this session.`
-    }
-
-    if (
-      status === 'pending' &&
-      payload.run?.hrcRunId === undefined &&
-      payload.run?.hostSessionId === undefined
-    ) {
-      return `ACP accepted run ${runId}, but HRC launch did not record a session or run within ${elapsedSeconds}s.`
-    }
-
-    if (status === 'pending') {
-      return `ACP run ${runId} is still pending after ${elapsedSeconds}s with partial HRC correlation; no progress events reached Discord.`
-    }
-
-    if (status === 'running') {
-      const hrcSuffix =
-        payload.run?.hrcRunId !== undefined ? ` (HRC run ${payload.run.hrcRunId})` : ''
-      return `ACP run ${runId}${hrcSuffix} is running, but no HRC progress events reached Discord within ${elapsedSeconds}s.`
-    }
-
-    if (status === 'failed' || status === 'cancelled') {
-      const error =
-        payload.run?.errorMessage ?? payload.run?.errorCode ?? `run ended with status ${status}`
-      return truncateReason(`ACP run ${runId} ended as ${status}: ${error}`)
-    }
-
-    return `ACP run ${runId} produced no HRC progress within ${elapsedSeconds}s; current ACP status is ${status ?? 'unknown'}.`
-  }
-
-  async refreshPendingPlaceholderCorrelation(placeholder: PendingPlaceholder): Promise<void> {
-    if (placeholder.acpRunId === undefined) {
-      return
-    }
-
-    let payload: AcpRunLookupResponse | undefined
-    try {
-      const response = await this.options.acp.fetch(
-        `${this.options.acp.baseUrl}/v1/runs/${encodeURIComponent(placeholder.acpRunId)}`
-      )
-      if (!response.ok) {
-        return
-      }
-      payload = (await response.json()) as AcpRunLookupResponse
-    } catch {
-      return
-    }
-
-    const run = payload.run
-    const queueStatus = payload.queue?.status
-    if (run?.status === 'queued' || queueStatus === 'queued' || queueStatus === 'dispatching') {
-      placeholder.expectedHrcRunId = undefined
-      placeholder.expectedHostSessionId = undefined
-      placeholder.expectedGeneration = undefined
-      return
-    }
-
-    if (typeof run?.hrcRunId === 'string' && run.hrcRunId.trim().length > 0) {
-      placeholder.expectedHrcRunId = run.hrcRunId
-      return
-    }
-
-    if (
-      typeof run?.hostSessionId === 'string' &&
-      run.hostSessionId.trim().length > 0 &&
-      typeof run.runtimeId === 'string' &&
-      run.runtimeId.trim().length > 0
-    ) {
-      placeholder.expectedHostSessionId = run.hostSessionId
-      if (typeof run.generation === 'number' && Number.isFinite(run.generation)) {
-        placeholder.expectedGeneration = run.generation
-      }
-    }
-  }
-
   removePendingPlaceholder(placeholder: PendingPlaceholder, reason: string): void {
     const list = this.pendingPlaceholdersBySessionRef.get(placeholder.sessionRef)
     if (list !== undefined) {
@@ -335,9 +201,6 @@ export class PendingResponses {
       }
     }
 
-    if (placeholder.acpRunId !== undefined) {
-      this.placeholdersByRunId.delete(placeholder.acpRunId)
-    }
     this.activePlaceholdersByMessageId.delete(placeholder.ui.id)
 
     if (placeholder.claimedHrcRunId !== undefined) {
@@ -350,7 +213,6 @@ export class PendingResponses {
       data: {
         reason,
         sessionRef: placeholder.sessionRef,
-        acpRunId: placeholder.acpRunId,
         claimedHrcRunId: placeholder.claimedHrcRunId,
       },
     })
@@ -390,7 +252,6 @@ export class PendingResponses {
     const placeholder = pending.find(
       (candidate) =>
         candidate.claimedHrcRunId === undefined &&
-        this.eventMatchesPendingPlaceholder(candidate, event, hrcRunId) &&
         eventTimestampIsClaimable({
           pendingSince: candidate.pendingSince,
           eventTs: event.ts,
@@ -411,60 +272,14 @@ export class PendingResponses {
       },
       data: {
         sessionRef: subscription.sessionRef,
-        acpRunId: placeholder.acpRunId,
       },
     })
     return placeholder
   }
 
-  private eventMatchesPendingPlaceholder(
-    placeholder: PendingPlaceholder,
-    event: Parameters<typeof adaptHrcLifecycleEvent>[0] & {
-      hostSessionId?: string | undefined
-      generation?: number | undefined
-    },
-    hrcRunId: string
-  ): boolean {
-    if (placeholder.expectedHrcRunId !== undefined) {
-      return placeholder.expectedHrcRunId === hrcRunId
-    }
-
-    if (placeholder.expectedHostSessionId !== undefined) {
-      if (event.hostSessionId !== placeholder.expectedHostSessionId) {
-        return false
-      }
-      return (
-        placeholder.expectedGeneration === undefined ||
-        event.generation === placeholder.expectedGeneration
-      )
-    }
-
-    // Once ACP has admitted an input as a concrete run, do not let the
-    // placeholder attach to arbitrary later events from an already-active
-    // runtime. Queued runs have no HRC correlation yet and will be finalized by
-    // the delivery path when their own run completes. A federated interactive
-    // signal is the exception: HRC projects the originating ACP run ID into the
-    // event, giving us an exact cross-node claim rather than a time heuristic.
-    if (placeholder.acpRunId !== undefined) {
-      return pickNonEmptyString(asRecord(event.payload), 'acpRunId') === placeholder.acpRunId
-    }
-
-    return true
-  }
-
   findPlaceholderByHrcRunId(sessionRef: string, hrcRunId: string): PendingPlaceholder | undefined {
-    for (const placeholder of this.placeholdersByRunId.values()) {
-      if (placeholder.sessionRef === sessionRef && placeholder.claimedHrcRunId === hrcRunId) {
-        return placeholder
-      }
-    }
-
-    const placeholders = this.pendingPlaceholdersBySessionRef.get(sessionRef) ?? []
-    const found = placeholders.find((placeholder) => placeholder.claimedHrcRunId === hrcRunId)
-    if (found !== undefined) {
-      return found
-    }
-
-    return undefined
+    return this.pendingPlaceholdersBySessionRef
+      .get(sessionRef)
+      ?.find((placeholder) => placeholder.claimedHrcRunId === hrcRunId)
   }
 }

@@ -79,15 +79,6 @@ export function registerLedgerResponseTests(): void {
       dashboardSnapshotImpl: async () => ({
         type: 'dashboard_snapshot',
         cursors: { lastHrcSeq: 100 },
-        sessions: [
-          {
-            sessionRef: 'agent:cody:project:agent-spaces/lane:main',
-            status: 'active',
-            summaryStatus: 'active',
-            activeTurnId: 'hrc_run_active',
-            capabilities: { input: true },
-          },
-        ],
       }),
       fetchImpl: createFetch(async (request) => {
         const url = new URL(request.url)
@@ -119,12 +110,6 @@ export function registerLedgerResponseTests(): void {
           captured.push((await request.json()) as CapturedInterfaceMessage)
           return Response.json(
             {
-              inputAttemptId: 'ia_ledger',
-              admission: {
-                kind: 'accepted_in_flight',
-                inputAttemptId: 'ia_ledger',
-                inputApplicationId: 'iap_ledger',
-              },
               currentState: {
                 delivery: 'collaboration_ledger',
                 roomUuid: 'room_ledger_1',
@@ -348,8 +333,6 @@ export function registerLedgerResponseTests(): void {
         if (url.pathname === '/v1/interface/messages') {
           return Response.json(
             {
-              inputAttemptId: 'ia_ledger_failure',
-              admission: { kind: 'accepted_in_flight' },
               currentState: {
                 delivery: 'collaboration_ledger',
                 roomUuid: 'room_ledger_failure',
@@ -452,8 +435,6 @@ export function registerLedgerResponseTests(): void {
         if (url.pathname === '/v1/interface/messages') {
           return Response.json(
             {
-              inputAttemptId: 'ia_ledger_timeout',
-              admission: { kind: 'accepted_in_flight' },
               currentState: {
                 delivery: 'collaboration_ledger',
                 roomUuid: 'room_ledger_timeout',

@@ -59,7 +59,7 @@ export async function captureIngressPostForMessage(
 
     if (url.pathname === '/v1/interface/messages') {
       captured.push((await request.json()) as CapturedInterfaceMessage)
-      return Response.json({ inputAttemptId: 'ia_media', runId: 'run_media' }, { status: 201 })
+      return Response.json({ currentState: {} }, { status: 201 })
     }
 
     return new Response('not found', { status: 404 })

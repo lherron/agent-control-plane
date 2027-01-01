@@ -54,7 +54,7 @@ Routes:
 | `POST /v1/mobile/seats/:seat/open` | http | Open a seat HRC already knows, by its percent-encoded handle. See [Opening a seat](#opening-a-seat). |
 | `POST /v1/mobile/sessions/:hostSessionId/input` | http | Submit input to a session. With `sourceKind: remote_runtime_projection`, text goes to the seat's home node and needs `sessionRef` and both fences; the row's `capabilities.literalInput` says whether that home supports it. After `input_not_admitted` or `input_uncertain`, sending the same body again is safe until an outcome carries `final: true`. |
 | `POST /v1/mobile/sessions/:hostSessionId/interrupt` | http | Interrupt a session. With `sourceKind: remote_runtime_projection` it runs on the seat's home node and needs `sessionRef` and both fences; the row's `capabilities.interrupt` says whether that home supports it. After `interrupt_uncertain`, sending it again is safe. |
-| `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
+| `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart. |
 | `POST /v2/mobile/sessions/:hostSessionId/restart` | http | Fenced session restart, including a model and effort change. |
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
 | `GET /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index` | http | Read a linked assistant file by event and occurrence. |

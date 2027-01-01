@@ -50,8 +50,7 @@ describe('GatewayDiscordApp Discord typing indicator', () => {
     await waitFor(() => harness.channel.typingPings.length >= 3)
     expect(harness.channel.typingPings.length).toBeGreaterThanOrEqual(3)
 
-    harness.enqueueDelivery('final answer; placeholder is gone now.')
-    await harness.app.pollDeliveriesOnce()
+    await harness.reply('final answer; placeholder is gone now.')
     const pingsAfterDelivery = harness.channel.typingPings.length
 
     // Ten refresh intervals pass; a still-running timer would ping again.

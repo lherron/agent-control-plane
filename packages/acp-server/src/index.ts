@@ -9,38 +9,11 @@ export {
 export { startAcpServeBin } from './serve-runtime.js'
 export type {
   AcpHrcClient,
-  AcpRuntimePlacement,
   AcpServerDeps,
   AgentInspectionAuthority,
-  AgentRootResolver,
   AuthorizeFn,
   DeliveryTargetResolver,
-  LaunchRoleScopedRun,
-  RuntimeResolver,
-  SessionResolver,
 } from './deps.js'
-export {
-  InMemoryInputAttemptStore,
-  type InputAttemptStore,
-} from './domain/input-attempt-store.js'
-export {
-  InMemoryInputAdmissionStore,
-  InMemoryInputApplicationStore,
-  InMemoryInputQueueStore,
-  InMemorySessionAdmissionSequenceStore,
-  type InputAdmissionStore,
-  type InputApplicationStore,
-  type InputQueueStore,
-  type SessionAdmissionSequenceStore,
-} from './domain/input-admission-stores.js'
-export {
-  InMemoryRunStore,
-  type DispatchFence,
-  type RunStore,
-  type StoredRun,
-  type UpdateRunInput,
-} from './domain/run-store.js'
-export { resolveLaunchIntent } from './launch-role-scoped.js'
 export { exactRouteKey } from './routing/exact-routes.js'
 export {
   createWrkqClientLifecycle,
@@ -50,5 +23,4 @@ export { kernelSocket } from './kernel-client.js'
 export { callCardScope, type CardScope } from './seat-restart-client.js'
 
 export { WrkqCommitWaker, type CommitWaker } from './wrkq-commit-waker.js'
-export { AcpHrcSdkClient, createAcpHrcRouteReader } from './hrc-client.js'
-export type { HrcEventQuery, HrcEventRow, HrcRouteReader } from './hrc-route-reader.js'
+export { AcpHrcSdkClient } from './hrc-client.js'

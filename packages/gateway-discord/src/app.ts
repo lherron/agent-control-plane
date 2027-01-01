@@ -186,7 +186,6 @@ export class GatewayDiscordApp {
     const maxRateLimitAttempts =
       options.maxRateLimitAttempts ?? DEFAULT_LEDGER_MAX_RATE_LIMIT_ATTEMPTS
     this.pending = new PendingResponses({
-      acp: this.acp,
       client: this.client,
       ensureLiveSubscriptionForSessionRef: (sessionRef, projectId) =>
         this.live.ensureLiveSubscriptionForSessionRef(sessionRef, projectId),
@@ -203,10 +202,7 @@ export class GatewayDiscordApp {
       bindings: this.bindings,
       client: this.client,
       gatewayId: this.gatewayId,
-      getRunState: (sessionRef, runId) =>
-        this.live.sessionEventsManager.getRunState(sessionRef, runId),
       maxChars: maxChars,
-      pending: this.pending,
       renderOptions: renderOptions,
       readAgentPictures:
         kernelSocketPath === undefined ? undefined : () => readAgentPictures(kernelSocketPath),
@@ -283,7 +279,6 @@ export class GatewayDiscordApp {
       gatewayId: this.gatewayId,
       ledger: this.ledger,
       ledgerHumanEgress: this.ledgerHumanEgress,
-      live: this.live,
       output: this.output,
       pending: this.pending,
       refreshBindings: () => this.refreshBindings(),

@@ -6,17 +6,10 @@ import {
   type FetchLike,
   createHttpClient,
   requestAcpJson,
-  requestAcpText,
   trimTrailingSlashes,
 } from '../http-client.js'
 import { acpCliFetch } from '../user-agent.js'
-import { type ParsedArgs, hasFlag, parseJsonObject, readStringFlag } from './options.js'
-
-export type AttachDescriptor = {
-  transport: string
-  argv: string[]
-  bindingFence?: unknown
-}
+import { type ParsedArgs, hasFlag, readStringFlag } from './options.js'
 
 export type CommandDependencies = {
   env?: NodeJS.ProcessEnv | undefined
@@ -28,7 +21,6 @@ export type CommandDependencies = {
     | undefined
   fetchImpl?: FetchLike | undefined
   createWorkClient?: (() => Promise<WorkClient>) | undefined
-  attach?: ((descriptor: AttachDescriptor) => Promise<number>) | undefined
 }
 
 export type { CommandOutput }
@@ -43,31 +35,10 @@ export type RawAcpRequestInput = {
 
 export type RawAcpRequester = {
   requestJson<T>(input: RawAcpRequestInput): Promise<T>
-  requestText(input: RawAcpRequestInput): Promise<string>
 }
 
 export function resolveEnv(deps: CommandDependencies): NodeJS.ProcessEnv {
   return deps.env ?? process.env
-}
-
-export function correlationHeadersFromEnv(
-  env: NodeJS.ProcessEnv,
-  options: { includeHrcRunId: boolean }
-): Record<string, string> {
-  const headers: Record<string, string> = {}
-  const add = (header: string, value: string | undefined): void => {
-    const trimmed = value?.trim()
-    if (trimmed !== undefined && trimmed.length > 0) {
-      headers[header] = trimmed
-    }
-  }
-
-  if (options.includeHrcRunId) {
-    add('HRC_RUN_ID', env['HRC_RUN_ID'])
-  }
-  add('HRC_HOST_SESSION_ID', env['HRC_HOST_SESSION_ID'])
-  add('HRC_GENERATION', env['HRC_GENERATION'])
-  return headers
 }
 
 export function resolveServerUrl(
@@ -97,14 +68,6 @@ export function requireActorAgentId(
   return actorAgentId
 }
 
-export function maybeParseMetaFlag(
-  parsed: { stringFlags: Readonly<Record<string, string>> },
-  flag = '--meta'
-): Record<string, unknown> | undefined {
-  const raw = readStringFlag(parsed as never, flag)
-  return raw === undefined ? undefined : parseJsonObject(flag, raw)
-}
-
 export function getClientFactory(
   deps: CommandDependencies
 ): NonNullable<CommandDependencies['createClient']> {
@@ -130,14 +93,6 @@ export function createRawAcpRequester(options: {
   return {
     async requestJson<T>(input: RawAcpRequestInput) {
       return requestAcpJson<T>(input, {
-        baseUrl,
-        ...(options.actorAgentId !== undefined ? { actorAgentId: options.actorAgentId } : {}),
-        fetchImpl,
-      })
-    },
-
-    async requestText(input: RawAcpRequestInput) {
-      return requestAcpText(input, {
         baseUrl,
         ...(options.actorAgentId !== undefined ? { actorAgentId: options.actorAgentId } : {}),
         fetchImpl,

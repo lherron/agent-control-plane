@@ -7,7 +7,6 @@ import { repeatable } from 'cli-kit'
 import { Command, CommanderError } from 'commander'
 
 import { CliUsageError, exitWithError, writeCommandOutput } from './cli-runtime.js'
-import { runAdminContributionsReconcileCommand } from './commands/admin-contributions-reconcile.js'
 import { runAdminInterfaceBindingDisableCommand } from './commands/admin-interface-binding-disable.js'
 import { runAdminInterfaceBindingLintCommand } from './commands/admin-interface-binding-lint.js'
 import { runAdminInterfaceBindingListCommand } from './commands/admin-interface-binding-list.js'
@@ -16,13 +15,7 @@ import { runAgentPulpitCommand } from './commands/agent-pulpit.js'
 import { runC2Command } from './commands/c2.js'
 import { runDeliveryCommand } from './commands/delivery.js'
 import { runMobileCommand } from './commands/mobile.js'
-import { runRenderCommand } from './commands/render.js'
-import { runRunCommand } from './commands/run.js'
-import { runRuntimeCommand } from './commands/runtime.js'
-import { runSendCommand } from './commands/send.js'
-import { runSessionCommand } from './commands/session.js'
 import type { CommandDependencies, CommandOutput } from './commands/shared.js'
-import { runTailCommand } from './commands/tail.js'
 import { runServerCommand } from './server-runtime.js'
 
 type GlobalOptions = {
@@ -128,18 +121,6 @@ function runLeaf(
   }
 }
 
-function runLeafWithPositionals(
-  deps: CommandDependencies,
-  path: readonly string[],
-  handler: CommandHandler
-): (...args: unknown[]) => Promise<void> {
-  return async function (this: Command, ...args: unknown[]) {
-    const command = (args.at(-1) as Command | undefined) ?? this
-    const positionals = args.slice(0, -2).map((value) => String(value))
-    writeCommandOutput(await handler([...path, ...legacyArgs(command, positionals)], deps))
-  }
-}
-
 function common(cmd: Command): Command {
   return cmd
     .option('--server <url>', 'ACP server URL')
@@ -193,75 +174,9 @@ function addAdminCommands(program: Command, deps: CommandDependencies): void {
     .option('--all', 'include disabled bindings (default: active only)')
     .option('--show-ok', 'also print bindings with no issues')
     .action(runLeaf(deps, [], runAdminInterfaceBindingLintCommand))
-
-  const contributions = admin.command('contributions').description('manage input contributions')
-  common(contributions.command('reconcile').description('reconcile input contributions from HRC'))
-    .option('--input-application-id <id>')
-    .option('--all-pending')
-    .action(runLeaf(deps, [], runAdminContributionsReconcileCommand))
 }
 
-function addRuntimeCommands(program: Command, deps: CommandDependencies): void {
-  const runtime = program.command('runtime').description('resolve runtime placement')
-  tabular(runtime.command('resolve').description('resolve runtime placement'))
-    .requiredOption('--scope-ref <scopeRef>')
-    .option('--lane-ref <laneRef>')
-    .option('--project <projectId>')
-    .action(runLeaf(deps, ['resolve'], runRuntimeCommand))
-
-  const session = program.command('session').description('resolve, inspect, and control sessions')
-  for (const name of ['resolve', 'list', 'show', 'runs', 'reset', 'interrupt']) {
-    tabular(session.command(name).description(`${name} sessions`))
-      .option('--session <sessionId>')
-      .option('--scope-ref <scopeRef>')
-      .option('--lane-ref <laneRef>')
-      .option('--project <projectId>')
-      .action(runLeaf(deps, [name], runSessionCommand))
-  }
-  const run = program.command('run').description('inspect or cancel runs')
-  tabular(run.command('show').description('show one run'))
-    .requiredOption('--run <runId>')
-    .option('--project <projectId>')
-    .action(runLeaf(deps, ['show'], runRunCommand))
-  tabular(run.command('cancel').description('cancel one run'))
-    .requiredOption('--run <runId>')
-    .option('--project <projectId>')
-    .action(runLeaf(deps, ['cancel'], runRunCommand))
-
-  const attachment = run.command('attachment').description('manage outbound attachments')
-  common(attachment.command('add').description('add one outbound attachment'))
-    .argument('<path>')
-    .option('--run <runId>', 'ACP run id; omit in an HRC turn to resolve its active ACP run')
-    .option('--project <projectId>')
-    .option('--alt <text>')
-    .option('--filename <name>')
-    .option('--content-type <mime>')
-    .action(runLeafWithPositionals(deps, ['attachment', 'add'], runRunCommand))
-  common(attachment.command('list').description('list outbound attachments'))
-    .option('--run <runId>', 'ACP run id; omit in an HRC turn to resolve its active ACP run')
-    .option('--project <projectId>')
-    .action(runLeaf(deps, ['attachment', 'list'], runRunCommand))
-  common(attachment.command('clear').description('clear outbound attachments'))
-    .option('--run <runId>', 'ACP run id; omit in an HRC turn to resolve its active ACP run')
-    .option('--project <projectId>')
-    .action(runLeaf(deps, ['attachment', 'clear'], runRunCommand))
-
-  tabular(program.command('send').description('send an input or active-run outbound message'))
-    .option('--scope-ref <scopeRef>')
-    .option('--lane-ref <laneRef>')
-    .requiredOption('--text <text>')
-    .option('--idempotency-key <key>')
-    .option('--meta <json>')
-    .option('--project <projectId>')
-    .option('--wait')
-    .option('--wait-timeout-ms <ms>')
-    .option('--wait-interval-ms <ms>')
-    .option('--intent <new-work|contribute|interrupt|cancel|pause>')
-    .option('--contribution-fallback <queue|reject|pending_only>')
-    .option('--contribution-semantics <append_context|interrupt_and_continue>')
-    .option('--no-dispatch')
-    .action(runLeaf(deps, [], runSendCommand))
-
+function addAgentPulpitCommands(program: Command, deps: CommandDependencies): void {
   const agentPulpit = program.command('agent-pulpit').description('send agent pulpit messages')
   common(agentPulpit.command('send').description('enqueue an agent pulpit message'))
     .option('--binding <bindingId>')
@@ -276,22 +191,6 @@ function addRuntimeCommands(program: Command, deps: CommandDependencies): void {
     .requiredOption('--text <text>')
     .option('--idempotency-key <key>')
     .action(runLeaf(deps, ['send'], runAgentPulpitCommand))
-
-  tabular(program.command('tail').description('live-stream session events'))
-    .option('--session <sessionId>')
-    .option('--scope-ref <scopeRef>')
-    .option('--lane-ref <laneRef>')
-    .option('--from-seq <n>')
-    .option('--project <projectId>')
-    .action(runLeaf(deps, [], runTailCommand))
-
-  tabular(program.command('render').description('render a session replay'))
-    .option('--session <sessionId>')
-    .option('--scope-ref <scopeRef>')
-    .option('--lane-ref <laneRef>')
-    .option('--project <projectId>')
-    .option('--source <replay>')
-    .action(runLeaf(deps, [], runRenderCommand))
 }
 
 function addC2Commands(program: Command, deps: CommandDependencies): void {
@@ -399,7 +298,7 @@ export function buildProgram(
     .option('--json', 'emit JSON output')
 
   addAdminCommands(program, deps)
-  addRuntimeCommands(program, deps)
+  addAgentPulpitCommands(program, deps)
   addMobileCommands(program, deps)
   addC2Commands(program, deps)
   addDeliveryCommands(program, deps)

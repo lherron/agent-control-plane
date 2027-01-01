@@ -8,7 +8,6 @@ export function createFetch(handler: (request: Request) => Promise<Response>) {
 }
 
 export type CapturedInterfaceMessage = {
-  idempotencyKey?: string
   source?: Record<string, unknown>
   content?: string
   attachments?: Array<Record<string, unknown>>

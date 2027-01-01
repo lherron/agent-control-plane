@@ -9,8 +9,6 @@ import {
   type AcpServer,
   type AcpServerDeps,
   type CommitWaker,
-  InMemoryInputAttemptStore,
-  InMemoryRunStore,
   createAcpServer,
 } from '../../src/index.js'
 
@@ -32,8 +30,6 @@ export type WiredServerFixture = {
   json<T>(response: Response): Promise<T>
   interfaceStore: InterfaceStore
   stateStore: AcpStateStore
-  runStore: InMemoryRunStore
-  inputAttemptStore: InMemoryInputAttemptStore
   seed: typeof WRKQ_TEST_SEED
 }
 
@@ -46,13 +42,9 @@ export async function withWiredServer<T>(
   const stateDbPath = join(coordDirectory, 'acp-state.db')
   const interfaceStore = openInterfaceStore({ dbPath: interfaceDbPath })
   const stateStore = openAcpStateStore({ dbPath: stateDbPath })
-  const runStore = new InMemoryRunStore()
-  const inputAttemptStore = new InMemoryInputAttemptStore()
   const deps: AcpServerDeps = {
     interfaceStore,
     stateStore,
-    runStore,
-    inputAttemptStore,
     ...overrides,
   }
   const server = createAcpServer(deps)
@@ -81,8 +73,6 @@ export async function withWiredServer<T>(
     },
     interfaceStore,
     stateStore,
-    runStore,
-    inputAttemptStore,
     seed: WRKQ_TEST_SEED,
   }
 

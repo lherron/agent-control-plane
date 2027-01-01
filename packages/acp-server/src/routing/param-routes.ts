@@ -48,7 +48,6 @@ import { handleAckGatewayDelivery } from '../handlers/gateway-deliveries-ack.js'
 import { handleFailGatewayDelivery } from '../handlers/gateway-deliveries-fail.js'
 import { handleGetGatewayDelivery } from '../handlers/gateway-deliveries-get.js'
 import { handleStreamGatewayDeliveries } from '../handlers/gateway-deliveries-stream.js'
-import { handleGetInputAttempt } from '../handlers/input-attempts-get.js'
 import { handleCancelLedgerInput } from '../handlers/ledger-input-cancel.js'
 import { handleGetMediaAttachment } from '../handlers/media-attachments.js'
 import { handleMobileApi } from '../handlers/mobile-apis.js'
@@ -95,17 +94,6 @@ import {
   handlePutMobileWidgetTarget,
   handleSendMobileWidget,
 } from '../handlers/mobile-widgets.js'
-import { handleCancelRun } from '../handlers/runs-cancel.js'
-import { handleGetRun } from '../handlers/runs-get.js'
-import {
-  handleListRunOutboundAttachments,
-  handlePostRunOutboundAttachment,
-  handlePostRunOutboundMessage,
-} from '../handlers/runs-outbound-attachments.js'
-import { handleSessionEvents } from '../handlers/sessions-events.js'
-import { handleGetSession } from '../handlers/sessions-get.js'
-import { handleInterruptSession } from '../handlers/sessions-interrupt.js'
-import { handleListSessionRuns } from '../handlers/sessions-runs.js'
 import { handleGetWrkqProjectTimeline } from '../handlers/wrkq-project-timeline.js'
 import { handleGetWrkqTask } from '../handlers/wrkq-tasks.js'
 import { withActorAndAuthz } from '../middleware/actor-and-authz.js'
@@ -115,7 +103,7 @@ import type { RouteHandler, RouteParams } from './route-context.js'
 
 export type ParamRoute = {
   method: string
-  /** The registered template (`/v1/runs/:runId`), logged as the request's `route`. */
+  /** The registered template (`/v1/gateway/deliveries/:deliveryRequestId`), logged as the request's `route`. */
   template: string
   pattern: RegExp
   extract(pathname: string): RouteParams | undefined
@@ -265,7 +253,6 @@ export function buildParamRoutes(): ParamRoute[] {
       '/v1/gateway/deliveries/:deliveryRequestId/fail',
       withSpec('POST', '/v1/gateway/deliveries/:deliveryRequestId/fail', handleFailGatewayDelivery)
     ),
-    createParamRoute('GET', '/v1/input-attempts/:inputAttemptId', handleGetInputAttempt),
     createParamRoute(
       'POST',
       '/v1/gateway/deliveries/:deliveryRequestId/requeue',
@@ -273,33 +260,12 @@ export function buildParamRoutes(): ParamRoute[] {
     ),
     createParamRoute('GET', '/v1/wrkq/tasks/:taskId', handleGetWrkqTask),
     createParamRoute('GET', '/v1/wrkq/projects/:project/timeline', handleGetWrkqProjectTimeline),
-    createParamRoute('GET', '/v1/runs/:runId', handleGetRun),
     createParamRoute('GET', '/v1/media/attachments/:spoolId/:filename', handleGetMediaAttachment),
-    createParamRoute(
-      'GET',
-      '/v1/runs/:runId/outbound-attachments',
-      handleListRunOutboundAttachments
-    ),
-    createParamRoute(
-      'POST',
-      '/v1/runs/:runId/outbound-attachments',
-      handlePostRunOutboundAttachment
-    ),
-    createParamRoute(
-      'POST',
-      '/v1/runs/:runId/outbound-messages',
-      withSpec('POST', '/v1/runs/:runId/outbound-messages', handlePostRunOutboundMessage)
-    ),
-    createParamRoute('POST', '/v1/runs/:runId/cancel', handleCancelRun),
     createParamRoute(
       'POST',
       '/v1/interface/ledger-inputs/:envelopeId/cancel',
       handleCancelLedgerInput
     ),
-    createParamRoute('GET', '/v1/sessions/:sessionId', handleGetSession),
-    createParamRoute('GET', '/v1/sessions/:sessionId/runs', handleListSessionRuns),
-    createParamRoute('POST', '/v1/sessions/:sessionId/interrupt', handleInterruptSession),
-    createParamRoute('GET', '/v1/sessions/:sessionId/events', handleSessionEvents),
     createParamRoute('GET', '/v1/c2/threads/:id', handleThreadRead),
     createParamRoute('PATCH', '/v1/c2/threads/:id', handleThreadEdit),
     createParamRoute('POST', '/v1/c2/threads/:id/open', handleThreadOpen),

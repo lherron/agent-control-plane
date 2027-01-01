@@ -1,7 +1,7 @@
 # acp-cli
 
-Installed operator CLI for ACP admin, runtime, task, job,
-delivery, and conversation inspection through `acp-server`.
+Installed operator CLI for Discord bindings and posts, paired phones, C2 cards,
+deliveries and the `acp-server` process. Runs, seats and mail are in `prae`.
 
 Start or verify the server first:
 
@@ -18,39 +18,13 @@ Use `acp --help` and subcommand help for full flag details. Current top-level
 families include:
 
 - `acp admin interface binding list|set|disable|lint`
-- `acp admin contributions reconcile`
-- `acp runtime resolve`
-- `acp session resolve|list|show|runs|reset|interrupt`
-- `acp run show|cancel`
-- `acp run attachment add|list|clear`
-- `acp send`, `acp tail`, `acp render`
+- `acp agent-pulpit send`
 - `acp delivery retry|list-failed`
 - `acp server ...`
 
 The obsolete ACP-authoritative workflow commands were removed:
 `acp task create`, `acp workflow publish|supervise|supervisor-context|interact|action`,
 `acp workflow patch list|show`, and the `acp supervise` alias.
-
-## Current-run outbound attachments
-
-Inside an ACP-dispatched HRC turn, omit `--run` to attach to that turn's active
-ACP run:
-
-```bash
-acp run attachment add ./report.pdf --alt "Rendered report"
-acp run attachment list --json
-```
-
-The CLI sends `HRC_HOST_SESSION_ID` and `HRC_GENERATION` as correlation context;
-the server resolves the single active ACP run for that host session. This works
-while the ACP run is still pending and its eventual HRC run id has not yet been
-written back. Outside an HRC turn, or for operator/debug access, pass an explicit
-ACP run id with `--run run_<hex12>`.
-
-`run-<uuid>` is an HRC run id, not an ACP `run_<hex12>` id. The server translates
-an HRC id only when its ACP mapping is already durable; otherwise it returns
-`run_id_kind_mismatch` and directs the caller to omit `--run` for current-run
-resolution.
 
 ## Workflow Task Commands
 
@@ -80,29 +54,8 @@ acp admin interface binding list | --actor --conversation-ref --gateway --gatewa
 acp admin interface binding set | --actor --conversation-ref --gateway --gateway-type --json --lane-ref --project --scope-ref --server --session --thread-ref
 acp admin interface binding disable | --actor --conversation-ref --gateway --json --server --thread-ref
 acp admin interface binding lint | --actor --all --gateway --json --project --server --show-ok
-acp admin contributions | -
-acp admin contributions reconcile | --actor --all-pending --input-application-id --json --server
-acp runtime | -
-acp runtime resolve | --actor --json --lane-ref --project --scope-ref --server --table
-acp session | -
-acp session resolve | --actor --json --lane-ref --project --scope-ref --server --session --table
-acp session list | --actor --json --lane-ref --project --scope-ref --server --session --table
-acp session show | --actor --json --lane-ref --project --scope-ref --server --session --table
-acp session runs | --actor --json --lane-ref --project --scope-ref --server --session --table
-acp session reset | --actor --json --lane-ref --project --scope-ref --server --session --table
-acp session interrupt | --actor --json --lane-ref --project --scope-ref --server --session --table
-acp run | -
-acp run show | --actor --json --project --run --server --table
-acp run cancel | --actor --json --project --run --server --table
-acp run attachment | -
-acp run attachment add | --actor --alt --content-type --filename --json --project --run --server
-acp run attachment list | --actor --json --project --run --server
-acp run attachment clear | --actor --json --project --run --server
-acp send | --actor --contribution-fallback --contribution-semantics --idempotency-key --intent --json --lane-ref --meta --no-dispatch --project --scope-ref --server --table --text --wait --wait-interval-ms --wait-timeout-ms
 acp agent-pulpit | -
 acp agent-pulpit send | --actor --agent --binding --gateway-type --idempotency-key --json --lane-ref --project --sender-scope-ref --server --text
-acp tail | --actor --from-seq --json --lane-ref --project --scope-ref --server --session --table
-acp render | --actor --json --lane-ref --project --scope-ref --server --session --source --table
 acp mobile | -
 acp mobile pairing-code | --actor --json --scope --server --table --tag
 acp mobile devices | -

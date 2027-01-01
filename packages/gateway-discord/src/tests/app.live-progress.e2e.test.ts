@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import type { WorkClient } from '@wrkq/client'
+import { openInterfaceStore } from 'acp-interface-store'
 import { parseScopeRef } from 'agent-scope'
 import { waitForFakePage } from './app-acp-fixture.test.js'
 
@@ -78,74 +80,6 @@ describe('GatewayDiscordApp live tool progress e2e', () => {
     expect(content.indexOf('📖 Read: /tmp/example.txt')).toBeLessThan(
       content.indexOf('Second assistant update.')
     )
-  })
-
-  test('steers replies into an active AskUserQuestion placeholder without dashboard state', async () => {
-    const harness = createLiveProgressHarness({
-      interfaceMessageResponse: (ingressCount) =>
-        ingressCount === 1
-          ? {
-              inputAttemptId: 'ia_live_progress',
-              runId: 'run_live_progress',
-              hostSessionId: 'hsid_live_progress',
-              generation: 7,
-            }
-          : {
-              inputAttemptId: 'ia_answer',
-              targetRunId: 'run_live_progress',
-              admission: {
-                kind: 'accepted_in_flight',
-                inputAttemptId: 'ia_answer',
-                inputApplicationId: 'iap_answer',
-              },
-              currentState: {
-                applicationStatus: 'accepted',
-                inputApplicationId: 'iap_answer',
-              },
-            },
-    })
-    await harness.app.refreshBindings()
-    await harness.app.handleMessageCreate(harness.inboundMessage())
-
-    harness.emit(assistantTurnMessage(1, 'H2 step 1'))
-    harness.emit(
-      hrcTurnEvent(2, 'turn.tool_call', {
-        type: 'tool_execution_start',
-        toolUseId: 'tool_question',
-        toolName: 'AskUserQuestion',
-        input: {
-          questions: [
-            {
-              header: 'Fruit',
-              question: 'H2: pick a fruit',
-              options: [
-                { label: 'Apple', description: 'Choose apple.' },
-                { label: 'Banana', description: 'Choose banana.' },
-              ],
-            },
-          ],
-        },
-      })
-    )
-
-    const webhook = harness.webhook()
-    await waitFor(() => webhook.edits.at(-1)?.payload.content.includes('H2: pick a fruit') === true)
-
-    await harness.app.handleMessageCreate({
-      ...harness.inboundMessage(),
-      id: 'msg_answer',
-      content: 'Apple',
-    })
-
-    expect(harness.interfaceMessages).toHaveLength(2)
-    expect(harness.interfaceMessages[1]).toMatchObject({
-      content: 'Apple',
-      intent: {
-        kind: 'contribute_to_active_run',
-        fallback: 'reject',
-        contributionSemantics: 'interrupt_and_continue',
-      },
-    })
   })
 
   test('edits the placeholder with compact hermes-style tool progress', async () => {
@@ -290,37 +224,17 @@ describe('GatewayDiscordApp live tool progress e2e', () => {
 
       if (url.pathname === '/v1/interface/messages') {
         ingressCount += 1
-        const runId =
-          ingressCount === 1
-            ? 'run_scope_a'
-            : ingressCount === 2
-              ? 'run_scope_b_distinct'
-              : 'run_scope_b_shared'
         return Response.json(
           {
-            inputAttemptId: `ia_${ingressCount}`,
-            runId,
-            hostSessionId: `hsid_${ingressCount}`,
-            generation: 7,
+            currentState: {
+              delivery: 'collaboration_ledger',
+              roomUuid: `room_scope_${ingressCount}`,
+              roomKey: `R-${ingressCount}`,
+              envelopeId: `EN-${ingressCount}`,
+            },
           },
           { status: 201 }
         )
-      }
-
-      if (url.pathname.startsWith('/v1/runs/')) {
-        const runId = decodeURIComponent(url.pathname.slice('/v1/runs/'.length))
-        const hrcRunId =
-          runId === 'run_scope_b_distinct' ? 'hrc_scope_b_distinct' : 'hrc_shared_scope_run'
-        return Response.json({
-          run: {
-            runId,
-            status: 'running',
-            hrcRunId,
-            hostSessionId: `hsid_${runId}`,
-            runtimeId: `rt_${runId}`,
-            generation: 7,
-          },
-        })
       }
 
       if (url.pathname === '/v1/session-refs/events') {
@@ -358,6 +272,10 @@ describe('GatewayDiscordApp live tool progress e2e', () => {
       gatewayId: 'discord_prod',
       client: client as never,
       fetchImpl,
+      ledgerHumanEgress: {
+        client: {} as WorkClient,
+        store: openInterfaceStore({ dbPath: ':memory:' }),
+      },
       dashboardSnapshotImpl: async () => ({
         type: 'dashboard_snapshot',
         cursors: { lastHrcSeq: 0 },

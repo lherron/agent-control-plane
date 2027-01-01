@@ -8,16 +8,14 @@ import type { RouteHandler } from '../routing/route-context.js'
 /**
  * T-12177: cancel one ledger-routed interface input.
  *
- * A Discord message routed through the collaboration ledger never gets an ACP
- * run, so `/v1/runs/:id/cancel` cannot address it. The envelope ingress sent
- * is the handle instead: unpresented, it is withdrawn; presented, its receipt
+ * The handle is the envelope ingress sent: unpresented, it is withdrawn; presented, its receipt
  * names the HRC turn ({node, runtimeId, inputId}) and that turn is interrupted
  * on its own node, only while its broker turn manifest still carries the input. The obligation is acked first, so the interrupted turn is
  * not re-driven by its still-open mail.
  *
  * Acts as the principal ingress recorded on the ledger route for this
  * (gateway, room), and adds no authorization rule of its own: who may cancel
- * is decided by the gateway, exactly as for ACP-run cancel.
+ * is decided by the gateway.
  */
 
 export type LedgerInputCancelOutcome =

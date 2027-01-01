@@ -195,7 +195,7 @@ export function registerWebhookDeliveryTests(): void {
     const client = createClient(channel)
     const acp = createAcpFetch({
       bindings: [codyTaskBinding(channel.id)],
-      interfaceMessageResponse: { inputAttemptId: 'ia_placeholder', runId: 'run_placeholder' },
+      interfaceMessageResponse: { currentState: {} },
     })
 
     const kernel = await startFakeKernel({ pictures: { cody: 'https://example.com/cody.png' } })
@@ -233,128 +233,6 @@ export function registerWebhookDeliveryTests(): void {
       '-# cody@agent-spaces:T-04321~main\n⏳ **Processing:** Please do the work'
     )
     await app.stop()
-  })
-
-  test('finalizes webhook placeholders by editing via the same webhook identity', async () => {
-    const channel = new FakeChannel('chan_placeholder_final')
-    const client = createClient(channel)
-    const acp = createAcpFetch({
-      bindings: [codyTaskBinding(channel.id)],
-      interfaceMessageResponse: { inputAttemptId: 'ia_final', runId: 'run_webhook_final' },
-      deliveries: [
-        codyDelivery(channel.id, {
-          runId: 'run_webhook_final',
-          body: {
-            kind: 'text/markdown',
-            text: `Final answer\n\n${'overflow '.repeat(30)}`,
-          },
-        }),
-      ],
-    })
-
-    const app = new GatewayDiscordApp({
-      acpBaseUrl: 'http://acp.test',
-      gatewayId: 'discord_prod',
-      client: client as never,
-      fetchImpl: acp.fetchImpl,
-      dashboardSnapshotImpl: async () => ({ type: 'dashboard_snapshot', sessions: [] }),
-      maxChars: 80,
-    })
-
-    await app.refreshBindings()
-    await app.handleMessageCreate(
-      inboundChannelMessage({ id: 'msg_final', channelId: channel.id, content: 'Do the work' })
-    )
-    const webhook = [...channel.webhooks.values()].find((w) => w.name === 'agent-pulpit')
-    expect(webhook?.sent).toHaveLength(1)
-    const placeholderId = webhook?.sent[0]?.message.id
-
-    await app.pollDeliveriesOnce()
-
-    expect(channel.sent).toHaveLength(0)
-    expect(webhook?.edits).toHaveLength(1)
-    expect(webhook?.edits[0]?.messageId).toBe(placeholderId)
-    expect(webhook?.edits[0]?.payload.username).toBeUndefined()
-    expect(webhook?.edits[0]?.payload.avatar_url).toBeUndefined()
-    expect(webhook?.edits[0]?.payload.avatarURL).toBeUndefined()
-    expect(webhook?.edits[0]?.payload.content).toContain(
-      '-# cody@agent-spaces:T-04321~main\nFinal answer'
-    )
-    const overflow = webhook?.sent.slice(1) ?? []
-    expect(overflow.length).toBeGreaterThan(0)
-    expect(overflow.every((payload) => payload.username === 'cody')).toBe(true)
-    expect(
-      overflow.every(
-        (payload) =>
-          (payload.avatar_url ?? payload.avatarURL) ===
-          'https://api.dicebear.com/7.x/bottts/png?seed=cody'
-      )
-    ).toBe(true)
-    await app.stop()
-  })
-
-  test('webhook placeholder without webhookId falls through to fresh webhook send (never Rex)', async () => {
-    // Restart-fallback / legacy-state regression guard. If a placeholder entry
-    // somehow has no `webhookId` (e.g. created by a pre-refactor process before
-    // restart, or legacy/test entry), deliverToDiscord MUST NOT fall back to
-    // `renderToDiscord` (bot/Rex). It must send the final via the agent
-    // webhook so the visible identity stays correct.
-    const channel = new FakeChannel('chan_no_webhook_id')
-    await channel.createWebhook({ name: 'agent-pulpit' })
-    const client = createClient(channel)
-
-    const app = new GatewayDiscordApp({
-      acpBaseUrl: 'http://acp.test',
-      gatewayId: 'discord_prod',
-      client: client as never,
-      fetchImpl: createFetch(async () => Response.json({ bindings: [] })),
-    })
-    ;(
-      app as unknown as {
-        pending: { placeholdersByRunId: Map<string, unknown> }
-      }
-    ).pending.placeholdersByRunId.set('run_legacy_no_webhook', {
-      ui: {
-        gatewayId: 'discord_prod',
-        kind: 'message',
-        id: 'legacy_placeholder_msg',
-        channelId: channel.id,
-        // webhookId intentionally omitted
-      },
-      // identity intentionally omitted; deliverToDiscord must derive from sessionRef
-    })
-
-    const delivery: DeliveryRequest = {
-      deliveryRequestId: 'dr_legacy_no_webhook',
-      gatewayId: 'discord_prod',
-      bindingId: 'ifb_legacy',
-      sessionRef: {
-        scopeRef: 'agent:cody:project:agent-spaces:task:T-04321',
-        laneRef: 'main',
-      },
-      runId: 'run_legacy_no_webhook',
-      conversationRef: `channel:${channel.id}`,
-      body: { kind: 'text/markdown', text: 'Legacy fallback final.' },
-      status: 'queued',
-      createdAt: '2026-05-06T15:00:00.000Z',
-    }
-
-    await (
-      app as unknown as {
-        output: { deliverToDiscord(delivery: DeliveryRequest): Promise<void> }
-      }
-    ).output.deliverToDiscord(delivery)
-
-    // Bot path must not be used — channel.sent contains no agent finals.
-    expect(channel.sent).toHaveLength(0)
-
-    // Fresh webhook send must have happened with cody identity + subtext.
-    const webhook = [...channel.webhooks.values()].find((w) => w.name === 'agent-pulpit')
-    expect(webhook).toBeDefined()
-    expect(webhook?.sent).toHaveLength(1)
-    expect(webhook?.sent[0]?.content).toContain('-# cody@agent-spaces:T-04321~main\n')
-    expect(webhook?.sent[0]?.content).toContain('Legacy fallback final.')
-    expect(webhook?.sent[0]?.username).toBe('cody')
   })
 
   test('agent webhook chunks never exceed maxChars even with subtext prefix', async () => {

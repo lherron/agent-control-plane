@@ -26,13 +26,3 @@ export async function seatHomeNode(
     throw error
   }
 }
-
-/** Interrupt a seat's runtime on the node the seat lives on. */
-export async function interruptSeatRuntime(
-  client: AcpHrcClient,
-  seat: { scopeRef: string; laneRef: string },
-  runtimeId: string
-): ReturnType<AcpHrcClient['interrupt']> {
-  const node = await seatHomeNode(client, seat)
-  return client.interrupt(runtimeId, node === undefined ? {} : { node })
-}

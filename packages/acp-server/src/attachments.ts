@@ -1,4 +1,4 @@
-import { access, mkdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeLogLine } from 'acp-core'
@@ -54,51 +54,41 @@ export function spooledAttachmentUrl(
 
 type FetchLike = typeof fetch
 
-export interface ResolveAttachmentRefsOptions {
+export interface ResolveAttachmentOptions {
   stateDir?: string | undefined
-  runId: string
+  /** The spool subdirectory a download goes into. */
+  spoolId: string
   maxBytes?: number | undefined
   fetchImpl?: FetchLike | undefined
 }
 
-type DownloadedAttachment = {
+export type ResolvedAttachment = AttachmentRef & {
   path: string
-  filename: string
-  contentType?: string | undefined
-  sizeBytes: number
+  /** ACP fetched this file into its spool, rather than finding it on disk. */
+  downloaded: boolean
 }
 
-export async function resolveAttachmentRefs(
-  attachments: AttachmentRef[] | undefined,
-  options: ResolveAttachmentRefsOptions
-): Promise<AttachmentRef[] | undefined> {
-  if (attachments === undefined || attachments.length === 0) {
+/** The attachment as a local file, or undefined (and a log line) when it can't be had. */
+export async function resolveAttachment(
+  attachment: AttachmentRef,
+  options: ResolveAttachmentOptions
+): Promise<ResolvedAttachment | undefined> {
+  try {
+    return await resolveAttachmentFile(attachment, options)
+  } catch (error) {
+    logAttachmentWarning('attachments.resolve.failed', 'Attachment resolution failed', {
+      spoolId: options.spoolId,
+      attachment,
+      error: error instanceof Error ? error.message : String(error),
+    })
     return undefined
   }
-
-  const resolved: AttachmentRef[] = []
-  for (const attachment of attachments) {
-    try {
-      const next = await resolveAttachmentRef(attachment, options)
-      if (next !== undefined) {
-        resolved.push(next)
-      }
-    } catch (error) {
-      logAttachmentWarning('attachments.resolve.failed', 'Attachment resolution failed', {
-        runId: options.runId,
-        attachment,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
-  }
-
-  return resolved.length > 0 ? resolved : undefined
 }
 
-async function resolveAttachmentRef(
+async function resolveAttachmentFile(
   attachment: AttachmentRef,
-  options: ResolveAttachmentRefsOptions
-): Promise<AttachmentRef | undefined> {
+  options: ResolveAttachmentOptions
+): Promise<ResolvedAttachment | undefined> {
   if (attachment.kind === 'file') {
     return resolveFileAttachment(attachment, options)
   }
@@ -110,7 +100,7 @@ async function resolveAttachmentRef(
 
   if (attachment.url === undefined) {
     logAttachmentWarning('attachments.resolve.missing_url', 'URL attachment is missing a URL', {
-      runId: options.runId,
+      spoolId: options.spoolId,
       attachment,
     })
     return undefined
@@ -118,37 +108,26 @@ async function resolveAttachmentRef(
 
   if (!isHttpUrl(attachment.url)) {
     logAttachmentWarning('attachments.resolve.unsupported_url', 'Attachment URL is not http(s)', {
-      runId: options.runId,
+      spoolId: options.spoolId,
       url: attachment.url,
     })
     return undefined
   }
 
-  const downloaded = await downloadUrlAttachment(attachment, options)
-  if (downloaded === undefined) {
-    return undefined
-  }
-
-  return {
-    kind: 'file',
-    path: downloaded.path,
-    filename: downloaded.filename,
-    ...(downloaded.contentType !== undefined ? { contentType: downloaded.contentType } : {}),
-    sizeBytes: downloaded.sizeBytes,
-  }
+  return downloadUrlAttachment(attachment, options)
 }
 
 async function resolveFileAttachment(
   attachment: AttachmentRef,
-  options: ResolveAttachmentRefsOptions
-): Promise<AttachmentRef | undefined> {
+  options: ResolveAttachmentOptions
+): Promise<ResolvedAttachment | undefined> {
   const filePath = normalizeFilePath(attachment.path ?? attachment.url)
   if (filePath === undefined) {
     logAttachmentWarning(
       'attachments.resolve.missing_file_path',
       'File attachment path is missing or not absolute',
       {
-        runId: options.runId,
+        spoolId: options.spoolId,
         attachment,
       }
     )
@@ -163,7 +142,7 @@ async function resolveFileAttachment(
       'attachments.resolve.file_missing',
       'Attachment file path does not exist',
       {
-        runId: options.runId,
+        spoolId: options.spoolId,
         path: filePath,
       }
     )
@@ -172,7 +151,7 @@ async function resolveFileAttachment(
 
   if (!stats.isFile()) {
     logAttachmentWarning('attachments.resolve.not_file', 'Attachment path is not a regular file', {
-      runId: options.runId,
+      spoolId: options.spoolId,
       path: filePath,
     })
     return undefined
@@ -184,7 +163,7 @@ async function resolveFileAttachment(
       'attachments.resolve.file_too_large',
       'Attachment file exceeds max bytes',
       {
-        runId: options.runId,
+        spoolId: options.spoolId,
         path: filePath,
         sizeBytes: stats.size,
         maxBytes,
@@ -196,6 +175,7 @@ async function resolveFileAttachment(
   return {
     kind: 'file',
     path: filePath,
+    downloaded: false,
     ...(attachment.filename !== undefined
       ? { filename: sanitizeFilename(attachment.filename) }
       : {}),
@@ -206,8 +186,8 @@ async function resolveFileAttachment(
 
 async function downloadUrlAttachment(
   attachment: AttachmentRef,
-  options: ResolveAttachmentRefsOptions
-): Promise<DownloadedAttachment | undefined> {
+  options: ResolveAttachmentOptions
+): Promise<ResolvedAttachment | undefined> {
   const url = attachment.url
   if (url === undefined) {
     return undefined
@@ -219,7 +199,7 @@ async function downloadUrlAttachment(
     response = await fetchImpl(url)
   } catch (error) {
     logAttachmentWarning('attachments.download.failed', 'Failed to fetch attachment URL', {
-      runId: options.runId,
+      spoolId: options.spoolId,
       url,
       error: error instanceof Error ? error.message : String(error),
     })
@@ -228,7 +208,7 @@ async function downloadUrlAttachment(
 
   if (!response.ok) {
     logAttachmentWarning('attachments.download.bad_status', 'Attachment download returned non-OK', {
-      runId: options.runId,
+      spoolId: options.spoolId,
       url,
       status: response.status,
     })
@@ -240,7 +220,7 @@ async function downloadUrlAttachment(
       'attachments.download.no_body',
       'Attachment download response has no body',
       {
-        runId: options.runId,
+        spoolId: options.spoolId,
         url,
       }
     )
@@ -254,7 +234,7 @@ async function downloadUrlAttachment(
       'attachments.download.content_length_too_large',
       'Attachment content-length exceeds max bytes',
       {
-        runId: options.runId,
+        spoolId: options.spoolId,
         url,
         sizeBytes: contentLength,
         maxBytes,
@@ -282,7 +262,7 @@ async function downloadUrlAttachment(
           'attachments.download.body_too_large',
           'Attachment body exceeds max bytes',
           {
-            runId: options.runId,
+            spoolId: options.spoolId,
             url,
             sizeBytes,
             maxBytes,
@@ -297,20 +277,21 @@ async function downloadUrlAttachment(
     reader.releaseLock()
   }
 
-  const attachmentsDir = join(attachmentSpoolRoot(options.stateDir), options.runId)
+  const attachmentsDir = join(attachmentSpoolRoot(options.stateDir), options.spoolId)
   await mkdir(attachmentsDir, { recursive: true })
-  const filePath = await uniqueAttachmentPath(attachmentsDir, filename)
-  await writeFile(filePath, Buffer.concat(chunks, sizeBytes))
+  const filePath = await writeNewFile(attachmentsDir, filename, Buffer.concat(chunks, sizeBytes))
 
   writeLogLine({
     level: 'info',
     component: 'attachments',
     event: 'attachments.downloaded',
-    data: { runId: options.runId, url, path: filePath, sizeBytes },
+    data: { spoolId: options.spoolId, url, path: filePath, sizeBytes },
   })
 
   return {
+    kind: 'file',
     path: filePath,
+    downloaded: true,
     filename,
     ...(contentType !== undefined ? { contentType } : {}),
     sizeBytes,
@@ -457,27 +438,26 @@ export function extensionFromContentType(contentType: string | undefined): strin
   }
 }
 
-async function uniqueAttachmentPath(directory: string, filename: string): Promise<string> {
+/** Save under `filename`, or under the first free `name-<n>`, never over another file. */
+async function writeNewFile(
+  directory: string,
+  filename: string,
+  bytes: Uint8Array
+): Promise<string> {
   const extension = extname(filename)
   const stem = extension === '' ? filename : filename.slice(0, -extension.length)
 
   for (let index = 0; index < 1000; index += 1) {
     const candidate = join(directory, index === 0 ? filename : `${stem}-${index}${extension}`)
     try {
-      await access(candidate)
-    } catch {
+      await writeFile(candidate, bytes, { flag: 'wx' })
       return candidate
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
   }
 
   throw new Error(`could not allocate attachment filename for ${filename}`)
-}
-
-export async function uniqueStoredAttachmentPath(
-  directory: string,
-  filename: string
-): Promise<string> {
-  return uniqueAttachmentPath(directory, filename)
 }
 
 function parseContentLength(value: string | null): number | undefined {
@@ -498,10 +478,6 @@ function resolveMaxBytes(configured: number | undefined): number {
   return Number.isSafeInteger(fromEnv) && fromEnv > 0
     ? fromEnv
     : DEFAULT_INTERFACE_ATTACHMENT_MAX_BYTES
-}
-
-export function resolveAttachmentMaxBytes(configured: number | undefined): number {
-  return resolveMaxBytes(configured)
 }
 
 function logAttachmentWarning(

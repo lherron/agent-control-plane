@@ -461,16 +461,6 @@ export class DeliveryRequestRepo {
         )
         .run(deliveredAt, deliveryRequestId)
 
-      this.context.sqlite
-        .prepare(
-          `UPDATE outbound_attachments
-              SET state = 'delivered',
-                  updatedAt = ?
-            WHERE consumedByDeliveryRequestId = ?
-              AND state = 'consumed'`
-        )
-        .run(deliveredAt, deliveryRequestId)
-
       return this.get(deliveryRequestId)
     })()
   }
@@ -503,19 +493,6 @@ export class DeliveryRequestRepo {
       .get(deliveryRequestId) as DeliveryRequestRow | undefined
 
     return row === undefined ? undefined : mapDeliveryRequestRow(row)
-  }
-
-  listByRun(runId: string): DeliveryRequest[] {
-    const rows = this.context.sqlite
-      .prepare(
-        `SELECT ${DELIVERY_REQUEST_COLUMNS}
-           FROM delivery_requests
-          WHERE run_id = ?
-          ORDER BY created_at ASC, delivery_request_id ASC`
-      )
-      .all(runId) as DeliveryRequestRow[]
-
-    return rows.map(mapDeliveryRequestRow)
   }
 
   listFailed(input: ListFailedDeliveryRequestsInput = {}): DeliveryRequest[] {

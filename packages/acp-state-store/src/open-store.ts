@@ -4,14 +4,8 @@ import { observeSqliteCommits } from 'acp-core'
 
 import { initializeSchema } from './initialize-schema.js'
 import { migrateLegacySchema } from './migrate-legacy-schema.js'
-import { InputAdmissionRepo } from './repos/input-admission-repo.js'
-import { InputApplicationRepo } from './repos/input-application-repo.js'
-import { InputAttemptRepo } from './repos/input-attempt-repo.js'
-import { InputQueueRepo } from './repos/input-queue-repo.js'
 import { MobileTimelineProjectionRepo } from './repos/mobile-timeline-projection-repo.js'
 import { MobileWidgetRepo } from './repos/mobile-widget-repo.js'
-import { RunRepo } from './repos/run-repo.js'
-import { SessionAdmissionSequenceRepo } from './repos/session-admission-sequence-repo.js'
 import type { RepoContext } from './repos/shared.js'
 import { TransitionOutboxRepo } from './repos/transition-outbox-repo.js'
 import { WorkflowRuntimeRepo } from './repos/workflow-runtime-repo.js'
@@ -24,12 +18,6 @@ export interface OpenAcpStateStoreOptions {
 
 export interface AcpStateStore {
   readonly sqlite: SqliteDatabase
-  readonly runs: RunRepo
-  readonly inputAttempts: InputAttemptRepo
-  readonly inputAdmissions: InputAdmissionRepo
-  readonly inputApplications: InputApplicationRepo
-  readonly inputQueue: InputQueueRepo
-  readonly sessionAdmissionSequences: SessionAdmissionSequenceRepo
   readonly transitionOutbox: TransitionOutboxRepo
   readonly workflowRuntime: WorkflowRuntimeRepo
   readonly mobileTimeline: MobileTimelineProjectionRepo
@@ -68,12 +56,6 @@ export function openAcpStateStore(options: OpenAcpStateStoreOptions): AcpStateSt
 
   const store = {
     sqlite,
-    runs: new RunRepo(context),
-    inputAttempts: new InputAttemptRepo(context),
-    inputAdmissions: new InputAdmissionRepo(context),
-    inputApplications: new InputApplicationRepo(context),
-    inputQueue: new InputQueueRepo(context),
-    sessionAdmissionSequences: new SessionAdmissionSequenceRepo(context),
     transitionOutbox: new TransitionOutboxRepo(context),
     workflowRuntime: new WorkflowRuntimeRepo(context),
     mobileTimeline: new MobileTimelineProjectionRepo(context),

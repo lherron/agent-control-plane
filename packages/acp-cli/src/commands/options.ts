@@ -175,21 +175,6 @@ export function parseDurationMs(
   return value
 }
 
-export function parseJsonObject(flag: string, raw: string): Record<string, unknown> {
-  let value: unknown
-  try {
-    value = JSON.parse(raw)
-  } catch {
-    throw new CliUsageError(`${flag} must be valid JSON`)
-  }
-
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new CliUsageError(`${flag} must be a JSON object`)
-  }
-
-  return value as Record<string, unknown>
-}
-
 export function parseCommaList(raw: string, flag: string): string[] {
   const values = raw
     .split(',')

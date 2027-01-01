@@ -1,18 +1,7 @@
 import { GATEWAY_DISCORD_USER_AGENT } from './user-agent.js'
 
-type MobileSessionSummary = {
-  sessionRef?: string | undefined
-  status?: string | undefined
-  summaryStatus?: string | undefined
-  activeTurnId?: string | undefined
-  capabilities?: {
-    input?: boolean | undefined
-  }
-}
-
 type MobileDashboardSnapshot = {
   type?: string | undefined
-  sessions?: MobileSessionSummary[] | undefined
   cursors?: {
     lastHrcSeq?: number | undefined
   }

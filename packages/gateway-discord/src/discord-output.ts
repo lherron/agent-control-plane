@@ -11,18 +11,11 @@ import {
   identityFromSessionRef,
 } from './identity.js'
 import { type RenderOptions, extractImagesFromFrame, extractMediaRefsFromFrame } from './render.js'
-import type { SessionEventsManager } from './session-events-manager.js'
 import type { RenderFrame, UiHandle } from './types.js'
 import type { createWebhookManager } from './webhooks.js'
-import {
-  type FinalDeliveryWritePlan,
-  buildProgressEditContent,
-  planFinalDeliveryWrite,
-} from './write-plan.js'
+import { buildProgressEditContent, planFinalDeliveryWrite } from './write-plan.js'
 
-import { canonicalSessionRefString } from './discord-session-ref.js'
 import { log } from './gateway-log.js'
-import type { PendingResponses } from './pending-responses.js'
 
 async function buildFrameFilesPayload(frame: RenderFrame) {
   const imageAttachments = extractImagesFromFrame(frame)
@@ -61,12 +54,10 @@ export class DiscordOutput {
       client: Client
       gatewayId: string
       maxChars: number
-      pending: Pick<PendingResponses, 'placeholdersByRunId' | 'removePendingPlaceholder'>
       renderOptions: RenderOptions
       /** The pictures the agents' profiles declare. Without it every picture is generated. */
       readAgentPictures?: (() => Promise<ReadonlyMap<string, string>>) | undefined
       webhooks: ReturnType<typeof createWebhookManager>
-      getRunState: SessionEventsManager['getRunState']
     }
   ) {}
 
@@ -98,63 +89,19 @@ export class DiscordOutput {
       conversationRef: delivery.conversationRef,
       ...(delivery.threadRef ? { threadRef: delivery.threadRef } : {}),
     })
-    const deliverySessionRef = canonicalSessionRefString(delivery.sessionRef)
-    const placeholder = delivery.runId
-      ? this.options.pending.placeholdersByRunId.get(delivery.runId)
-      : undefined
-    const hrcRunId = placeholder?.claimedHrcRunId ?? delivery.runId
-    const liveRunState =
-      hrcRunId !== undefined ? this.options.getRunState(deliverySessionRef, hrcRunId) : undefined
 
     // Resolve agent identity from the delivery's sessionRef.
     const identity = await this.resolveMessageIdentity(delivery.sessionRef)
-    const messageIdentity = placeholder?.identity ?? identity
     const plan = planFinalDeliveryWrite({
       delivery,
       binding,
-      run: liveRunState,
-      identity: messageIdentity,
+      identity,
       maxChars: this.options.maxChars,
       renderOptions: this.options.renderOptions,
     })
 
-    if (placeholder) {
-      try {
-        if (placeholder.ui.webhookId) {
-          // Webhook-created placeholder: edit + overflow via the same webhook
-          await this.renderViaWebhook(placeholder.ui, plan, messageIdentity)
-        } else {
-          // Placeholder exists but has no webhookId (should not happen for agent-originated
-          // content, but can occur if placeholder was created before webhook support).
-          // NEVER fall back to Rex — best-effort delete the stale placeholder and fall
-          // through to the fresh webhook delivery path below.
-          log.warn('gw.delivery.placeholder_missing_webhook', {
-            message:
-              'Placeholder has no webhookId; deleting stale placeholder and sending fresh webhook message',
-            trace: { gatewayId: this.options.gatewayId },
-            data: {
-              runId: delivery.runId,
-              placeholderMessageId: placeholder.ui.id,
-            },
-          })
-          await this.deletePlaceholder(placeholder.ui)
-          // Fall through to fresh webhook delivery below
-        }
-      } finally {
-        this.options.pending.removePendingPlaceholder(placeholder, 'final_delivery')
-      }
-      // If we edited via webhook, we're done. If we fell through (no webhookId),
-      // continue to fresh delivery below.
-      if (placeholder.ui.webhookId) {
-        return
-      }
-    }
-
-    // Fresh delivery (no placeholder) OR restart fallback (placeholder lost from
-    // in-memory placeholdersByRunId after gateway restart, or placeholder had no
-    // webhookId). In all cases, send via webhook with the agent's identity.
-    // Accept degraded UX: the stale placeholder stays (if it existed) and a new
-    // message appears. NEVER fall back to Rex for agent-originated content.
+    // Always post through the webhook, so the message carries the agent's identity.
+    // NEVER fall back to Rex for agent-originated content.
     const targetChannelId =
       threadRefToThreadId(delivery.threadRef) ??
       conversationRefToChannelId(delivery.conversationRef)
@@ -171,7 +118,7 @@ export class DiscordOutput {
       try {
         await this.options.webhooks.send(targetChannelId, {
           content: chunkContent,
-          ...webhookIdentityPayload(messageIdentity),
+          ...webhookIdentityPayload(identity),
           ...chunkFiles,
         })
       } catch (error) {
@@ -212,40 +159,6 @@ export class DiscordOutput {
         rateLimited: isDiscordRateLimit(error),
         webhookGone: isDiscordWebhookGone(error),
       }
-    }
-  }
-
-  private async renderViaWebhook(
-    ui: UiHandle & { kind: 'message' },
-    plan: FinalDeliveryWritePlan,
-    identity: DiscordAgentMessageIdentity
-  ): Promise<void> {
-    if (!ui.channelId) return
-
-    const filesPayload = await buildFrameFilesPayload(plan.frame)
-
-    // Edit the placeholder message with the first chunk (prefix already included).
-    // Use the explicit 4-arg editMessage(channelId, messageId, webhookId, payload)
-    // so the webhook manager resolves the exact webhook that created the placeholder.
-    const firstChunk = plan.chunks[0] || ''
-    const primaryFiles = plan.chunks.length === 1 ? filesPayload : {}
-    await this.options.webhooks.editMessage(ui.channelId, ui.id, ui.webhookId ?? '', {
-      content: firstChunk,
-      ...webhookIdentityPayload(identity),
-      ...primaryFiles,
-    })
-
-    // Send overflow chunks via the same webhook with the same identity
-    for (let i = 1; i < plan.chunks.length; i++) {
-      const chunk = plan.chunks[i]
-      if (!chunk) continue
-      const isLastChunk = i === plan.chunks.length - 1
-      const chunkFiles = isLastChunk ? filesPayload : {}
-      await this.options.webhooks.send(ui.channelId, {
-        content: chunk,
-        ...webhookIdentityPayload(identity),
-        ...chunkFiles,
-      })
     }
   }
 

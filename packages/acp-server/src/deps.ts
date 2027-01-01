@@ -12,40 +12,14 @@ import type { StoreCommitBus } from './store-commit-bus.js'
 import type { CommitWaker } from './wrkq-commit-waker.js'
 
 import { type WorkClient, WorkRpcError } from '@wrkq/client'
-import {
-  type Actor,
-  type DeliveryTarget,
-  type InputAttempt,
-  type Run,
-  writeLogLine,
-} from 'acp-core'
+import { type Actor, type DeliveryTarget, writeLogLine } from 'acp-core'
 import { type InterfaceStore, openInterfaceStore } from 'acp-interface-store'
 import type { AcpStateStore } from 'acp-state-store'
-import type { SessionRef } from 'agent-scope'
-import type {
-  HrcActiveRunContributionRequest,
-  HrcActiveRunContributionResponse,
-  HrcRuntimeIntent,
-} from 'hrc-core'
 import type { HrcClient } from 'hrc-sdk'
 import type { AspcService } from 'spaces-aspc'
-import type { UnifiedSessionEvent } from 'spaces-runtime'
 import type { CollaborationLedger } from 'wrkq-lib'
-import type { FetchPlacementResolution } from './placement-resolution.js'
 
 import type { AcpC2Config } from './c2/config.js'
-import {
-  InMemoryInputAdmissionStore,
-  InMemoryInputApplicationStore,
-  InMemoryInputQueueStore,
-  InMemorySessionAdmissionSequenceStore,
-  type InputAdmissionStore,
-  type InputApplicationStore,
-  type InputQueueStore,
-  type SessionAdmissionSequenceStore,
-} from './domain/input-admission-stores.js'
-import { InMemoryInputAttemptStore, type InputAttemptStore } from './domain/input-attempt-store.js'
-import { InMemoryRunStore, type RunStore, type StoredRun } from './domain/run-store.js'
 import type { Foundry } from './fitkit/foundry.js'
 import type { AcpHrcSdkClient } from './hrc-client.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
@@ -95,38 +69,6 @@ function resolveDefaultInterfaceDbPath(env: NodeJS.ProcessEnv = process.env): st
   return DEFAULT_INTERFACE_DB_PATH
 }
 
-export interface AcpRuntimePlacement {
-  agentRoot: string
-  projectRoot?: string | undefined
-  cwd?: string | undefined
-  runMode?: string | undefined
-  bundle?: { kind: string; [key: string]: unknown } | undefined
-  correlation?: { sessionRef: SessionRef } | undefined
-  [key: string]: unknown
-}
-
-export type InputQueuePolicy = {
-  maxDepth?: number | undefined
-  ttlMs?: number | undefined
-}
-
-export type RunLivenessResolver = (
-  run: StoredRun
-) => string | undefined | Promise<string | undefined>
-
-export type SessionResolver = (
-  sessionRef: SessionRef
-) => string | undefined | Promise<string | undefined>
-
-export type RuntimeResolver = (
-  sessionRef: SessionRef
-) => AcpRuntimePlacement | undefined | Promise<AcpRuntimePlacement | undefined>
-
-export type AgentRootResolver = (input: { agentId: string; sessionRef: SessionRef }) =>
-  | string
-  | undefined
-  | Promise<string | undefined>
-
 /**
  * Identifier-only Agent Spaces authority exposed to the shared HTTP adapter.
  * The omitted ASPC operations accept evaluation context and must never enter
@@ -137,28 +79,9 @@ export type AgentInspectionAuthority = Pick<
   'catalogAgentInspection' | 'inspectAgentSelection'
 >
 
-export type LaunchRoleScopedRun = (input: {
-  sessionRef: SessionRef
-  intent: HrcRuntimeIntent
-  acpRunId?: string | undefined
-  inputAttemptId?: string | undefined
-  runStore?: RunStore | undefined
-  onEvent?: ((event: UnifiedSessionEvent) => void | Promise<void>) | undefined
-  waitForCompletion?: boolean | undefined
-  queueFence?: import('./domain/run-store.js').DispatchFence | undefined
-}) => Promise<{
-  runId: string
-  sessionId: string
-  hostSessionId?: string | undefined
-  runtimeId?: string | undefined
-  launchId?: string | undefined
-  generation?: number | undefined
-}>
-
 export type AcpHrcClient = Pick<
   HrcClient,
   | 'capture'
-  | 'clearContext'
   | 'deliverLiteralBySelector'
   | 'getHealth'
   | 'getStatus'
@@ -183,8 +106,6 @@ export type AcpHrcClient = Pick<
   // T-13271: Lance's c2 answers steer (card contract rev 5.2).
   | 'steer'
   | 'tailEvents'
-  | 'terminate'
-  | 'waitMessage'
   | 'watch'
   | 'watchBoundedEvents'
   | 'watchMessages'
@@ -238,10 +159,6 @@ export type AcpHrcClient = Pick<
   readSessionsByHostSessionIds?: AcpHrcSdkClient['readSessionsByHostSessionIds']
   readRuntimesByHostSessionIds?: AcpHrcSdkClient['readRuntimesByHostSessionIds']
   probe?(request: Readonly<Record<string, unknown>>): Promise<{ outcome: 'idle' | 'work' }>
-  submitActiveRunContribution(
-    request: HrcActiveRunContributionRequest
-  ): Promise<HrcActiveRunContributionResponse>
-  getActiveRunContribution(inputApplicationId: string): Promise<HrcActiveRunContributionResponse>
 }
 
 export interface AcpServerDeps {
@@ -255,33 +172,10 @@ export interface AcpServerDeps {
   defaultActor?: Actor | undefined
   interfaceStore?: InterfaceStore | undefined
   stateStore?: AcpStateStore | undefined
-  sessionResolver?: SessionResolver | undefined
-  runtimeResolver?: RuntimeResolver | undefined
-  agentRootResolver?: AgentRootResolver | undefined
   agentInspectionAuthority?: AgentInspectionAuthority | undefined
-  launchRoleScopedRun?: LaunchRoleScopedRun | undefined
   hrcClient?: AcpHrcClient | undefined
-  /**
-   * T-13243: HRC's read routes for launcher evidence, sweeps, the reaper and
-   * final output. Unset, readers build ACP's HRC client on the control socket.
-   */
-  hrcRoutes?: import('./hrc-route-reader.js').HrcRouteReader | undefined
   /** T-12207: C2 mobile cards host config; the routes answer home_unavailable without it. */
   c2?: AcpC2Config | undefined
-  /**
-   * T-08598: daemon placement fetch (`POST /v1/placements/resolve`) used by
-   * the real launcher resolvers and the bundle-rebuild paths. Attached where
-   * the real launcher is wired; test/dev modes leave it undefined and the
-   * call sites fall back to the default daemon transport.
-   */
-  placementFetch?: FetchPlacementResolution | undefined
-  inputAttemptStore?: InputAttemptStore | undefined
-  inputAdmissionStore?: InputAdmissionStore | undefined
-  inputApplicationStore?: InputApplicationStore | undefined
-  inputQueueStore?: InputQueueStore | undefined
-  sessionAdmissionSequenceStore?: SessionAdmissionSequenceStore | undefined
-  runStore?: RunStore | undefined
-  runLivenessResolver?: RunLivenessResolver | undefined
   mediaStateDir?: string | undefined
   mobileImageInputStore?: MobileImageInputStore | undefined
   /**
@@ -294,7 +188,6 @@ export interface AcpServerDeps {
   attachmentFetchImpl?: typeof fetch | undefined
   deliveryTargetResolver?: DeliveryTargetResolver | undefined
   authorize?: AuthorizeFn | undefined
-  inputQueuePolicy?: InputQueuePolicy | undefined
   commitWaker?: CommitWaker | undefined
   workClient?: WorkClient | undefined
   /**
@@ -329,15 +222,8 @@ export interface AcpServerDeps {
 export interface ResolvedAcpServerDeps extends AcpServerDeps {
   interfaceStore: InterfaceStore
   stateStore?: AcpStateStore | undefined
-  inputAttemptStore: InputAttemptStore
-  inputAdmissionStore: InputAdmissionStore
-  inputApplicationStore: InputApplicationStore
-  inputQueueStore: InputQueueStore
-  sessionAdmissionSequenceStore: SessionAdmissionSequenceStore
-  runStore: RunStore
   authorize: AuthorizeFn
   defaultActor: Actor
-  inputQueuePolicy: InputQueuePolicy
   commitWaker?: CommitWaker | undefined
   workClient?: WorkClient | undefined
   workClientPrincipalRef?: string | undefined
@@ -434,8 +320,6 @@ export function widgetsRecordReader(workClient: WorkClient | undefined): Changes
 
 export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps {
   const stateStore = deps.stateStore
-  const useStateInputStores = deps.inputAttemptStore === undefined && deps.runStore === undefined
-
   return {
     ...deps,
     interfaceStore:
@@ -444,28 +328,8 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
         dbPath: resolveDefaultInterfaceDbPath(),
       }),
     ...(stateStore !== undefined ? { stateStore } : {}),
-    inputAttemptStore:
-      deps.inputAttemptStore ?? stateStore?.inputAttempts ?? new InMemoryInputAttemptStore(),
-    inputAdmissionStore:
-      deps.inputAdmissionStore ??
-      (useStateInputStores ? stateStore?.inputAdmissions : undefined) ??
-      new InMemoryInputAdmissionStore(),
-    inputApplicationStore:
-      deps.inputApplicationStore ??
-      (useStateInputStores ? stateStore?.inputApplications : undefined) ??
-      new InMemoryInputApplicationStore(),
-    inputQueueStore:
-      deps.inputQueueStore ??
-      (useStateInputStores ? stateStore?.inputQueue : undefined) ??
-      new InMemoryInputQueueStore(),
-    sessionAdmissionSequenceStore:
-      deps.sessionAdmissionSequenceStore ??
-      (useStateInputStores ? stateStore?.sessionAdmissionSequences : undefined) ??
-      new InMemorySessionAdmissionSequenceStore(),
-    runStore: deps.runStore ?? stateStore?.runs ?? new InMemoryRunStore(),
     authorize: deps.authorize ?? (() => 'allow'),
     defaultActor: deps.defaultActor ?? { kind: 'system', id: 'acp-local' },
-    inputQueuePolicy: deps.inputQueuePolicy ?? {},
     ...(deps.commitWaker !== undefined ? { commitWaker: deps.commitWaker } : {}),
     ...(deps.workClient !== undefined ? { workClient: deps.workClient } : {}),
     ...(deps.workClientPrincipalRef !== undefined
@@ -496,5 +360,3 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
 }
 
 export type { MobileAuthStore }
-
-export type { InputAttemptStore, RunStore, InputAttempt, Run }

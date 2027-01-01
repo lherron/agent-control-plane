@@ -16,12 +16,6 @@ export {
   resolveBindHosts,
   resolveCliOptions,
 } from './server-config.js'
-export {
-  type ResolveLauncherDepsOptions,
-  resolveLauncherDeps,
-  resolveRealLauncherAgentRoot,
-  resolveRealLauncherPlacement,
-} from './launcher-deps.js'
 export { startAcpServeBin } from './serve-runtime.js'
 
 export async function main(args: readonly string[] = process.argv.slice(2)): Promise<number> {

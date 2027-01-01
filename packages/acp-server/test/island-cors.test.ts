@@ -27,7 +27,7 @@ async function listenerFetch(
       handleCapRpc: async () => Response.json({ jsonrpc: '2.0', id: 1, result: {} }),
     })
     const response = await handlers.fetch(
-      new Request('http://127.0.0.1:18470/v1/inputs', {
+      new Request('http://127.0.0.1:18470/v1/interface/messages', {
         method,
         headers,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -63,8 +63,8 @@ describe('Loggia island CORS (T-11492)', () => {
       expect(await reply.json()).toEqual({
         error: {
           code: 'malformed_request',
-          message: 'sessionRef must be an object',
-          details: { field: 'sessionRef' },
+          message: 'source must be an object',
+          details: { field: 'source' },
         },
       })
     }

@@ -175,19 +175,6 @@ export async function requestAcpJson<T>(
   return body as T
 }
 
-export async function requestAcpText(
-  input: AcpRequestInput,
-  options: AcpRequestOptions
-): Promise<string> {
-  const response = await fetchAcpResponse(input, options)
-  const text = await response.text()
-  if (!response.ok) {
-    throw new AcpClientHttpError(response.status, parseResponseText(text))
-  }
-
-  return text
-}
-
 export function createHttpClient(
   options: {
     serverUrl?: string | undefined

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fakeWrkq } from '../../../acp-server/test/fixtures/discord-interface-message.js'
 import { withWiredServer } from '../../../acp-server/test/fixtures/wired-server.js'
 import { GatewayDiscordApp } from '../app.js'
 import { createFetch } from './app-acp-fixture.test.js'
@@ -14,14 +15,9 @@ import {
 
 /** Register in the parent suite to retain the original test identities and order. */
 export function registerMediaIngressTests(): void {
-  test('ingresses image-only Discord message through ACP and dispatches local image attachment', async () => {
+  test('ingresses image-only Discord message through ACP and mails the path of its local copy', async () => {
     const mediaStateDir = mkdtempSync(join(tmpdir(), 'gateway-discord-image-ingress-'))
-    const launches: Array<{
-      intent: {
-        initialPrompt?: string | undefined
-        attachments?: Array<Record<string, unknown>> | undefined
-      }
-    }> = []
+    const { says, workClientForPrincipal } = fakeWrkq()
 
     try {
       await withWiredServer(
@@ -69,48 +65,18 @@ export function registerMediaIngressTests(): void {
           const webhook = [...channel.webhooks.values()].find((w) => w.name === 'agent-pulpit')
           expect(webhook).toBeDefined()
           expect(webhook?.sent[0]?.content).toContain('⏳ **Processing:**')
-          expect(launches).toHaveLength(1)
-          const attachment = launches[0]?.intent.attachments?.[0]
-          expect(attachment).toMatchObject({
-            kind: 'file',
-            filename: 'photo.jpg',
-            contentType: 'image/jpeg',
-            sizeBytes: 10,
-          })
-          expect(String(attachment?.['path'])).toContain(
-            join(mediaStateDir, 'media', 'attachments')
+          // The mail names ACP's own copy, not Discord's expiring URL.
+          const path = join(
+            mediaStateDir,
+            'media',
+            'attachments',
+            'msg_image_only_e2e',
+            'photo.jpg'
           )
-          // ACP renders the durable node-local spool path into prompt text for
-          // non-image-aware harnesses without persisting an expiring CDN URL.
-          expect(launches[0]?.intent.initialPrompt).toBe(
-            `<media:image> (1 image)\n\nAttachment: ${attachment?.['path']} (image/jpeg, discord message msg_image_only_e2e)`
-          )
-          expect(String(attachment?.['path'])).toContain(
-            join(mediaStateDir, 'media', 'attachments', 'msg_image_only_e2e', 'photo.jpg')
-          )
-          expect(readFileSync(String(attachment?.['path']), 'utf8')).toBe('jpeg-bytes')
-
-          const run = fixture.runStore.listRuns()[0]
-          expect(run?.metadata.content).toBe(launches[0]?.intent.initialPrompt)
-          expect(run?.metadata.meta).toMatchObject({
-            attachments: [
-              {
-                kind: 'url',
-                url: 'https://cdn.discordapp.test/attachments/photo.jpg',
-                filename: 'photo.jpg',
-                contentType: 'image/jpeg',
-                sizeBytes: 10,
-              },
-            ],
-            resolvedAttachments: [
-              {
-                kind: 'file',
-                filename: 'photo.jpg',
-                contentType: 'image/jpeg',
-                sizeBytes: 10,
-              },
-            ],
-          })
+          expect(says.map((say) => say.body)).toEqual([
+            `<media:image> (1 image)\n\nAttachment: ${path} (image/jpeg, discord message msg_image_only_e2e)`,
+          ])
+          expect(readFileSync(path, 'utf8')).toBe('jpeg-bytes')
         },
         {
           mediaStateDir,
@@ -121,21 +87,7 @@ export function registerMediaIngressTests(): void {
                 'content-length': '10',
               },
             }),
-          runtimeResolver: async () => ({
-            agentRoot: '/tmp/agents/curly',
-            projectRoot: '/tmp/project',
-            cwd: '/tmp/project',
-            runMode: 'task',
-            bundle: { kind: 'compose', compose: [] },
-            harness: { provider: 'openai', interactive: true },
-          }),
-          launchRoleScopedRun: async (input) => {
-            launches.push(input)
-            return {
-              runId: 'launch-run-image-only',
-              sessionId: 'session-image-only',
-            }
-          },
+          workClientForPrincipal,
         }
       )
     } finally {
@@ -160,7 +112,6 @@ export function registerMediaIngressTests(): void {
     )
 
     expect(body).toMatchObject({
-      idempotencyKey: 'discord:message:msg_text_image',
       source: {
         gatewayId: 'discord_prod',
         conversationRef: 'channel:chan_media',

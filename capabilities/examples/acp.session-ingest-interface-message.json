@@ -5,8 +5,5 @@
     "messageRef": "msg-1",
     "authorRef": "discord:user:42"
   },
-  "content": "Please take T-05184.",
-  "intent": {
-    "kind": "new_work"
-  }
+  "content": "Please take T-05184."
 }

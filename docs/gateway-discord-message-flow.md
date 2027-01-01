@@ -15,7 +15,7 @@ gateway. It is **embedded inside `acp-server`** — there is no separate
 gateway-discord process to start or restart independently; `acp server restart` restarts both (activation by Mable primary). It maps Discord channels/threads to ACP session
 scopes and renders agent activity and lifecycle events back into Discord.
 
-## Inbound flow: Discord message → ACP run
+## Inbound flow: Discord message → room mail
 
 1. **`Events.MessageCreate`** is registered in `app.ts` and handled by
    `handleMessageCreate` in `discord-ingress.ts`. Non-guild (DM) messages and
@@ -40,24 +40,18 @@ scopes and renders agent activity and lifecycle events back into Discord.
 4. A **placeholder message** (`⏳ Processing`) is posted immediately so the
    channel shows something is happening, and registered as a
    `PendingPlaceholder` keyed by session ref / message id.
-5. The gateway resolves an `InputIntent` if there's already an active run
-   for that session (`resolveInputIntent`): `contribute_to_active_run` with
-   `fallback: 'reject'` when a live placeholder is tracked, or
-   `fallback: 'queue'` when the mobile dashboard snapshot shows an active
-   turn accepting input. Both contribution intents request
-   `contributionSemantics: 'interrupt_and_continue'`; otherwise there is no
-   intent (ordinary new-turn admission).
-6. The gateway `POST`s to **`/v1/interface/messages`** on its own
-   `acp-server` host, with `idempotencyKey: discord:message:<messageId>`,
-   the `source` (gatewayId, conversationRef, threadRef, messageRef,
-   authorRef), `content`, optional `intent`, and any attachments.
-7. If `currentState.delivery` is `collaboration_ledger`, the placeholder
-   shows live progress until ledger egress replaces it with the correlated
-   notice. Without ledger egress the gateway deletes that placeholder.
-   For other routes, the gateway binds a returned `runId` to the placeholder
-   for live progress. With no run ID, `accepted_in_flight` and
-   `admission_pending` produce notices and `rejected` displays the reason.
-   A failed fetch or non-2xx response also displays an error.
+5. The gateway `POST`s to **`/v1/interface/messages`** on its own
+   `acp-server` host, with the `source` (gatewayId, conversationRef,
+   threadRef, messageRef, authorRef), `content` and any attachments.
+6. ACP (`handlers/interface-messages.ts`) downloads the attachments, adds a
+   line for each to the text, and says it in the bound seat's room as
+   `agent:lance`. The key is `interface:<gatewayId>:<messageRef>`, so a
+   repeated message answers with the envelope it already has. Without wrkq
+   it answers 503 and the message can be sent again.
+7. The answer names the room and envelope. The placeholder shows live
+   progress until ledger egress replaces it with the seat's reply. Without
+   ledger egress the gateway deletes the placeholder. A failed fetch or
+   non-2xx response shows an error in its place.
 
 ## Outbound flow: agent activity → Discord
 
@@ -88,19 +82,9 @@ Three parallel outbound paths exist:
   fallback) when configured. It wakes on wrkq commits (`WrkqCommitWaker`)
   with a 25 s backstop.
 
-A reaction of `x` / `cancel` / `❌` on an active placeholder cancels the
-underlying run via `POST /v1/runs/:runId/cancel` (`cancelPlaceholderRun`).
-A ledger-routed placeholder has no ACP run; its reaction posts
+A reaction of `x` / `cancel` / `❌` on an active placeholder posts
 `POST /v1/interface/ledger-inputs/:envelopeId/cancel` (`cancelLedgerInput`),
 which withdraws the input envelope or interrupts the turn it reached.
-
-An agent can add a file to the response currently being composed with
-`acp run attachment add <path>` and no `--run`. The CLI targets
-`POST /v1/runs/current/outbound-attachments`; ACP resolves `current` to the
-single active run matching the caller's `HRC_HOST_SESSION_ID`, then enforces the
-existing host-session and generation dispatch fence. `--run` is reserved for an
-explicit ACP id (`run_<hex12>`). An unmapped HRC id (`run-<uuid>`) receives
-`run_id_kind_mismatch` instead of a misleading `run_not_found`.
 
 ## Work cards
 
@@ -116,7 +100,6 @@ Bindings map a Discord conversation to an ACP session scope. Facts that bite:
 - The CLI surface is `acp admin interface binding ...` — under `admin interface`, not bare `interface`.
 - `binding set` upserts on `(gatewayId, conversationRef [, threadRef])`, so re-running with the same channel repoints scope/lane without churning binding IDs.
 - `conversationRef` is `channel:<numeric-id>` (thread: add `--thread-ref thread:<id>`) — the numeric Discord ID, never the `#name`.
-- A run's `metadata.meta.interfaceSource.bindingId` is the authoritative proof of which binding routed an inbound.
 
 ## Testing with the virtu bot
 
@@ -145,16 +128,9 @@ To validate the round trip end to end:
      --scope-ref agent:<agent>:project:<project>:task:<task> \
      --lane-ref main --json
    ```
-2. Send a unique prompt via `virtu-send.sh` (or `acp send --scope-ref ... --lane-ref main`
-   for non-Discord-shaped input).
-3. For ledger delivery, check the target seat’s room with
-   `prae room history <roomKey> --json`.
-   Match the prompt and recipient to the intended seat. This route creates
-   no ACP run. For a new ACP run, check the session history instead:
-   ```bash
-   acp session resolve --scope-ref <scopeRef> --lane-ref main --json
-   acp session runs --session <sessionId> --json
-   ```
+2. Send a unique prompt via `virtu-send.sh`.
+3. Check the target seat’s room with `prae room history <roomKey> --json`.
+   Match the prompt and recipient to the intended seat.
 4. Read the message back from the real Discord channel via the REST API:
    ```bash
    TOKEN=$(consul kv get cfg/dev/_global/discord/master_token)
@@ -163,10 +139,9 @@ To validate the round trip end to end:
      | jq -r '.[] | {author: .author.username, ts: .timestamp, content}'
    ```
 
-For a new run, match `metadata.meta.interfaceSource.bindingId` to the binding
-created in step 1. For either route, `interface-messages.ts` records the
-binding ID and Discord message ref in `interfaceStore.messageSources` before
-admission. Room history alone cannot prove which binding was used.
+`interface-messages.ts` records the binding ID and Discord message ref in
+`interfaceStore.messageSources` once the mail is sent. Room history alone cannot
+prove which binding was used.
 
 Per repo policy (AGENTS.md "Discord Gateway
 Validation"), any change to Discord gateway behavior requires this kind of

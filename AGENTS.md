@@ -36,7 +36,7 @@ After runtime changes, install from the canonical checkout, have ACP's Mable
 primary restart the server, and verify that the intended revision is serving.
 Use the [operations runbook](docs/operations-runbook.md) for service and validation procedures.
 
-`ACP_REAL_HRC_LAUNCHER`, `HRC_RUNTIME_DIR`, `HRC_STATE_DIR` and the other env in
+`HRC_RUNTIME_DIR`, `HRC_STATE_DIR` and the other env in
 the ACP plist are **runtime contracts; do not rename them as part of
 repo-ownership tidying.**
 

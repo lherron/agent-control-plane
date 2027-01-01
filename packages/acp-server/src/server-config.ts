@@ -8,22 +8,10 @@ const DISALLOWED_BIND_HOSTS = new Set(['0.0.0.0', '::'])
 
 const DEFAULT_ACP_RUNTIME_DIR = '/Users/lherron/praesidium/var/run/acp'
 export const DEFAULT_CAP_CATALOG_STATE_DIR = join(acpStateDir(), 'cap-catalog')
-export const DEFAULT_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS = 45_000
-export const DEFAULT_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS = 45_000
-export const DEFAULT_INPUT_QUEUE_LEASE_TIMEOUT_MS = 600_000
 
 export function isEnabledEnvFlag(value: string | undefined): boolean {
   const normalized = value?.trim().toLowerCase()
   return normalized === '1' || normalized === 'true'
-}
-
-export function readPositiveIntegerEnv(name: string): number | undefined {
-  const raw = process.env[name]?.trim()
-  if (raw === undefined || raw.length === 0) {
-    return undefined
-  }
-  const parsed = Number(raw)
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
 export interface AcpServerCliOptions {
@@ -229,9 +217,6 @@ export function renderHelp(): string {
     '  WRKQ_DB_PATH      Legacy path-only input',
     `  ACP_INTERFACE_DB_PATH Defaults to ${DEFAULT_INTERFACE_DB_PATH}`,
     `  ACP_STATE_DB_PATH Defaults to ${DEFAULT_STATE_DB_PATH}`,
-    `  ACP_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS Defaults to ${DEFAULT_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS}`,
-    `  ACP_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS}`,
-    `  ACP_INPUT_QUEUE_LEASE_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_LEASE_TIMEOUT_MS}`,
     `  ACP_HOST          Comma-separated bind host list; defaults to ${DEFAULT_HOST}`,
     `  ACP_PORT          Defaults to ${DEFAULT_PORT}`,
     '  ACP_BASE_URL      Set at startup to the server base URL used by capability bindings',
@@ -240,6 +225,7 @@ export function renderHelp(): string {
     `  ACP_CAP_CATALOG_STATE_DIR Defaults to ${DEFAULT_CAP_CATALOG_STATE_DIR}`,
     `  ACP_ACTOR         Defaults to WRKQ_ACTOR or ${DEFAULT_ACTOR}`,
     '  WRKF_BIN          Defaults to wrkf',
+    '  ACP_HRC_DISABLED  Set to 1 or true to run without an HRC connection in local dev/test',
     '  ACP_WRKF_DISABLED Set to 1 or true to bypass wrkf startup in local dev/test',
   ].join('\n')
 }

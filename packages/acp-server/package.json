@@ -39,7 +39,6 @@
     "parse5-sax-parser": "7.0.0",
     "spaces-aspc": "0.1.1-dev.20261203120020",
     "spaces-aspc-protocol": "0.1.1-dev.20261203120020",
-    "spaces-runtime": "0.1.1-dev.20261203120020",
     "wrkq-lib": "*"
   },
   "devDependencies": {

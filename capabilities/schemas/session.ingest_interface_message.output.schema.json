@@ -1,36 +1,39 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "description": "Returns inputAttemptId plus run/admission metadata as available.",
+  "description": "Names the room mail the message became. A repeated message answers with the mail it already is.",
   "additionalProperties": true,
   "properties": {
-    "inputAttemptId": {
-      "type": "string",
-      "minLength": 1
-    },
-    "runId": {
-      "type": "string",
-      "minLength": 1
-    },
-    "targetRunId": {
-      "type": "string",
-      "minLength": 1
-    },
-    "admission": {
-      "type": "object",
-      "additionalProperties": true
-    },
     "currentState": {
       "type": "object",
-      "additionalProperties": true
-    },
-    "hostSessionId": {
-      "type": "string",
-      "minLength": 1
-    },
-    "generation": {
-      "type": "integer"
+      "required": [
+        "delivery",
+        "roomUuid",
+        "roomKey",
+        "envelopeId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "delivery": {
+          "const": "collaboration_ledger"
+        },
+        "roomUuid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "roomKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "envelopeId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   },
-  "$id": "provider:acp/session.ingest_interface_message.output.v1"
+  "$id": "provider:acp/session.ingest_interface_message.output.v1",
+  "required": [
+    "currentState"
+  ]
 }

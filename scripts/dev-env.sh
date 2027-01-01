@@ -4,9 +4,8 @@
 # need, from a fresh clone, using nothing but image substrate.
 #
 # WHY THIS EXISTS. agent-control-plane is a daemon project, and its suites are
-# honest about it: acp-server's real-launcher / run-correlation / dispatch-fence
-# tests reach `hrc-sdk discoverSocket()`, and the acp-e2e suites spawn the real
-# `wrkf` and `wrkqadm` binaries against a freshly-migrated wrkq DB. Historically
+# honest about it: the scratch acp-server reaches `hrc-sdk discoverSocket()`, and
+# the acp-e2e suites spawn the real `wrkf` and `wrkqadm` binaries against a freshly-migrated wrkq DB. Historically
 # the daemon half was satisfied AMBIENTLY — by the operator's production HRC
 # daemon at ~/praesidium/var/run/hrc/hrc.sock. That works on exactly one machine,
 # and it means a green suite could be reporting on the health of the running
@@ -28,8 +27,9 @@
 #   env-down  teardown; env-up after a crashed env-down still works
 #   run -- …  owns the environment for one command and always tears it down
 #
-# Image uploads and session routes need an HRC client in the scratch ACP. Set
-# ACP_REAL_HRC_LAUNCHER=1 on `up` or `run`; it talks to the scratch HRC only.
+# The scratch ACP runs without an HRC connection (ACP_HRC_DISABLED=1). Image uploads
+# and session routes need one: set ACP_HRC_DISABLED=0 on `up` or `run`; it then talks
+# to the scratch HRC only.
 #
 # `just verify` — the declared landing gate — executes through `run`. So this
 # script is load-bearing for landing, not a convenience: if it stops
@@ -570,6 +570,7 @@ start_acp() {
     ACP_MEDIA_STATE_DIR="${ROOT}" \
     WRKF_BIN="${WRKF_BIN}" \
     WRKF_HOOK_CATALOG="${WRKF_HOOK_CATALOG_FILE}" \
+    ACP_HRC_DISABLED="${ACP_HRC_DISABLED:-1}" \
     HRC_RUNTIME_DIR="${HRC_RUN_DIR}" \
     HRC_STATE_DIR="${HRC_STATE}" \
     ASP_AGENTS_ROOT="${AGENTS_DIR}" \

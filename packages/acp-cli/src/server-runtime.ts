@@ -80,7 +80,7 @@ export function renderServerHelp(): string {
     '  ACP_RUNTIME_DIR           Runtime files (default: /Users/lherron/praesidium/var/run/acp)',
     '  ACP_LOG_PATH              Daemon fallback log (default: /Users/lherron/praesidium/var/logs/agent-control-plane/acp-server.log)',
     '  ACP_ACCESS_LOG_PATH       Apache combined access log (unset = disabled)',
-    '  ACP_REAL_HRC_LAUNCHER     Defaults to 1 for acp server',
+    '  ACP_HRC_DISABLED=1        Run without an HRC connection (dev environments)',
     '  ACP_DISABLE_DISCORD_GATEWAY=1 disables the in-process Discord gateway',
     '  DISCORD_TOKEN             Discord bot token; falls back to DISCORD_BLASTER_TOKEN, then Consul',
     '  ACP_DISCORD_TOKEN_KV      Consul KV path for token fallback',
@@ -567,8 +567,6 @@ async function startGatewayInProcess(
 }
 
 async function serverForeground(args: readonly string[]): Promise<void> {
-  process.env['ACP_REAL_HRC_LAUNCHER'] ??= '1'
-
   const serverArgs = stripLifecycleArgs(args)
   const resolved = resolveCliOptions(serverArgs)
   if (resolved.help) {

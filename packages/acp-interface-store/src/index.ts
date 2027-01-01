@@ -18,7 +18,6 @@ export {
 export type {
   BeginDiscordLedgerDeliveryAttemptInput,
   BeginDiscordLedgerDeliveryAttemptResult,
-  CreateOutboundAttachmentInput,
   DeliveryBodyKind,
   DeliveryFailureInput,
   DeliveryOutcome,
@@ -40,8 +39,6 @@ export type {
   InterfaceStoreActorIdentity,
   LastDeliveryRecord,
   ListFailedDeliveryRequestsInput,
-  OutboundAttachment,
-  OutboundAttachmentState,
   RecordIfNewMessageSourceResult,
   RecordDiscordLedgerProjectionRouteInput,
   RequeueDeliveryRequestResult,

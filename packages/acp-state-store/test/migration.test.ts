@@ -162,170 +162,35 @@ function createLegacyStateDb(): { dbPath: string; cleanup(): void } {
   }
 }
 
-function createLegacyInputStatusDb(): { dbPath: string; cleanup(): void } {
-  const fixtureDir = mkdtempSync(join(tmpdir(), 'acp-state-input-status-migration-'))
-  const dbPath = join(fixtureDir, 'acp-state.db')
-  const db = new Database(dbPath)
-
-  db.exec(`
-    CREATE TABLE input_admissions (
-      input_attempt_id TEXT PRIMARY KEY,
-      admission_kind TEXT NOT NULL,
-      intent_json TEXT NOT NULL,
-      original_response_json TEXT NOT NULL,
-      current_state_json TEXT,
-      run_id TEXT,
-      input_application_id TEXT,
-      queue_item_id TEXT,
-      status TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE input_applications (
-      input_application_id TEXT PRIMARY KEY,
-      input_attempt_id TEXT NOT NULL,
-      target_run_id TEXT,
-      hrc_run_id TEXT,
-      host_session_id TEXT,
-      generation INTEGER,
-      runtime_id TEXT,
-      status TEXT NOT NULL,
-      delivery_attempts INTEGER NOT NULL DEFAULT 0,
-      last_error_code TEXT,
-      last_error_message TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE input_queue (
-      queue_item_id TEXT PRIMARY KEY,
-      input_attempt_id TEXT NOT NULL,
-      run_id TEXT NOT NULL,
-      scope_ref TEXT NOT NULL,
-      lane_ref TEXT NOT NULL,
-      seq INTEGER NOT NULL,
-      status TEXT NOT NULL,
-      reset_policy TEXT NOT NULL,
-      expected_host_session_id TEXT,
-      expected_generation INTEGER,
-      not_before_at TEXT,
-      leased_at TEXT,
-      lease_owner TEXT,
-      attempts INTEGER NOT NULL DEFAULT 0,
-      last_error_code TEXT,
-      last_error_message TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      UNIQUE (scope_ref, lane_ref, seq)
-    );
-
-    CREATE INDEX input_queue_dispatch_idx
-      ON input_queue (status, not_before_at, scope_ref, lane_ref, seq);
-  `)
-  db.close()
-
+/** Everything in the run tables, which stay on disk but belong to no code. */
+function runTables(db: Database): unknown {
   return {
-    dbPath,
-    cleanup() {
-      rmSync(fixtureDir, { recursive: true, force: true })
-    },
+    schema: db
+      .prepare("SELECT sql FROM sqlite_master WHERE tbl_name IN ('runs', 'input_attempts')")
+      .all(),
+    runs: db.prepare('SELECT * FROM runs').all(),
+    inputAttempts: db.prepare('SELECT * FROM input_attempts').all(),
   }
 }
 
-function createTableSql(store: ReturnType<typeof openAcpStateStore>, tableName: string): string {
-  return (
-    store.sqlite
-      .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`)
-      .get(tableName) as { sql: string }
-  ).sql
-}
-
 describe('acp-state-store migrations', () => {
-  test('migrates legacy actor columns and backfills legacy values on open', () => {
+  test('backfills the outbox actor and leaves the run tables as they are', () => {
     const fixture = createLegacyStateDb()
 
     try {
+      const legacy = new Database(fixture.dbPath)
+      const before = runTables(legacy)
+      legacy.close()
+
       const store = openAcpStateStore({ dbPath: fixture.dbPath })
 
-      expect(store.runs.getRun('run_legacy')).toEqual(
-        expect.objectContaining({
-          runId: 'run_legacy',
-          actor: { kind: 'system', id: 'acp-local' },
-        })
-      )
-
-      expect(store.inputAttempts.getById('ia_legacy')?.inputAttempt.actor).toEqual({
-        kind: 'agent',
-        id: 'clod',
-      })
-
+      expect(runTables(store.sqlite)).toEqual(before)
       expect(store.transitionOutbox.get('evt_legacy')).toEqual(
         expect.objectContaining({
           transitionEventId: 'evt_legacy',
           actor: { kind: 'system', id: 'acp-local' },
         })
       )
-
-      const createdAttempt = store.inputAttempts.createAttempt({
-        sessionRef: { scopeRef: 'agent:cody:project:agent-spaces', laneRef: 'main' },
-        content: 'probe',
-        idempotencyKey: 'probe-migrated',
-        actor: { kind: 'agent', id: 'clod' },
-        runStore: store.runs,
-      })
-
-      expect(createdAttempt.created).toBe(true)
-      expect(
-        store.inputAttempts.getById(createdAttempt.inputAttempt.inputAttemptId)?.inputAttempt.actor
-      ).toEqual({ kind: 'agent', id: 'clod' })
-
-      store.close()
-    } finally {
-      fixture.cleanup()
-    }
-  })
-
-  test('migrates input status columns to closed CHECK constraints', () => {
-    const fixture = createLegacyInputStatusDb()
-
-    try {
-      const store = openAcpStateStore({ dbPath: fixture.dbPath })
-
-      expect(createTableSql(store, 'input_admissions')).toContain('CHECK (status IN')
-      expect(createTableSql(store, 'input_applications')).toContain('CHECK (status IN')
-      expect(createTableSql(store, 'input_queue')).toContain('CHECK (status IN')
-
-      store.sqlite.exec('PRAGMA foreign_keys = OFF;')
-      expect(() => {
-        store.sqlite
-          .prepare(
-            `INSERT INTO input_queue (
-               queue_item_id,
-               input_attempt_id,
-               run_id,
-               scope_ref,
-               lane_ref,
-               seq,
-               status,
-               reset_policy,
-               created_at,
-               updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .run(
-            'queue_bad_status',
-            'attempt_bad_status',
-            'run_bad_status',
-            'agent:cody:project:test',
-            'main',
-            1,
-            'not-a-status',
-            'follow_latest',
-            '2026-06-24T00:00:00.000Z',
-            '2026-06-24T00:00:00.000Z'
-          )
-      }).toThrow(/CHECK constraint failed/)
 
       store.close()
     } finally {

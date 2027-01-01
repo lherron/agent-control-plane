@@ -13,7 +13,6 @@ import {
 import { handleRoutePick, handleRouteSend } from '../c2/semantic-router.js'
 import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
 import { handleDesktopThreads } from '../c2/thread-workspace-routes.js'
-import { handleReconcileAdminContributions } from '../handlers/admin-contributions-reconcile.js'
 import { handleCatalogAgentInspection } from '../handlers/agent-inspection.js'
 import { handleCreateAgentPulpitMessage } from '../handlers/agent-pulpit-messages.js'
 import { handleListFailedDeliveries } from '../handlers/delivery-list-failed.js'
@@ -31,7 +30,6 @@ import {
   handleFitkitStandups,
 } from '../handlers/fitkit-taskboard.js'
 import { handleHealth } from '../handlers/health.js'
-import { handleCreateInput } from '../handlers/inputs.js'
 import { handleCreateInterfaceBinding } from '../handlers/interface-bindings-create.js'
 import { handleListInterfaceBindings } from '../handlers/interface-bindings-list.js'
 import { handleCreateInterfaceMessage } from '../handlers/interface-messages.js'
@@ -76,11 +74,7 @@ import {
   handleMobilePairing,
   handleMobileSessionsPage,
 } from '../handlers/mobile.js'
-import { handleResolveRuntime } from '../handlers/runtime-resolve.js'
 import { handleSessionRefEvents } from '../handlers/session-refs-events.js'
-import { handleListSessions } from '../handlers/sessions-list.js'
-import { handleResetSession } from '../handlers/sessions-reset.js'
-import { handleResolveSession } from '../handlers/sessions-resolve.js'
 import { handleListWrkqTasks } from '../handlers/wrkq-tasks.js'
 import { withActorAndAuthz } from '../middleware/actor-and-authz.js'
 
@@ -136,23 +130,9 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
       handleCreateInterfaceMessage
     ),
     [exactRouteKey('POST', '/v1/agent-pulpit/messages')]: handleCreateAgentPulpitMessage,
-    [exactRouteKey('POST', '/v1/inputs')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/inputs',
-      handleCreateInput
-    ),
-    [exactRouteKey('POST', '/v1/admin/contributions/reconcile')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/contributions/reconcile',
-      handleReconcileAdminContributions
-    ),
     [exactRouteKey('GET', '/v1/admin/deployment-coherence')]: handleGetDeploymentCoherence,
     [exactRouteKey('GET', '/v1/gateway/deliveries')]: handleListFailedDeliveries,
-    [exactRouteKey('POST', '/v1/runtime/resolve')]: handleResolveRuntime,
-    [exactRouteKey('POST', '/v1/sessions/resolve')]: handleResolveSession,
     [exactRouteKey('GET', '/v1/session-refs/events')]: handleSessionRefEvents,
-    [exactRouteKey('GET', '/v1/sessions')]: handleListSessions,
-    [exactRouteKey('POST', '/v1/sessions/reset')]: handleResetSession,
     [exactRouteKey('GET', '/health')]: handleHealth,
     [exactRouteKey('GET', '/v1/mobile/health')]: handleMobileHealth,
     [exactRouteKey('GET', '/v1/c2/threads/options')]: handleThreadOptions,

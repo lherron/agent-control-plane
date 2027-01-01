@@ -10,13 +10,6 @@ function readBodyString(body: unknown, field: string): string | undefined {
 }
 
 export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
-  'POST /v1/admin/contributions/reconcile': {
-    operation: 'admin.contributions.reconcile',
-    resource: ({ body }) => ({
-      kind: 'input-application',
-      id: readBodyString(body, 'inputApplicationId'),
-    }),
-  },
   'POST /v1/interface/bindings': {
     operation: 'interface.bindings.create',
     resource: ({ body }) => ({ kind: 'binding', id: readBodyString(body, 'bindingId') }),
@@ -24,10 +17,6 @@ export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
   'POST /v1/interface/messages': {
     operation: 'interface.messages.create',
     resource: { kind: 'interface-message' },
-  },
-  'POST /v1/inputs': {
-    operation: 'inputs.create',
-    resource: { kind: 'input-attempt' },
   },
   'POST /v1/gateway/deliveries/:deliveryRequestId/ack': {
     operation: 'gateway.deliveries.ack',
@@ -40,9 +29,5 @@ export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
   'POST /v1/gateway/deliveries/:deliveryRequestId/requeue': {
     operation: 'gateway.deliveries.requeue',
     resource: ({ params }) => ({ kind: 'delivery-request', id: params['deliveryRequestId'] }),
-  },
-  'POST /v1/runs/:runId/outbound-messages': {
-    operation: 'runs.outbound-messages.create',
-    resource: ({ params }) => ({ kind: 'run', id: params['runId'] }),
   },
 } as const

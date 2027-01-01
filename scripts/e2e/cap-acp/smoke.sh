@@ -8,13 +8,11 @@
 # passed, hit a known adapter limitation, hit an explicit precondition block, or
 # exposed an unexplained/manifest failure.
 #
-# Real ACP agent-dispatch paths are also opt-in. Set CAP_ACP_E2E_REAL_AGENT=1
-# when deliberately validating HRC turn launch/delivery behavior through cap.
+# Ingesting an interface message sends real room mail, so it is opt-in: set
+# CAP_ACP_E2E_REAL_AGENT=1.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-readonly WRKQ_BIN="$(just --justfile "$ROOT/justfile" --evaluate WRKQ_BIN)"
-readonly WRKF_BIN="$(just --justfile "$ROOT/justfile" --evaluate WRKF_BIN)"
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/cap-acp-smoke-XXXXXX")"
 SOCK="$WORKDIR/catalogd.sock"
 CATLOG="$WORKDIR/catalogd.log"
@@ -37,17 +35,10 @@ SESSION_SCOPE="${SESSION_SCOPE:-agent:smokey:project:agent-control-plane:task:T-
 LANE_REF="main"
 GATEWAY_ID="cap-acp-smoke"
 CONVERSATION_REF="channel:${SMOKE_ID}"
-WRKF_TASK_ID=""
-SESSION_ID=""
-RUN_ID=""
-ATTACHMENT_RUN_ID=""
-OUTBOUND_RUN_ID=""
-CANCEL_RUN_ID=""
 DELIVERY_ACK_ID=""
 DELIVERY_FAIL_ID=""
 DELIVERY_RETRY_ID=""
 INTERFACE_BINDING_ID=""
-WRKQ_PROJECT="${WRKQ_PROJECT:-agent-control-plane}"
 CAP_ACP_E2E_REAL_AGENT="${CAP_ACP_E2E_REAL_AGENT:-0}"
 
 truthy() {
@@ -67,7 +58,6 @@ real_agent_e2e_enabled() {
 
 cleanup() {
   [ -n "$CATPID" ] && kill "$CATPID" 2>/dev/null
-  close_seeded_wrkq_tasks
   if [ "${CAP_ACP_KEEP_WORKDIR:-0}" = "1" ]; then
     echo "keeping workdir: $WORKDIR"
     return
@@ -182,12 +172,6 @@ write_input() {
   LANE_REF="$LANE_REF" \
   GATEWAY_ID="$GATEWAY_ID" \
   CONVERSATION_REF="$CONVERSATION_REF" \
-  WRKF_TASK_ID="$WRKF_TASK_ID" \
-  SESSION_ID="$SESSION_ID" \
-  RUN_ID="$RUN_ID" \
-  ATTACHMENT_RUN_ID="$ATTACHMENT_RUN_ID" \
-  OUTBOUND_RUN_ID="$OUTBOUND_RUN_ID" \
-  CANCEL_RUN_ID="$CANCEL_RUN_ID" \
   DELIVERY_ACK_ID="$DELIVERY_ACK_ID" \
   DELIVERY_FAIL_ID="$DELIVERY_FAIL_ID" \
   DELIVERY_RETRY_ID="$DELIVERY_RETRY_ID" \
@@ -202,39 +186,13 @@ scope = os.environ['SESSION_SCOPE']
 lane = os.environ['LANE_REF']
 gateway = os.environ['GATEWAY_ID']
 conversation = os.environ['CONVERSATION_REF']
-wrkf_task = os.environ.get('WRKF_TASK_ID') or f'{smoke}-missing-wrkf-task'
-session_id = os.environ.get('SESSION_ID') or f'{smoke}-missing-session'
-run_id = os.environ.get('RUN_ID') or f'{smoke}-missing-run'
-attachment_run_id = os.environ.get('ATTACHMENT_RUN_ID') or run_id
-outbound_run_id = os.environ.get('OUTBOUND_RUN_ID') or run_id
-cancel_run_id = os.environ.get('CANCEL_RUN_ID') or run_id
 delivery_ack = os.environ.get('DELIVERY_ACK_ID') or f'{smoke}-missing-delivery-ack'
 delivery_fail = os.environ.get('DELIVERY_FAIL_ID') or f'{smoke}-missing-delivery-fail'
 delivery_retry = os.environ.get('DELIVERY_RETRY_ID') or f'{smoke}-missing-delivery-retry'
 binding_id = os.environ.get('INTERFACE_BINDING_ID') or ''
 session_ref = {'scopeRef': scope, 'laneRef': lane}
-real_agent = os.environ.get('CAP_ACP_E2E_REAL_AGENT', '').strip().lower() in {'1', 'true', 'yes', 'on'}
 
 payloads = {
-    'acp.session.resolve': {'sessionRef': session_ref},
-    'acp.session.resolve_runtime': {'sessionRef': session_ref},
-    'acp.session.submit_input': {
-        'sessionRef': session_ref, 'content': f'cap-acp smoke input {smoke}',
-        'dispatch': real_agent, 'intent': {'kind': 'new_work'},
-    },
-    'acp.session.watch_events': {'sessionId': session_id, 'follow': False, 'fromSeq': 1},
-    'acp.session.interrupt': {'sessionId': session_id},
-    'acp.execution.get.run': {'runId': run_id},
-    'acp.execution.cancel.run': {'runId': cancel_run_id},
-    'acp.execution.start.workflow_participant_run': {
-        'taskId': wrkf_task, 'role': 'tester', 'idempotencyKey': f'{smoke}:participant',
-        'sessionRef': session_ref, 'initialPrompt': f'cap-acp participant smoke {smoke}',
-    },
-    'acp.execution.start.wrkf_action': {
-        'taskId': wrkf_task, 'action': 'implement', 'role': 'tester',
-        'idempotencyKey': f'{smoke}:wrkf-action', 'sessionRef': session_ref,
-        'initialPrompt': f'cap-acp wrkf action smoke {smoke}',
-    },
     'acp.surface.bind.interface': {
         'sessionRef': session_ref, 'gatewayId': gateway, 'gatewayType': 'discord',
         'conversationRef': conversation, 'status': 'active',
@@ -244,18 +202,13 @@ payloads = {
             'gatewayId': gateway, 'conversationRef': conversation,
             'messageRef': f'{smoke}-message-1', 'authorRef': 'discord:user:cap-acp-smoke',
         },
-        'content': f'cap-acp interface smoke {smoke}', 'intent': {'kind': 'new_work'},
+        'content': f'cap-acp interface smoke {smoke}',
     },
     'acp.publication.create.gateway_message': {
         'idempotencyKey': f'{smoke}:gateway-message:{delivery_ack or "seed"}',
         'text': f'cap-acp gateway message {smoke}', 'gatewayType': 'discord',
         'agentId': 'smokey', 'projectId': 'agent-control-plane', 'laneRef': lane,
         **({'bindingId': binding_id} if binding_id else {}),
-    },
-    'acp.publication.create.run_outbound_message': {'runId': outbound_run_id, 'text': f'cap-acp run outbound {smoke}'},
-    'acp.artifact.create.run_outbound_attachment': {
-        'runId': attachment_run_id, 'file': 'Y2FwLWFjcCBhdHRhY2htZW50IHNtb2tlCg==',
-        'filename': 'cap-acp-example.txt', 'contentType': 'text/plain', 'alt': 'cap-acp smoke attachment',
     },
     'acp.effect.watch.gateway_deliveries': {'status': 'failed', 'gatewayId': gateway, 'limit': 50},
     'acp.effect.ack.gateway_delivery': {'deliveryRequestId': delivery_ack},
@@ -322,8 +275,7 @@ invoke_raw() {
       args+=(--idempotency-key "$key")
     fi
     args+=(--json)
-    env -u HRC_RUN_ID -u HRC_HOST_SESSION_ID -u HRC_GENERATION \
-      "${args[@]}" >"$out" 2>"$err"
+    "${args[@]}" >"$out" 2>"$err"
   ) &
   local pid=$!
   local elapsed=0
@@ -414,91 +366,6 @@ run_cap() {
   return 0
 }
 
-run_watch_events_live() {
-  local alias="acp.session.watch_events"
-  local input="$WORKDIR/${alias//[^A-Za-z0-9_]/_}.input.json"
-  local out="$WORKDIR/${alias//[^A-Za-z0-9_]/_}.json"
-  local err="$WORKDIR/${alias//[^A-Za-z0-9_]/_}.err"
-  write_input "$alias" "$input"
-  invoke_raw "$alias" "$input" "" "$out" "$err" 45
-  local rc=$?
-  if [ "$rc" -eq 124 ]; then
-    record_fail "$alias" "cap invoke timed out after 45s"
-    return 1
-  fi
-  local status
-  status="$(json_get "$out" status)"
-  if [ "$status" != "succeeded" ]; then
-    record_fail "$alias" "status=${status:-missing} message=$(json_get "$out" error.message) stderr=$(tr '\n' ' ' <"$err")"
-    return 1
-  fi
-  local frames
-  frames="$(python3 - "$out" <<'PY'
-import json, sys
-try:
-    output = json.load(open(sys.argv[1])).get('output')
-except Exception:
-    raise SystemExit(2)
-if not isinstance(output, list):
-    raise SystemExit(1)
-print(len(output))
-PY
-)"
-  local shape_rc=$?
-  if [ "$shape_rc" -ne 0 ]; then
-    record_fail "$alias" "expected output to be an array of ndjson frames"
-    return 1
-  fi
-  record_pass "$alias" "status=succeeded output=array frames=${frames}"
-  return 0
-}
-
-run_outbound_attachment_live() {
-  local alias="acp.artifact.create.run_outbound_attachment"
-  local key="${SMOKE_ID}:attachment"
-  local input="$WORKDIR/${alias//[^A-Za-z0-9_]/_}.input.json"
-  local out="$WORKDIR/${alias//[^A-Za-z0-9_]/_}.json"
-  local err="$WORKDIR/${alias//[^A-Za-z0-9_]/_}.err"
-
-  write_input "$alias" "$input"
-  invoke_raw "$alias" "$input" "$key" "$out" "$err" 45
-  local rc=$?
-  if [ "$rc" -eq 124 ]; then
-    record_fail "$alias" "cap invoke timed out after 45s"
-    return 1
-  fi
-  local status
-  status="$(json_get "$out" status)"
-  if [ "$status" != "succeeded" ]; then
-    record_fail "$alias" "status=${status:-missing} message=$(json_get "$out" error.message) stderr=$(tr '\n' ' ' <"$err")"
-    return 1
-  fi
-
-  local opid attachment_id filename
-  opid="$(json_get "$out" operationId)"
-  assert_operation_succeeded "$alias" "$opid" || return 1
-  attachment_id="$(json_find_key "$out" outboundAttachmentId)"
-  filename="$(json_find_key "$out" filename)"
-  if [ -z "$attachment_id" ] || [ "$filename" != "cap-acp-example.txt" ]; then
-    record_fail "$alias" "invoke succeeded but attachment metadata was missing or wrong (attachment=${attachment_id:-missing}, filename=${filename:-missing})"
-    return 1
-  fi
-
-  local replay="$WORKDIR/${alias//[^A-Za-z0-9_]/_}.replay.json"
-  local replay_err="$WORKDIR/${alias//[^A-Za-z0-9_]/_}.replay.err"
-  invoke_raw "$alias" "$input" "$key" "$replay" "$replay_err" 45
-  local replay_status replay_opid
-  replay_status="$(json_get "$replay" status)"
-  replay_opid="$(json_get "$replay" operationId)"
-  if [ "$replay_status" != "succeeded" ] || [ "$replay_opid" != "$opid" ]; then
-    record_fail "$alias" "idempotency replay did not dedupe (first=${opid}, replay=${replay_opid:-missing}, status=${replay_status:-missing})"
-    return 1
-  fi
-
-  record_pass "$alias" "status=succeeded op=${opid} attachment=${attachment_id}"
-  return 0
-}
-
 seed_delivery() {
   local suffix="$1"
   local old_ack="$DELIVERY_ACK_ID"
@@ -519,136 +386,6 @@ seed_delivery() {
   json_find_key "$out" deliveryRequestId
 }
 
-seed_wrkq_task() {
-  local slug="$1"
-  local title="$2"
-  local out="$WORKDIR/wrkq-task.json"
-  "$WRKQ_BIN" --project "$WRKQ_PROJECT" touch "inbox/${slug}" --state open --priority 4 -t "$title" -d - >"$out" <<EOF
-Throwaway real wrkq task for scripts/e2e/cap-acp/smoke.sh.
-
-SMOKE_ID: ${SMOKE_ID}
-EOF
-  local id
-  id="$(json_get "$out" id)"
-  [ -n "$id" ] || id="$(json_get "$out" 0.id)"
-  echo "$id"
-}
-
-seed_wrkf_task() {
-  local task_id="$1"
-  [ -n "$task_id" ] || return 1
-  "$WRKF_BIN" --actor agent:smokey --role tester task attach "$task_id" --workflow wrkq-simple-task@1 --json >/dev/null
-}
-
-close_seeded_wrkq_task() {
-  local task_id="$1"
-  [ -n "$task_id" ] || return 0
-  command -v "$WRKQ_BIN" >/dev/null 2>&1 || return 0
-
-  "$WRKQ_BIN" --project "$WRKQ_PROJECT" comment add "$task_id" -m "cap-acp smoke cleanup: closing throwaway task ${SMOKE_ID}" >/dev/null 2>&1 || true
-  "$WRKQ_BIN" --project "$WRKQ_PROJECT" set "$task_id" --state completed --resolution done >/dev/null 2>&1 || true
-}
-
-close_seeded_wrkq_tasks() {
-  if [ -n "$WRKF_TASK_ID" ]; then
-    close_seeded_wrkq_task "$WRKF_TASK_ID"
-  fi
-}
-
-seed_session_run() {
-  local suffix="$1"
-  local old_run="$RUN_ID"
-  local old_session_id="$SESSION_ID"
-  local alias="acp.session.submit_input"
-  local input="$WORKDIR/seed-run-${suffix}.input.json"
-  local out="$WORKDIR/seed-run-${suffix}.out.json"
-  local err="$WORKDIR/seed-run-${suffix}.err"
-  RUN_ID=""
-  write_input "$alias" "$input"
-  python3 - "$input" "$suffix" <<'PY'
-import json, sys
-path, suffix = sys.argv[1], sys.argv[2]
-data = json.load(open(path))
-data['content'] = f"{data['content']} ({suffix})"
-json.dump(data, open(path, 'w'), separators=(',', ':'))
-PY
-  invoke_raw "$alias" "$input" "${SMOKE_ID}:seed-run:${suffix}" "$out" "$err" 90
-  RUN_ID="$old_run"
-  SESSION_ID="$old_session_id"
-  if [ "$(json_get "$out" status)" != "succeeded" ]; then
-    echo ""
-    return 0
-  fi
-  json_find_key "$out" runId
-}
-
-seed_pending_attachment_run() {
-  local old_run="$RUN_ID"
-  local old_session_id="$SESSION_ID"
-  local alias="acp.session.submit_input"
-  local input="$WORKDIR/seed-attachment-run.input.json"
-  local out="$WORKDIR/seed-attachment-run.out.json"
-  local err="$WORKDIR/seed-attachment-run.err"
-  RUN_ID=""
-  SESSION_ID=""
-  write_input "$alias" "$input"
-  python3 - "$input" <<'PY'
-import json, os, sys
-path = sys.argv[1]
-data = json.load(open(path))
-smoke = os.environ.get('SMOKE_ID', 'cap-acp-smoke')
-data['sessionRef'] = {
-    'scopeRef': f'agent:smokey:project:agent-control-plane:task:{smoke}-attachment',
-    'laneRef': 'main',
-}
-data['content'] = f'cap-acp attachment seed {smoke}'
-data['dispatch'] = False
-json.dump(data, open(path, 'w'), separators=(',', ':'))
-PY
-  invoke_raw "$alias" "$input" "${SMOKE_ID}:attachment-seed-run" "$out" "$err" 45
-  RUN_ID="$old_run"
-  SESSION_ID="$old_session_id"
-  if [ "$(json_get "$out" status)" != "succeeded" ]; then
-    echo ""
-    return 0
-  fi
-  json_find_key "$out" runId
-}
-
-cancel_seeded_run() {
-  local run_id="$1"
-  [ -n "$run_id" ] || return 0
-  curl -fsS -X POST "${ACP_BASE_URL}/v1/runs/${run_id}/cancel" >/dev/null 2>&1 || true
-}
-
-get_run_status() {
-  local run_id="$1"
-  local out="$WORKDIR/run-status-${run_id//[^A-Za-z0-9_]/_}.json"
-  curl -fsS "${ACP_BASE_URL}/v1/runs/${run_id}" >"$out" 2>/dev/null || {
-    echo ""
-    return 0
-  }
-  json_find_key "$out" status
-}
-
-run_outbound_message_if_active() {
-  if [ -z "$OUTBOUND_RUN_ID" ]; then
-    record_block "acp.publication.create.run_outbound_message" "PRECONDITION-BLOCKED" "no interface-originated runId was produced by acp.session.ingest_interface_message"
-    return 0
-  fi
-
-  local status
-  status="$(get_run_status "$OUTBOUND_RUN_ID")"
-  case "$status" in
-    pending|started|running)
-      run_cap "acp.publication.create.run_outbound_message" "operation_and_execution" "${SMOKE_ID}:run-outbound"
-      ;;
-    *)
-      record_block "acp.publication.create.run_outbound_message" "PRECONDITION-BLOCKED" "interface-originated run ${OUTBOUND_RUN_ID} has status '${status:-missing}', but /v1/runs/:runId/outbound-messages requires pending|started|running"
-      ;;
-  esac
-}
-
 echo "== ACP capability http-json e2e =="
 echo "SMOKE_ID=$SMOKE_ID"
 echo "ACP_BASE_URL=$ACP_BASE_URL"
@@ -656,14 +393,13 @@ echo "ACP target: running dev server with namespaced throwaway data"
 if real_agent_e2e_enabled; then
   echo "Real agent dispatch: enabled (CAP_ACP_E2E_REAL_AGENT=${CAP_ACP_E2E_REAL_AGENT})"
 else
-  echo "Real agent dispatch: skipped (set CAP_ACP_E2E_REAL_AGENT=1 to enqueue HRC turns)"
+  echo "Real agent dispatch: skipped (set CAP_ACP_E2E_REAL_AGENT=1 to send room mail)"
 fi
 
 need cap
 need catalogd
 need python3
 need curl
-need "$WRKQ_BIN"
 
 if ! curl -fsS "$ACP_BASE_URL/v1/mobile/health" >/dev/null 2>&1; then
   echo "FAIL: acp-server is not reachable at $ACP_BASE_URL"
@@ -690,86 +426,21 @@ if ! register_provider_manifest acp; then
   cat "$WORKDIR/register-acp.err"
   exit 1
 fi
-echo "== seed real wrkf task for WRKF action/participant preconditions =="
-WRKF_TASK_ID="$(seed_wrkq_task "${SMOKE_ID}-wrkf" "Cap ACP WRKF smoke ${SMOKE_ID}")"
-if [ -z "$WRKF_TASK_ID" ]; then
-  echo "FAIL: could not create wrkf seed task"
-  exit 1
-fi
-if ! seed_wrkf_task "$WRKF_TASK_ID"; then
-  echo "FAIL: could not attach wrkq-simple-task workflow to $WRKF_TASK_ID"
-  exit 1
-fi
-echo "WRKF_TASK_ID=$WRKF_TASK_ID"
-
 echo "== invoke ACP capabilities =="
 
-if run_cap "acp.session.resolve" "operation_and_execution" "${SMOKE_ID}:session-resolve"; then
-  SESSION_ID="$(json_find_key "$WORKDIR/acp_session_resolve.json" sessionId)"
-  [ -n "$SESSION_ID" ] || SESSION_ID="$(json_find_key "$WORKDIR/acp_session_resolve.json" id)"
-fi
-run_cap "acp.session.resolve_runtime" "operation_and_execution" "${SMOKE_ID}:runtime-resolve"
-if run_cap "acp.session.submit_input" "operation_and_execution" "${SMOKE_ID}:submit-input" 90; then
-  RUN_ID="$(json_find_key "$WORKDIR/acp_session_submit_input.json" runId)"
-fi
-
-if [ -z "$RUN_ID" ]; then
-  record_block "acp.execution.get.run" "PRECONDITION-BLOCKED" "no runId was produced by acp.session.submit_input"
-else
-  run_cap "acp.execution.get.run" "none"
-fi
-
-run_watch_events_live
-if ! real_agent_e2e_enabled; then
-  cancel_seeded_run "$RUN_ID"
-fi
-if real_agent_e2e_enabled; then
-  if run_cap "acp.execution.start.workflow_participant_run" "operation_and_execution" "${SMOKE_ID}:participant-run" 90 ""; then
-    ATTACHMENT_RUN_ID="$(seed_pending_attachment_run)"
-  fi
-else
-  record_skip "acp.execution.start.workflow_participant_run" "real HRC agent dispatch disabled; set CAP_ACP_E2E_REAL_AGENT=1"
-  ATTACHMENT_RUN_ID="$(seed_pending_attachment_run)"
-fi
-if [ -z "$ATTACHMENT_RUN_ID" ]; then
-  record_block "acp.artifact.create.run_outbound_attachment" "PRECONDITION-BLOCKED" "could not seed a dispatch:false submit_input run for outbound attachment"
-else
-  run_outbound_attachment_live
-  cancel_seeded_run "$ATTACHMENT_RUN_ID"
-fi
-run_cap "acp.session.interrupt" "operation_and_execution" "${SMOKE_ID}:session-interrupt"
-if real_agent_e2e_enabled; then
-  run_cap "acp.execution.start.wrkf_action" "operation_and_execution" "${SMOKE_ID}:wrkf-action" 90
-else
-  record_skip "acp.execution.start.wrkf_action" "real HRC agent dispatch disabled; set CAP_ACP_E2E_REAL_AGENT=1"
-fi
 if run_cap "acp.surface.bind.interface" "operation_and_execution" "${SMOKE_ID}:bind-interface"; then
   INTERFACE_BINDING_ID="$(json_find_key "$WORKDIR/acp_surface_bind_interface.json" bindingId)"
 fi
 if real_agent_e2e_enabled; then
-  if run_cap "acp.session.ingest_interface_message" "operation_and_execution" "${SMOKE_ID}:interface-message" 90; then
-    OUTBOUND_RUN_ID="$(json_find_key "$WORKDIR/acp_session_ingest_interface_message.json" runId)"
-    [ -z "$RUN_ID" ] && RUN_ID="$OUTBOUND_RUN_ID"
-  fi
+  run_cap "acp.session.ingest_interface_message" "operation_and_execution" "${SMOKE_ID}:interface-message" 90
 else
-  record_skip "acp.session.ingest_interface_message" "real HRC agent dispatch disabled; set CAP_ACP_E2E_REAL_AGENT=1"
-fi
-if real_agent_e2e_enabled; then
-  run_outbound_message_if_active
-else
-  record_skip "acp.publication.create.run_outbound_message" "interface-originated run skipped with real HRC agent dispatch disabled"
+  record_skip "acp.session.ingest_interface_message" "sends real room mail; set CAP_ACP_E2E_REAL_AGENT=1"
 fi
 
 if run_cap "acp.publication.create.gateway_message" "operation_and_execution" "${SMOKE_ID}:gateway-message"; then
   DELIVERY_ACK_ID="$(json_find_key "$WORKDIR/acp_publication_create_gateway_message.json" deliveryRequestId)"
 fi
 
-CANCEL_RUN_ID="$(seed_session_run "cancel")"
-if [ -z "$CANCEL_RUN_ID" ]; then
-  record_block "acp.execution.cancel.run" "PRECONDITION-BLOCKED" "could not seed a fresh run for cancel"
-else
-  run_cap "acp.execution.cancel.run" "operation_and_execution" "${SMOKE_ID}:cancel-run"
-fi
 run_cap "acp.effect.watch.gateway_deliveries" "none"
 
 DELIVERY_FAIL_ID="$(seed_delivery "fail")"
@@ -805,19 +476,16 @@ else
 fi
 
 echo "== negative error-class mapping =="
-NEG_IN="$WORKDIR/negative-run.json"
-python3 - "$NEG_IN" <<'PY'
-import json, sys
-json.dump({'runId': 'cap-acp-missing-run'}, open(sys.argv[1], 'w'))
-PY
-NEG_OUT="$WORKDIR/negative-run.out.json"
-NEG_ERR="$WORKDIR/negative-run.err"
-invoke_raw "acp.execution.get.run" "$NEG_IN" "${SMOKE_ID}:negative-404" "$NEG_OUT" "$NEG_ERR" 30
+NEG_IN="$WORKDIR/negative-delivery.json"
+echo '{"deliveryRequestId":"cap-acp-missing-delivery"}' >"$NEG_IN"
+NEG_OUT="$WORKDIR/negative-delivery.out.json"
+NEG_ERR="$WORKDIR/negative-delivery.err"
+invoke_raw "acp.effect.ack.gateway_delivery" "$NEG_IN" "${SMOKE_ID}:negative-404" "$NEG_OUT" "$NEG_ERR" 30
 NEG_CLASS="$(json_get "$NEG_OUT" error.class)"
 if [ "$NEG_CLASS" = "resource_not_found" ]; then
-  record_pass "negative.acp.execution.get.run.404" "404 mapped to resource_not_found"
+  record_pass "negative.acp.effect.ack.gateway_delivery.404" "404 mapped to resource_not_found"
 else
-  record_fail "negative.acp.execution.get.run.404" "expected resource_not_found, got class=${NEG_CLASS:-missing} body=$(tr '\n' ' ' <"$NEG_OUT" 2>/dev/null)"
+  record_fail "negative.acp.effect.ack.gateway_delivery.404" "expected resource_not_found, got class=${NEG_CLASS:-missing} body=$(tr '\n' ' ' <"$NEG_OUT" 2>/dev/null)"
 fi
 
 echo

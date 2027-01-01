@@ -9,11 +9,6 @@ describe('acp CLI help', () => {
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toMatch(/usage:\s+acp/i)
     expect(result.stdout).toContain('admin')
-    expect(result.stdout).toContain('runtime')
-    expect(result.stdout).toContain('session')
-    expect(result.stdout).toContain('send')
-    expect(result.stdout).toContain('tail')
-    expect(result.stdout).toContain('render')
     expect(result.stdout).toContain('delivery')
   })
 

@@ -1,8 +1,7 @@
 # acp-server
 
-ACP HTTP server for admin state, interfaces, inputs,
-runtime/session resolution, deliveries, mobile/dashboard views, and
-wrkf-backed workflow task facades.
+ACP HTTP server for interface bindings, Discord ingress and deliveries, mobile
+and desktop views, and wrkq reads.
 
 ## Running the server
 
@@ -27,9 +26,8 @@ Environment variables:
 - `WRKF_BIN` — defaults to `wrkf`
 - `WRKF_HOOK_CATALOG` — required wrkf hook catalog path. The launchd server uses the empty
   `config/wrkf-hook-catalog.json`; replace that file to add hooks.
-- `ACP_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS`,
-  `ACP_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS`, `ACP_INPUT_QUEUE_LEASE_TIMEOUT_MS`
-  — how long a dispatch, a pending run and a queue lease may stall before recovery
+- `ACP_HRC_DISABLED` — set `1` or `true` to start without an HRC client, as `just dev-env`
+  does. Routes that read or steer seats then refuse.
 - `ACP_WRKF_DISABLED` — set `1` or `true` to bypass wrkf startup in local dev/test
 
 The full locator precedence is `--wrkq-db`, `--wrkq-db-path`, `ACP_WRKQ_DB`,

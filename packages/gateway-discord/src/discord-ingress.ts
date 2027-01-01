@@ -1,4 +1,4 @@
-import type { InputIntent, InterfaceSessionRef } from 'acp-core'
+import type { InterfaceSessionRef } from 'acp-core'
 import {
   type Client,
   type Message,
@@ -23,15 +23,10 @@ import type { DiscordInterfaceBinding } from './types.js'
 
 import type { GatewayAcpClient } from './acp-client.js'
 import type { DiscordOutput } from './discord-output.js'
-import {
-  canonicalSessionRefString,
-  projectIdFromScopeRef,
-  sessionRefFromBinding,
-} from './discord-session-ref.js'
+import { projectIdFromScopeRef, sessionRefFromBinding } from './discord-session-ref.js'
 import { log } from './gateway-log.js'
 import { extractIngressFailureReason } from './ingress-failure.js'
 import type { LedgerResponses } from './ledger-responses.js'
-import type { LiveProgress } from './live-progress.js'
 import type { PendingResponses } from './pending-responses.js'
 import type { PendingPlaceholder } from './pending-responses.js'
 
@@ -58,14 +53,6 @@ type DiscordReaction = MessageReaction | PartialMessageReaction
 type IngressRoute = KeywordRoute
 
 type InterfaceMessageResponse = {
-  inputAttemptId: string
-  runId?: string | undefined
-  targetRunId?: string | undefined
-  hostSessionId?: string | undefined
-  generation?: number | undefined
-  admission?: {
-    kind?: string | undefined
-  }
   currentState?: Record<string, unknown> | undefined
 }
 
@@ -99,13 +86,12 @@ export class DiscordIngress {
   private readonly keywordRoutesByMessageId = new Map<string, IngressRoute>()
   constructor(
     private readonly options: {
-      acp: Pick<GatewayAcpClient, 'baseUrl' | 'dashboardSnapshot' | 'fetch' | 'postJson'>
+      acp: Pick<GatewayAcpClient, 'baseUrl' | 'fetch' | 'postJson'>
       bindings: BindingIndex
       client: Client
       gatewayId: string
       ledger: Pick<LedgerResponses, 'registerLedgerInFlight' | 'retireLedgerInFlight'>
       ledgerHumanEgress: DiscordLedgerEgress | undefined
-      live: Pick<LiveProgress, 'sessionEventsManager'>
       output: Pick<
         DiscordOutput,
         | 'createPlaceholder'
@@ -116,11 +102,7 @@ export class DiscordIngress {
       >
       pending: Pick<
         PendingResponses,
-        | 'activePlaceholdersByMessageId'
-        | 'placeholdersByRunId'
-        | 'refreshPendingPlaceholderCorrelation'
-        | 'registerPendingPlaceholder'
-        | 'removePendingPlaceholder'
+        'activePlaceholdersByMessageId' | 'registerPendingPlaceholder' | 'removePendingPlaceholder'
       >
       refreshBindings: () => Promise<DiscordInterfaceBinding[]>
     }
@@ -155,21 +137,16 @@ export class DiscordIngress {
       return
     }
 
-    if (placeholder.acpRunId === undefined) {
-      placeholder.cancelRequested = true
-      placeholder.cancelActorId = actor?.id
-      log.info('gw.discord.cancel_reaction.deferred', {
-        message: 'Cancel reaction recorded before the ACP run id or ledger route was available',
-        trace: { gatewayId: this.options.gatewayId, projectId: placeholder.projectId },
-        data: {
-          messageId: placeholder.ui.id,
-          sessionRef: placeholder.sessionRef,
-        },
-      })
-      return
-    }
-
-    await this.cancelPlaceholderRun(placeholder, actor?.id)
+    placeholder.cancelRequested = true
+    placeholder.cancelActorId = actor.id
+    log.info('gw.discord.cancel_reaction.deferred', {
+      message: 'Cancel reaction recorded before the ledger route was available',
+      trace: { gatewayId: this.options.gatewayId, projectId: placeholder.projectId },
+      data: {
+        messageId: placeholder.ui.id,
+        sessionRef: placeholder.sessionRef,
+      },
+    })
   }
 
   async handleMessageCreate(message: Message): Promise<void> {
@@ -266,15 +243,12 @@ export class DiscordIngress {
     const attachments = mapDiscordMessageAttachments(message)
     let response: Response
     try {
-      const intent = await this.resolveInputIntent(effectiveSessionRef)
-
       response = await this.options.acp.fetch(`${this.options.acp.baseUrl}/v1/interface/messages`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          idempotencyKey: `discord:message:${message.id}`,
           source: {
             gatewayId: this.options.gatewayId,
             conversationRef: route.conversation.conversationRef,
@@ -283,7 +257,6 @@ export class DiscordIngress {
             authorRef: `discord:user:${message.author.id}`,
           },
           content: ingressContent,
-          ...(intent !== undefined ? { intent } : {}),
           ...(attachments.length > 0 ? { attachments } : {}),
         }),
       })
@@ -355,79 +328,8 @@ export class DiscordIngress {
           )
           await this.options.output.deletePlaceholder(pendingPlaceholder.ui)
         }
-      } else if (payload.runId !== undefined) {
-        pendingPlaceholder.acpRunId = payload.runId
-        await this.options.pending.refreshPendingPlaceholderCorrelation(pendingPlaceholder)
-        this.options.pending.placeholdersByRunId.set(payload.runId, pendingPlaceholder)
-        if (pendingPlaceholder.cancelRequested === true) {
-          await this.cancelPlaceholderRun(pendingPlaceholder, pendingPlaceholder.cancelActorId)
-        }
-      } else if (
-        payload.admission?.kind === 'accepted_in_flight' ||
-        payload.admission?.kind === 'admission_pending'
-      ) {
-        this.options.pending.removePendingPlaceholder(pendingPlaceholder, payload.admission.kind)
-        await this.options.output.noticePlaceholder(
-          pendingPlaceholder.ui,
-          payload.admission.kind === 'accepted_in_flight'
-            ? `↪️ **Steered active run:** ${pendingPlaceholder.promptPreview ?? 'Input accepted'}`
-            : `⏳ **Steering pending:** ${pendingPlaceholder.promptPreview ?? 'Input pending'}`
-        )
-      } else if (payload.admission?.kind === 'rejected') {
-        this.options.pending.removePendingPlaceholder(pendingPlaceholder, 'admission_rejected')
-        await this.options.output.failPlaceholder(
-          pendingPlaceholder.ui,
-          String(payload.currentState?.['reason'] ?? 'Input was rejected')
-        )
       }
     }
-  }
-
-  private async resolveInputIntent(
-    sessionRef: InterfaceSessionRef
-  ): Promise<InputIntent | undefined> {
-    if (this.findActivePlaceholderForSession(sessionRef) !== undefined) {
-      return {
-        kind: 'contribute_to_active_run',
-        fallback: 'reject',
-        contributionSemantics: 'interrupt_and_continue',
-      }
-    }
-
-    if (await this.resolveSteeringAvailability(sessionRef)) {
-      return {
-        kind: 'contribute_to_active_run',
-        fallback: 'queue',
-        contributionSemantics: 'interrupt_and_continue',
-      }
-    }
-
-    return undefined
-  }
-
-  private findActivePlaceholderForSession(
-    sessionRef: InterfaceSessionRef
-  ): PendingPlaceholder | undefined {
-    const wantedSessionRef = canonicalSessionRefString(sessionRef)
-
-    for (const placeholder of this.options.pending.activePlaceholdersByMessageId.values()) {
-      if (placeholder.sessionRef !== wantedSessionRef) {
-        continue
-      }
-      const hrcRunId = placeholder.claimedHrcRunId
-      if (hrcRunId === undefined) {
-        continue
-      }
-
-      const run = this.options.live.sessionEventsManager.getRunState(wantedSessionRef, hrcRunId)
-      if (run?.status === 'completed' || run?.status === 'failed' || run?.status === 'cancelled') {
-        continue
-      }
-
-      return placeholder
-    }
-
-    return undefined
   }
 
   private async resolveReaction(reaction: DiscordReaction): Promise<MessageReaction | undefined> {
@@ -471,48 +373,8 @@ export class DiscordIngress {
     return user as User
   }
 
-  private async cancelPlaceholderRun(
-    placeholder: PendingPlaceholder,
-    actorId: string | undefined
-  ): Promise<void> {
-    const runId = placeholder.acpRunId
-    if (runId === undefined || placeholder.cancelDispatching === true) {
-      return
-    }
-
-    placeholder.cancelRequested = true
-    placeholder.cancelActorId = actorId
-    placeholder.cancelDispatching = true
-    try {
-      await this.options.acp.postJson(`/v1/runs/${encodeURIComponent(runId)}/cancel`, {})
-    } catch (error) {
-      placeholder.cancelDispatching = false
-      throw error
-    }
-
-    log.info('gw.discord.cancel_reaction.applied', {
-      message: 'Discord cancel reaction cancelled active run',
-      trace: {
-        gatewayId: this.options.gatewayId,
-        projectId: placeholder.projectId,
-        runId,
-      },
-      data: {
-        actorRef: actorId !== undefined ? `discord:user:${actorId}` : undefined,
-        messageId: placeholder.ui.id,
-        sessionRef: placeholder.sessionRef,
-      },
-    })
-
-    await this.options.output.noticePlaceholder(
-      placeholder.ui,
-      `🛑 **Cancel requested:** ${placeholder.promptPreview ?? runId}`
-    )
-    this.options.pending.removePendingPlaceholder(placeholder, 'cancel_reaction')
-  }
-
   /**
-   * T-12177: a ledger-routed input has no ACP run. ACP cancels the input
+   * T-12177: ACP cancels the input
    * envelope itself (withdraw, or interrupt the turn its receipt names on that
    * turn's node). Every outcome, including a failed call, is shown on the
    * placeholder, and the in-flight is retired so live progress cannot paint
@@ -610,37 +472,6 @@ export class DiscordIngress {
         outcome: 'not_applied',
         reason: `could not reach ACP: ${error instanceof Error ? error.message : String(error)}`,
       }
-    }
-  }
-
-  private async resolveSteeringAvailability(sessionRef: InterfaceSessionRef): Promise<boolean> {
-    const wantedSessionRef = `${sessionRef.scopeRef}/lane:${sessionRef.laneRef}`
-
-    try {
-      const snapshot = await this.options.acp.dashboardSnapshot(this.options.acp.baseUrl)
-      return (
-        snapshot.sessions?.some(
-          (session) =>
-            session.sessionRef === wantedSessionRef &&
-            session.capabilities?.input === true &&
-            typeof session.activeTurnId === 'string' &&
-            session.activeTurnId.trim().length > 0 &&
-            (session.summaryStatus ?? session.status) !== 'inactive'
-        ) ?? false
-      )
-    } catch (error) {
-      log.debug('gw.discord.steer_detection_failed', {
-        message: 'Could not determine steering capability; using standard queueing',
-        trace: {
-          gatewayId: this.options.gatewayId,
-          projectId: projectIdFromScopeRef(sessionRef.scopeRef),
-        },
-        data: { sessionRef: canonicalSessionRefString(sessionRef) },
-        err: {
-          message: error instanceof Error ? error.message : String(error),
-        },
-      })
-      return false
     }
   }
 

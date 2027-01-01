@@ -123,16 +123,19 @@ describe('request line listener/route/client', () => {
 
   test('a param route logs the template, not the raw path', async () => {
     await withListener(async (host) => {
-      const response = await fetch(`http://${host}/v1/runs/run-missing-42`, {
+      const response = await fetch(`http://${host}/v1/gateway/deliveries/dr-missing-42`, {
         headers: { 'user-agent': 'gateway-discord/0.1.0' },
       })
       expect(response.status).toBe(404)
     })
-    const line = await waitFor(() => requestLines('/v1/runs/run-missing-42')[0], 'run line')
+    const line = await waitFor(
+      () => requestLines('/v1/gateway/deliveries/dr-missing-42')[0],
+      'delivery line'
+    )
     expect(line.event).toBe('http.request')
     expect(line.data).toMatchObject({
-      path: '/v1/runs/run-missing-42',
-      route: '/v1/runs/:runId',
+      path: '/v1/gateway/deliveries/dr-missing-42',
+      route: '/v1/gateway/deliveries/:deliveryRequestId',
       listener: 'main',
       client: 'gateway-discord/0.1.0',
       caller: 'unknown',
@@ -159,9 +162,13 @@ describe('request line listener/route/client', () => {
   })
 
   test('an ndjson stream logs route, listener and client at open and close', async () => {
-    const path = '/v1/sessions/hsid-log-1/events'
+    const path = '/v1/session-refs/events'
+    const query = new URLSearchParams({
+      sessionRef: 'agent:clod:project:agent-control-plane/lane:main',
+      follow: 'false',
+    })
     await withListener(async (host) => {
-      const response = await fetch(`http://${host}${path}?follow=false`, {
+      const response = await fetch(`http://${host}${path}?${query}`, {
         headers: { 'user-agent': 'acp-cli/0.1.0', 'x-praesidium-caller': 'acp-server:jobs' },
       })
       expect(await response.text()).toContain('hsid-log-1')
@@ -172,7 +179,7 @@ describe('request line listener/route/client', () => {
     )
     const open = requestLines(path).find((line) => line.event === 'http.stream.open')
     const fields = {
-      route: '/v1/sessions/:sessionId/events',
+      route: path,
       listener: 'main',
       client: 'acp-cli/0.1.0',
       caller: 'acp-server:jobs',

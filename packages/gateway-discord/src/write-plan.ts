@@ -142,70 +142,12 @@ function appendDeliveryAttachments(blocks: RenderBlock[], delivery: DeliveryRequ
   }
 }
 
-function normalizeComparableText(text: string): string {
-  return text.replace(/\r\n/g, '\n').trim()
-}
-
-function deliveryDuplicatesLastAssistantSegment(deliveryText: string, run: RunState): boolean {
-  // Delivery text is expected to mirror the final assistant segment for adapters
-  // that emit message_end-only output; earlier matching segments should remain visible.
-  const lastAssistantText = run.assistantSegments
-    .filter((segment) => segment.text.length > 0)
-    .sort((left, right) => left.seq - right.seq)
-    .at(-1)?.text
-
-  return (
-    lastAssistantText !== undefined &&
-    normalizeComparableText(lastAssistantText) === normalizeComparableText(deliveryText)
-  )
-}
-
 export function buildFinalDeliveryFrame(input: {
   delivery: DeliveryRequest
   binding?: DiscordInterfaceBinding | undefined
-  run?: RunState | undefined
 }): RenderFrame {
-  const { delivery, binding, run } = input
+  const { delivery, binding } = input
   const blocks: RenderBlock[] = []
-
-  if (run) {
-    const timelineBlocks: Array<{ seq: number; block: RenderBlock }> = []
-    for (const tool of run.toolExecutions) {
-      timelineBlocks.push({
-        seq: tool.seq,
-        block: {
-          t: 'tool',
-          toolName: tool.toolName,
-          summary: formatToolSummary(tool.input),
-          input: tool.input,
-          approved:
-            tool.status === 'completed' ? true : tool.status === 'failed' ? false : undefined,
-        },
-      })
-    }
-    for (const notice of run.noticeEntries) {
-      timelineBlocks.push({
-        seq: notice.seq,
-        block: {
-          t: 'notice',
-          level: notice.level,
-          message: notice.message,
-        },
-      })
-    }
-    for (const segment of run.assistantSegments) {
-      if (segment.text.length === 0) {
-        continue
-      }
-      timelineBlocks.push({
-        seq: segment.seq,
-        block: { t: 'markdown', md: segment.text },
-      })
-    }
-    blocks.push(
-      ...timelineBlocks.sort((left, right) => left.seq - right.seq).map((item) => item.block)
-    )
-  }
 
   const degraded = delivery.outcome?.state === 'degraded' ? delivery.outcome : undefined
 
@@ -249,16 +191,13 @@ export function buildFinalDeliveryFrame(input: {
       })
     }
   } else {
-    const deliveryText = delivery.body.text
-    if (run === undefined || !deliveryDuplicatesLastAssistantSegment(deliveryText, run)) {
-      blocks.push({ t: 'markdown', md: deliveryText })
-    }
+    blocks.push({ t: 'markdown', md: delivery.body.text })
   }
 
   appendDeliveryAttachments(blocks, delivery)
 
   return {
-    runId: delivery.runId ?? delivery.deliveryRequestId,
+    runId: delivery.deliveryRequestId,
     projectId: binding?.projectId ?? delivery.sessionRef.scopeRef,
     phase: 'final',
     blocks,
@@ -269,7 +208,6 @@ export function buildFinalDeliveryFrame(input: {
 export function planFinalDeliveryWrite(input: {
   delivery: DeliveryRequest
   binding?: DiscordInterfaceBinding | undefined
-  run?: RunState | undefined
   identity: DiscordAgentMessageIdentity
   maxChars: number
   renderOptions?: RenderOptions | undefined
@@ -277,15 +215,8 @@ export function planFinalDeliveryWrite(input: {
   const frame = buildFinalDeliveryFrame({
     delivery: input.delivery,
     binding: input.binding,
-    run: input.run,
   })
-  const renderOptions: RenderOptions = {
-    ...input.renderOptions,
-    // Final run history is rendered as compact timeline lines; verbose tool
-    // output remains a live-progress concern instead of being replayed on final delivery.
-    ...(input.run !== undefined ? { compact: true } : {}),
-  }
-  const content = renderFrameToDiscordContent(frame, input.maxChars, renderOptions)
+  const content = renderFrameToDiscordContent(frame, input.maxChars, input.renderOptions)
   const prefixedContent = `-# ${input.identity.subtext}\n${content}`
   return {
     frame,

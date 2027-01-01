@@ -1,33 +1,33 @@
-import type { AttachmentRef, InputIntent, InterfaceMessageAttachment } from 'acp-core'
-import { type SessionRef, normalizeSessionRef, parseScopeRef } from 'agent-scope'
-
-import { createInterfaceResponseCapture } from '../delivery/interface-response-capture.js'
-import { AcpHttpError, badRequest, json } from '../http.js'
-import { InputAdmissionService } from '../input-admission/input-admission-service.js'
-import { resolveLaunchIntent } from '../launch-role-scoped.js'
+/**
+ * `POST /v1/interface/messages`: a message from a bound Discord channel or thread becomes room
+ * mail from Lance to the bound seat.
+ *
+ * wrkq keeps one envelope per key, so a repeated message is answered with the envelope it already
+ * has, also when that envelope was sent by an ACP from before this module.
+ */
+import { rm } from 'node:fs/promises'
+import { basename } from 'node:path'
+import { type WorkClient, WorkRpcError } from '@wrkq/client'
+import type { InterfaceMessageAttachment } from 'acp-core'
+import { formatScopeHandle, parseScopeRef } from 'agent-scope'
+import { type ResolvedAttachment, resolveAttachment, spooledAttachmentUrl } from '../attachments.js'
+import type { ResolvedAcpServerDeps } from '../deps.js'
+import { AcpHttpError, json } from '../http.js'
 import {
   parseJsonBody,
   readOptionalArrayField,
-  readOptionalRecordField,
   readOptionalTrimmedStringField,
   requireRecord,
   requireTrimmedStringField,
 } from '../parsers/body.js'
-
 import type { RouteHandler } from '../routing/route-context.js'
 
-type ParsedInterfaceSource = {
-  gatewayId: string
-  conversationRef: string
-  threadRef?: string | undefined
-  messageRef: string
-  authorRef: string
-}
+const LANCE = 'agent:lance'
+const DISCORD_MESSAGE = 'discord:message:'
 
-function parseInterfaceSource(input: Record<string, unknown>): ParsedInterfaceSource {
-  const source = requireRecord(input['source'], 'source')
+function parseSource(body: Record<string, unknown>) {
+  const source = requireRecord(body['source'], 'source')
   const threadRef = readOptionalTrimmedStringField(source, 'threadRef')
-
   return {
     gatewayId: requireTrimmedStringField(source, 'gatewayId'),
     conversationRef: requireTrimmedStringField(source, 'conversationRef'),
@@ -37,297 +37,151 @@ function parseInterfaceSource(input: Record<string, unknown>): ParsedInterfaceSo
   }
 }
 
-function parseOptionalInterfaceMessageAttachments(
-  input: Record<string, unknown>
-): InterfaceMessageAttachment[] | undefined {
-  const entries = readOptionalArrayField(input, 'attachments')
-  if (entries === undefined) {
-    return undefined
-  }
-
-  return entries.map((entry, index) => parseInterfaceMessageAttachment(entry, index))
-}
-
-function parseInterfaceMessageAttachment(
-  input: unknown,
-  index: number
-): InterfaceMessageAttachment {
+function parseAttachment(input: unknown, index: number): InterfaceMessageAttachment {
   const field = `attachments[${index}]`
   const attachment = requireRecord(input, field)
-  const kind = attachment['kind']
+  const { kind, sizeBytes } = attachment
   if (kind !== 'url' && kind !== 'file') {
     throw new AcpHttpError(400, 'bad_request', `${field}.kind must be "url" or "file"`, {
       field: `${field}.kind`,
     })
   }
-
-  const url = readOptionalTrimmedStringField(attachment, 'url')
-  const path = readOptionalTrimmedStringField(attachment, 'path')
-  if (kind === 'url' && url === undefined) {
-    throw new AcpHttpError(400, 'bad_request', `${field}.url is required for url attachments`, {
-      field: `${field}.url`,
-    })
+  const location = kind === 'url' ? 'url' : 'path'
+  const where = readOptionalTrimmedStringField(attachment, location)
+  if (where === undefined) {
+    throw new AcpHttpError(
+      400,
+      'bad_request',
+      `${field}.${location} is required for ${kind} attachments`,
+      { field: `${field}.${location}` }
+    )
   }
-  if (kind === 'file' && path === undefined) {
-    throw new AcpHttpError(400, 'bad_request', `${field}.path is required for file attachments`, {
-      field: `${field}.path`,
-    })
-  }
-
   const filename = readOptionalTrimmedStringField(attachment, 'filename')
   const contentType = readOptionalTrimmedStringField(attachment, 'contentType')
-  const sizeBytes = readOptionalSizeBytes(attachment, `${field}.sizeBytes`)
-
+  if (
+    sizeBytes !== undefined &&
+    (typeof sizeBytes !== 'number' || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0)
+  ) {
+    throw new AcpHttpError(
+      400,
+      'bad_request',
+      `${field}.sizeBytes must be a non-negative safe integer`,
+      { field: `${field}.sizeBytes` }
+    )
+  }
   return {
     kind,
-    ...(url !== undefined ? { url } : {}),
-    ...(path !== undefined ? { path } : {}),
+    [location]: where,
     ...(filename !== undefined ? { filename } : {}),
     ...(contentType !== undefined ? { contentType } : {}),
     ...(sizeBytes !== undefined ? { sizeBytes } : {}),
   }
 }
 
-function readOptionalSizeBytes(input: Record<string, unknown>, field: string): number | undefined {
-  const value = input['sizeBytes']
-  if (value === undefined) {
-    return undefined
+/**
+ * The line a seat reads for one attachment. Discord's own URLs expire, so it names ACP's copy. That
+ * path only exists on the ACP node; a seat elsewhere fetches the file from ACP (T-12176), into
+ * $TMPDIR and never into its cwd, which is usually a repo checkout.
+ */
+function attachmentLine(
+  deps: ResolvedAcpServerDeps,
+  messageId: string,
+  source: InterfaceMessageAttachment,
+  resolved: ResolvedAttachment | undefined
+): string {
+  const type = source.contentType ?? resolved?.contentType ?? 'application/octet-stream'
+  if (resolved === undefined) {
+    return `Attachment unavailable: ${source.filename ?? 'attachment'} (${type}, discord message ${messageId})`
   }
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-    throw new AcpHttpError(400, 'bad_request', `${field} must be a non-negative safe integer`, {
-      field,
-    })
-  }
-  return value
+  const line = `Attachment: ${resolved.path} (${type}, discord message ${messageId})`
+  const url = spooledAttachmentUrl(deps.attachmentBaseUrl, deps.mediaStateDir, resolved.path)
+  return url === undefined
+    ? line
+    : `${line}\n  from another node: curl -fsS '${url}' -o "\${TMPDIR:-/tmp}/${basename(resolved.path)}"`
 }
 
-function readIntent(body: Record<string, unknown>): InputIntent | undefined {
-  const intent = readOptionalRecordField(body, 'intent')
-  if (intent === undefined) {
-    return undefined
-  }
-
-  const kind = intent['kind']
-  switch (kind) {
-    case 'new_work': {
-      const resetPolicy = intent['resetPolicy']
-      if (
-        resetPolicy !== undefined &&
-        resetPolicy !== 'follow_latest' &&
-        resetPolicy !== 'expire_on_generation_change' &&
-        resetPolicy !== 'pin_generation'
-      ) {
-        badRequest(
-          'intent.resetPolicy must be follow_latest, expire_on_generation_change, or pin_generation',
-          { field: 'intent.resetPolicy' }
-        )
-      }
-      return {
-        kind,
-        ...(resetPolicy !== undefined ? { resetPolicy } : {}),
-      }
-    }
-    case 'contribute_to_active_run': {
-      const fallback = intent['fallback'] ?? 'queue'
-      if (fallback !== 'queue' && fallback !== 'reject' && fallback !== 'pending_only') {
-        badRequest('intent.fallback must be queue, reject, or pending_only', {
-          field: 'intent.fallback',
-        })
-      }
-      const semantics = intent['contributionSemantics']
-      if (
-        semantics !== undefined &&
-        semantics !== 'append_context' &&
-        semantics !== 'interrupt_and_continue'
-      ) {
-        badRequest(
-          'intent.contributionSemantics must be append_context or interrupt_and_continue',
-          {
-            field: 'intent.contributionSemantics',
-          }
-        )
-      }
-      return {
-        kind,
-        fallback,
-        ...(semantics !== undefined ? { contributionSemantics: semantics } : {}),
-      }
-    }
-    case 'control_active_run': {
-      const action = intent['action']
-      if (action !== 'interrupt' && action !== 'cancel' && action !== 'pause') {
-        badRequest('intent.action must be interrupt, cancel, or pause', {
-          field: 'intent.action',
-        })
-      }
-      const fallback = intent['fallback']
-      if (fallback !== undefined && fallback !== 'reject') {
-        badRequest('intent.fallback must be reject when provided', {
-          field: 'intent.fallback',
-        })
-      }
-      return {
-        kind,
-        action,
-        ...(fallback !== undefined ? { fallback } : {}),
-      }
-    }
-    default:
-      badRequest('intent.kind must be new_work, contribute_to_active_run, or control_active_run', {
-        field: 'intent.kind',
-      })
-  }
-}
-
-function toSessionRef(scopeRef: string, laneRef: string): SessionRef {
-  return normalizeSessionRef({ scopeRef, laneRef })
-}
-
-export const handleCreateInterfaceMessage: RouteHandler = async (context) => {
-  const { request, deps } = context
-  const body = requireRecord(await parseJsonBody(request))
-  const source = parseInterfaceSource(body)
-  const content = requireTrimmedStringField(body, 'content')
-  const attachments = parseOptionalInterfaceMessageAttachments(body)
-  const intent = readIntent(body)
-  const binding = deps.interfaceStore.bindings.resolve({
-    gatewayId: source.gatewayId,
-    conversationRef: source.conversationRef,
-    ...(source.threadRef !== undefined ? { threadRef: source.threadRef } : {}),
+function wrkqUnavailable(error?: unknown): AcpHttpError {
+  return new AcpHttpError(503, 'wrkq_unavailable', 'wrkq did not take the message', {
+    cause: error instanceof Error ? error.message : 'ACP has no wrkq connection',
   })
+}
 
+/** The envelope wrkq already has for this message, if the refusal is about a used key. */
+function envelopeAlreadySent(error: unknown): string | undefined {
+  if (!(error instanceof WorkRpcError) || error.domainCode !== 'WRKQ_CONFLICT') return undefined
+  const existing = error.data?.['existingEnvelopeId']
+  return typeof existing === 'string' ? existing : undefined
+}
+
+export const handleCreateInterfaceMessage: RouteHandler = async ({ request, deps }) => {
+  const body = requireRecord(await parseJsonBody(request))
+  const source = parseSource(body)
+  const content = requireTrimmedStringField(body, 'content')
+  const attachments = (readOptionalArrayField(body, 'attachments') ?? []).map(parseAttachment)
+
+  const { messageRef, authorRef, ...place } = source
+  const binding = deps.interfaceStore.bindings.resolve(place)
   if (binding === undefined) {
-    throw new AcpHttpError(404, 'interface_binding_not_found', 'interface binding not found', {
-      gatewayId: source.gatewayId,
-      conversationRef: source.conversationRef,
-      ...(source.threadRef !== undefined ? { threadRef: source.threadRef } : {}),
-    })
+    throw new AcpHttpError(404, 'interface_binding_not_found', 'interface binding not found', place)
   }
 
-  const sessionRef = toSessionRef(binding.scopeRef, binding.laneRef)
-  const inputActor = { kind: 'human' as const, id: source.authorRef }
-  const timestamp = new Date().toISOString()
-  const parsedScope = parseScopeRef(sessionRef.scopeRef)
-  const clientIdempotencyKey = readOptionalTrimmedStringField(body, 'idempotencyKey')
-  const inputMetadata = {
-    interfaceSource: {
-      gatewayId: source.gatewayId,
-      bindingId: binding.bindingId,
-      conversationRef: source.conversationRef,
-      ...(source.threadRef !== undefined ? { threadRef: source.threadRef } : {}),
-      messageRef: source.messageRef,
-      authorRef: source.authorRef,
-      replyToMessageRef: source.messageRef,
-      ...(clientIdempotencyKey !== undefined ? { clientIdempotencyKey } : {}),
-    },
-    ...(attachments !== undefined ? { attachments } : {}),
-  } satisfies Readonly<Record<string, unknown>>
+  if (deps.workClientForPrincipal === undefined) throw wrkqUnavailable()
+  let lance: WorkClient
+  try {
+    lance = await deps.workClientForPrincipal(LANCE)
+    // Without a token this read answers at once: no file is saved while wrkq can't take the mail.
+    if (attachments.length > 0) await lance.wrkq.commit.wait()
+  } catch (error) {
+    throw wrkqUnavailable(error)
+  }
+
+  const messageId = messageRef.replace(DISCORD_MESSAGE, '').replace(/[^A-Za-z0-9_-]/g, '_')
+  const lines: string[] = []
+  const downloaded: string[] = []
+  for (const attachment of attachments) {
+    const resolved = await resolveAttachment(attachment, {
+      spoolId: messageId,
+      stateDir: deps.mediaStateDir,
+      maxBytes: deps.attachmentMaxBytes,
+      fetchImpl: deps.attachmentFetchImpl,
+    })
+    lines.push(attachmentLine(deps, messageId, attachment, resolved))
+    if (resolved?.downloaded === true) downloaded.push(resolved.path)
+  }
+
+  const seat = formatScopeHandle(parseScopeRef(binding.scopeRef))
+  let sent: { roomUuid: string; roomKey: string; envelopeId: string | undefined }
+  let repeated = false
+  try {
+    const said = await lance.wrkq.room.say({
+      ref: seat,
+      to: [seat],
+      body: lines.length === 0 ? content : `${content}\n\n${lines.join('\n')}`,
+      idempotencyKey: `interface:${source.gatewayId}:${messageRef}`,
+      principalRef: LANCE,
+    })
+    sent = {
+      roomUuid: said.room.uuid,
+      roomKey: said.room.key,
+      envelopeId: said.envelopes[0]?.id,
+    }
+  } catch (error) {
+    const existing = envelopeAlreadySent(error)
+    const refused =
+      error instanceof WorkRpcError && error.domainCode !== undefined && error.retryable !== true
+    // Without a clear refusal the envelope may exist and name these files, so they stay.
+    if (refused) await Promise.all(downloaded.map((path) => rm(path, { force: true })))
+    if (existing === undefined) throw refused ? error : wrkqUnavailable(error)
+    const envelope = await lance.wrkq.envelope.show({ envelope: existing, principalRef: LANCE })
+    sent = { roomUuid: envelope.roomUuid, roomKey: envelope.roomKey, envelopeId: envelope.id }
+    repeated = true
+  }
 
   deps.interfaceStore.messageSources.recordIfNew({
-    gatewayId: source.gatewayId,
+    ...source,
     bindingId: binding.bindingId,
-    conversationRef: source.conversationRef,
-    ...(source.threadRef !== undefined ? { threadRef: source.threadRef } : {}),
-    messageRef: source.messageRef,
-    authorRef: source.authorRef,
-    receivedAt: timestamp,
+    receivedAt: new Date().toISOString(),
   })
 
-  const admissionResult = await new InputAdmissionService(deps).admit({
-    sessionRef,
-    ...(parsedScope.taskId !== undefined ? { taskId: parsedScope.taskId } : {}),
-    idempotencyKey: `interface:${source.gatewayId}:${source.messageRef}`,
-    content,
-    actor: inputActor,
-    metadata: inputMetadata,
-    ...(attachments !== undefined ? { attachments } : {}),
-    ...(intent !== undefined ? { intent } : {}),
-    dispatch: false,
-  })
-  const createdAttempt = {
-    inputAttempt: admissionResult.inputAttempt,
-    runId: admissionResult.run?.runId,
-    targetRunId: admissionResult.targetRun?.runId,
-    created: admissionResult.created,
-  }
-  if (
-    createdAttempt.runId === undefined &&
-    admissionResult.admission.admissionKind !== 'accepted_in_flight' &&
-    admissionResult.admission.admissionKind !== 'admission_pending' &&
-    admissionResult.admission.admissionKind !== 'rejected'
-  ) {
-    throw new Error(
-      `interface admission did not create a run: ${createdAttempt.inputAttempt.inputAttemptId}`
-    )
-  }
-  const admittedRunId = createdAttempt.runId
-
-  let launched: Awaited<ReturnType<NonNullable<typeof deps.launchRoleScopedRun>>> | undefined
-
-  if (
-    createdAttempt.created &&
-    admittedRunId !== undefined &&
-    admissionResult.admission.admissionKind === 'started_run' &&
-    deps.launchRoleScopedRun !== undefined
-  ) {
-    const run = deps.runStore.getRun(admittedRunId)
-    const resolvedAttachments =
-      ((run?.metadata?.['meta'] as Record<string, unknown> | undefined)?.['resolvedAttachments'] as
-        | AttachmentRef[]
-        | undefined) ?? undefined
-
-    const promptWithAttachmentContext =
-      typeof run?.metadata?.['content'] === 'string' ? run.metadata['content'] : content
-
-    const intent = await resolveLaunchIntent(deps, sessionRef, {
-      initialPrompt: promptWithAttachmentContext,
-      ...(resolvedAttachments !== undefined ? { attachments: resolvedAttachments } : {}),
-    })
-    const responseCapture = createInterfaceResponseCapture({
-      interfaceStore: deps.interfaceStore,
-      runStore: deps.runStore,
-      runId: admittedRunId,
-      inputAttemptId: createdAttempt.inputAttempt.inputAttemptId,
-    })
-
-    launched = await deps.launchRoleScopedRun({
-      sessionRef,
-      intent,
-      acpRunId: admittedRunId,
-      inputAttemptId: createdAttempt.inputAttempt.inputAttemptId,
-      runStore: deps.runStore,
-      waitForCompletion: false,
-      onEvent: async (event) => {
-        await responseCapture.handler(event)
-      },
-    })
-  }
-
-  const run = admittedRunId !== undefined ? deps.runStore.getRun(admittedRunId) : undefined
-  const hostSessionId = run?.hostSessionId ?? launched?.hostSessionId
-  const generation = run?.generation ?? launched?.generation
-  const includeAdmissionDetails =
-    admittedRunId === undefined ||
-    admissionResult.admission.admissionKind === 'accepted_in_flight' ||
-    admissionResult.admission.admissionKind === 'admission_pending' ||
-    admissionResult.admission.admissionKind === 'rejected'
-
-  return json(
-    {
-      inputAttemptId: createdAttempt.inputAttempt.inputAttemptId,
-      ...(admittedRunId !== undefined ? { runId: admittedRunId } : {}),
-      ...(createdAttempt.targetRunId !== undefined
-        ? { targetRunId: createdAttempt.targetRunId }
-        : {}),
-      ...(includeAdmissionDetails
-        ? {
-            admission: admissionResult.admission.originalResponse,
-            currentState: admissionResult.currentState,
-          }
-        : {}),
-      ...(hostSessionId !== undefined ? { hostSessionId } : {}),
-      ...(generation !== undefined ? { generation } : {}),
-    },
-    createdAttempt.created ? 201 : 200
-  )
+  return json({ currentState: { delivery: 'collaboration_ledger', ...sent } }, repeated ? 200 : 201)
 }

@@ -31,9 +31,9 @@ acp server restart
 acp server status
 ```
 
-`ACP_REAL_HRC_LAUNCHER=1` and the embedded `HRC_RUNTIME_DIR`/`HRC_STATE_DIR`
-env in the ACP plist tell `acp-server` to spawn real HRC client paths against
-the locally-running HRC daemon.
+`HRC_RUNTIME_DIR` and `HRC_STATE_DIR` in the ACP plist point `acp-server` at the
+local HRC daemon. ACP always connects to one unless `ACP_HRC_DISABLED=1`, which
+only scratch instances set.
 
 `acp server restart` (`packages/acp-cli/src/server-runtime.ts#runServerCommand`)
 detects whether the process is launchd-supervised. For a loaded job it signals the old process with
@@ -71,7 +71,7 @@ the shipped plist).
 Most runtime config is plain environment variables baked into the launchd
 plist's `EnvironmentVariables` dict (`ACP_HOST`, `ACP_PORT`,
 `ACP_STATE_DB_PATH`, `ACP_INTERFACE_DB_PATH`, `ACP_RUNTIME_DIR`, `ACP_LOG_PATH`,
-`ACP_REAL_HRC_LAUNCHER`, `HRC_RUNTIME_DIR`, `HRC_STATE_DIR`, `ASP_AGENTS_ROOT`,
+`HRC_RUNTIME_DIR`, `HRC_STATE_DIR`, `ASP_AGENTS_ROOT`,
 `ASP_HOME`, `ASP_PROJECT`, job-flow-exec allowlist vars, etc.). These are
 runtime contracts — do not rename them casually. `acp server restart`
 restarts the loaded job without re-reading the plist. An env or path
@@ -232,43 +232,6 @@ For an event hook, use `event-hook:<agent>/<name>`. Source files live under
 `var/agents/<agent>/schedules/` and `var/agents/<agent>/event-hooks/`.
 
 For retained ACP job data, see [ACP job history](/docs/agent-control-plane/retained-acp-job-history).
-
-## Stale ACP inputs
-
-The input dispatcher reconciles stranded rows before it checks session blockers
-or dispatches queued work. Never-started inputs expire after seven days
-(`stale_never_dispatched`): runs become cancelled, queued items expired, and
-admissions failed. Deliberately held inputs, future retries, and inputs with
-execution correlation are excluded. Already-terminal queue history is preserved.
-
-Running inputs without a supported completion route fail after 24 hours
-(`stale_unroutable`) only when their own HRC execution is no longer live.
-Unrelated newer runtimes do not protect an old execution. Foreign/unknown
-placement, unavailable HRC evidence, live runtime/run evidence, and changed
-ACP state all prevent that transition. Terminal run outcomes also reconcile
-stranded queue/admission siblings (`stale_orphan`).
-
-Inspect exact proposed actions without opening the stores for writes:
-
-```sh
-bun scripts/acp-stale-orphans-dry-run.ts > /tmp/acp-stale-orphans.json
-```
-
-Optional `--state-db` and `--hrc-socket` select an
-isolated environment. There is no apply option. Review the action inventory
-before activating a new reaper policy; activation uses the normal ACP lifecycle.
-After activation, repeat the dry-run and compare dispatcher `store_scan.count`
-log deltas over ten minutes. Idle interface/input consumers should scan
-about once per minute; live work and real commits legitimately wake
-them earlier. `stale_orphan.reaped` records each applied table, row ID, outcome,
-and cause.
-
-Old pending/accepted contribution applications with terminal target runs become
-`ambiguous` only after their own HRC execution is proven dead. This records an
-unknown contribution outcome and preserves historical admission evidence.
-Foreign-owned and targetless applications remain protected in the dry-run.
-Applications have no automatic two-second HRC ledger consumer; their commits
-and the minute backstop wake orphan inspection without a separate fast timer.
 
 ## Fitkit reads
 
