@@ -46,7 +46,15 @@ export {
   createWrkqClientLifecycle,
   type WrkqClientLifecycle,
 } from './wrkq-client-lifecycle.js'
-export { callCardScope, type CardScope } from './seat-restart-client.js'
+export {
+  createC2ScopeClient,
+  readC2Scope,
+  resolveVestaSeat,
+  validateScopeAllow,
+  writeC2Scope,
+  type C2ScopeClient,
+  type C2ScopeRow,
+} from './c2/scope.js'
 
 export { WrkqCommitWaker, type CommitWaker } from './wrkq-commit-waker.js'
 export { AcpHrcSdkClient, createAcpHrcRouteReader } from './hrc-client.js'

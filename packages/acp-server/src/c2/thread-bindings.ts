@@ -41,6 +41,10 @@ export async function seatRecord(
   return (await readSeatRecord(client, id, extensions))?.scope ?? null
 }
 
+/** The default thread Vesta scope: a project-less thread's Vesta lives in c2. */
+export function threadVestaScope(id: string): string {
+  return `agent:vesta:project:c2:task:${id}`
+}
 /** A Vesta seat dedicated to this thread, in whichever project it was placed or moved to. */
 function isThreadVestaScope(scope: string | null | undefined, id: string): boolean {
   return (

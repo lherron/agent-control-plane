@@ -1,12 +1,10 @@
 /**
- * Out of use since T-18501: the kernel's c2 module is the controller, and card-actions.ts
- * calls it. T-18442 deletes this file with c2-core.
- *
  * Hosts one classifying c2-core controller per ACP instance (T-12207).
  * Wires HRC observation, WRKQ card ownership, and the C2 action and artifact
  * endpoints into the server lifecycle. Card policy, receipts, and outcomes
  * belong to c2-core.
  */
+import { createHash } from 'node:crypto'
 import {
   type ActionRequest,
   type ActionResponse,
@@ -25,9 +23,15 @@ import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
 
 import { mintArtifactId } from './artifacts.js'
 import { READY_ROW_ID, canonicalCardOrigin, splitSessionRef } from './card-origins.js'
-import { type C2HttpResult, C2_PHONE_PRINCIPAL, type CardActions } from './cards.js'
+import {
+  type C2HttpResult,
+  C2_PHONE_PRINCIPAL,
+  type CardActions,
+  existingC2Service,
+  registerCards,
+} from './cards.js'
 import { coalesce } from './coalesce.js'
-import { type C2ControllerConfig, C2_DEFAULTS } from './config.js'
+import { type AcpC2Config, C2_DEFAULTS } from './config.js'
 import { type C2HrcHost, createC2HrcHost } from './hrc-adapter.js'
 import { hasDedicatedThreadBinding, seatRecord } from './thread-bindings.js'
 import {
@@ -42,6 +46,8 @@ import {
 } from './thread-card-owners.js'
 import { dedicatedThreadId } from './thread-hrc.js'
 import { missingThreadRecord } from './thread-records.js'
+import { openThread } from './thread-requests.js'
+import { createThreads } from './threads.js'
 
 const C2_CONTROLLER_PRINCIPAL = 'system:c2-controller'
 
@@ -70,14 +76,14 @@ function toWireResponse(response: ActionResponse) {
   return wireResponse(response, mintArtifactId)
 }
 
-export function createCardActions(
-  config: C2ControllerConfig,
+function createCardActions(
+  config: AcpC2Config,
   hrcClient: AcpHrcClient,
   openThreadSeat?:
     | ((scopeRef: string, requestId: string) => Promise<StartedSeat | Refusal>)
     | undefined,
   deps?: Pick<ResolvedAcpServerDeps, 'workClientForPrincipal'>
-): CardActions & { stop(): void } {
+): CardActions {
   const pollMs = config.pollMs ?? C2_DEFAULTS.pollMs
 
   const workClient = deps?.workClientForPrincipal
@@ -383,5 +389,55 @@ export function createCardActions(
       stopController()
       host.close()
     },
+  }
+}
+
+/**
+ * The key a seat is opened under. HRC answers a repeated key with its first run, and the
+ * answer is sent under the requestId, so an open under that id would swallow it.
+ */
+const openKey = (requestId: string) =>
+  createHash('sha256').update(`card-open:${requestId}`).digest('hex')
+
+/** One always-on service per instance config; created on server construction. */
+export function ensureC2Service(deps: {
+  c2?: AcpC2Config | undefined
+  hrcClient?: AcpHrcClient | undefined
+  agentInspectionAuthority?: ResolvedAcpServerDeps['agentInspectionAuthority'] | undefined
+  workClientForPrincipal?: ResolvedAcpServerDeps['workClientForPrincipal'] | undefined
+}): void {
+  if (deps.c2 === undefined || deps.hrcClient === undefined) return
+  if (!existingC2Service(deps)) {
+    const { hrcClient, workClientForPrincipal, agentInspectionAuthority } = deps
+    const threads = workClientForPrincipal
+      ? createThreads({ hrcClient, workClientForPrincipal, agentInspectionAuthority })
+      : undefined
+    const openThreadSeat = threads
+      ? async (scopeRef: string, requestId: string): Promise<StartedSeat | Refusal> => {
+          const id = scopeRef.split(':').at(-1) ?? ''
+          const thread = await threads.read(id)
+          if (thread.seatScopeRef !== scopeRef)
+            return {
+              code: 'start_failed',
+              detail: { stage: 'declaration', reason: 'seat_not_owned' },
+            }
+          const result = await openThread(id, openKey(requestId), Date.now() + 25_000)
+          if (!result.ok) {
+            const why = result.reason ?? result.outcome
+            if (result.outcome === 'unknown_outcome') throw new Error(why)
+            return { code: 'start_failed', detail: { stage: 'declaration', reason: why } }
+          }
+          const seat = result.session
+          return {
+            sessionRef: `${scopeRef}/lane:main`,
+            hostSessionId: seat.hostSessionId,
+            runtimeId: seat.runtimeId,
+            generation: seat.generation,
+            replayed: result.outcome === 'already_running',
+          }
+        }
+      : undefined
+    const service = createCardActions(deps.c2, hrcClient, openThreadSeat, deps)
+    registerCards(deps.c2, service, log)
   }
 }
