@@ -16,6 +16,19 @@ export const MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION = 8
 /** Classic HRC rows after input presentation reported a coverage gap. */
 export const MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION = 9
 
+/**
+ * Every row format a timeline can still be opened in. The cleanup deletes the
+ * rows of every other format, so taking a version out of this list loses history
+ * that HRC has already pruned, and reverting the change does not bring it back.
+ */
+const OPENABLE_CONTRACT_VERSIONS = [
+  MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
+  MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION,
+  MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION,
+] as const
+
+export type MobileTimelineOpenableContractVersion = (typeof OPENABLE_CONTRACT_VERSIONS)[number]
+
 export type MobileTimelineProjectionIdentity = {
   sessionRef: string
   hostSessionId: string
@@ -61,6 +74,19 @@ export type MobileTimelineProjectionRecord = MobileTimelineProjectionIdentity & 
   resetReason?: string | undefined
   createdAt: string
   updatedAt: string
+}
+
+/**
+ * Whether a route can serve this epoch's rows. The projector and the cleanup both
+ * ask this, so a row is deleted only when no open, page or live read can return it.
+ */
+export function isOpenableTimeline<
+  T extends Pick<MobileTimelineProjectionRecord, 'active' | 'contractVersion'>,
+>(projection: T): projection is T & { contractVersion: MobileTimelineOpenableContractVersion } {
+  return (
+    projection.active &&
+    (OPENABLE_CONTRACT_VERSIONS as readonly number[]).includes(projection.contractVersion)
+  )
 }
 
 export type MobileTimelinePageReceiptKey = {
@@ -285,11 +311,7 @@ export class MobileTimelineProjectionRepo {
 
   replaceEpoch(input: {
     identity: MobileTimelineProjectionIdentity
-    contractVersion?:
-      | typeof MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION
-      | typeof MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
-      | typeof MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
-      | undefined
+    contractVersion?: MobileTimelineOpenableContractVersion | undefined
     hrcLedgerIncarnationId: string
     wrkqLedgerIncarnationId: string
     hrcBeforeSeq: number
@@ -650,6 +672,80 @@ export class MobileTimelineProjectionRepo {
         throw new MobileTimelineProjectionCorruptError('page receipt did not persist')
       }
       return stored
+    })()
+  }
+
+  /** Epochs whose rows no route can serve, oldest first. */
+  listUnopenableEpochs(): string[] {
+    const rows = this.context.sqlite
+      .prepare(
+        `SELECT projection_epoch, contract_version, active
+           FROM mobile_timeline_projection_epochs ORDER BY rowid`
+      )
+      .all() as Array<Pick<ProjectionRow, 'projection_epoch' | 'contract_version' | 'active'>>
+    return rows
+      .filter(
+        (row) =>
+          !isOpenableTimeline({ active: row.active === 1, contractVersion: row.contract_version })
+      )
+      .map((row) => row.projection_epoch)
+  }
+
+  /**
+   * Deletes one batch of rows of an epoch no route can serve, and the epoch itself
+   * once it is empty. An openable epoch is left alone. A batch takes at least one
+   * row, whatever its size.
+   */
+  deleteUnopenable(
+    projectionEpoch: string,
+    limit: { maxRows: number; maxBytes: number }
+  ): { rows: number; finished: boolean } {
+    return this.context.sqlite.transaction(() => {
+      const epoch = this.context.sqlite
+        .prepare(
+          `SELECT contract_version, active
+             FROM mobile_timeline_projection_epochs WHERE projection_epoch = ?`
+        )
+        .get(projectionEpoch) as Pick<ProjectionRow, 'contract_version' | 'active'> | undefined
+      if (
+        epoch == null ||
+        isOpenableTimeline({ active: epoch.active === 1, contractVersion: epoch.contract_version })
+      ) {
+        return { rows: 0, finished: true }
+      }
+      // Retire it before its rows go, so an open never finds a half-deleted active epoch.
+      if (epoch.active === 1) {
+        this.context.sqlite
+          .prepare(
+            `UPDATE mobile_timeline_projection_epochs SET active = 0, updated_at = ?
+              WHERE projection_epoch = ?`
+          )
+          .run(new Date().toISOString(), projectionEpoch)
+      }
+      const candidates = this.context.sqlite
+        .prepare(
+          `SELECT rowid, octet_length(payload_json) AS bytes
+             FROM mobile_timeline_atoms WHERE projection_epoch = ? LIMIT ?`
+        )
+        .all(projectionEpoch, limit.maxRows) as Array<{ rowid: number; bytes: number }>
+      const remove = this.context.sqlite.prepare(
+        'DELETE FROM mobile_timeline_atoms WHERE rowid = ?'
+      )
+      let rows = 0
+      let bytes = 0
+      for (const candidate of candidates) {
+        bytes += candidate.bytes
+        if (rows > 0 && bytes > limit.maxBytes) break
+        remove.run(candidate.rowid)
+        rows += 1
+      }
+      if (rows < candidates.length || rows === limit.maxRows) return { rows, finished: false }
+      for (const table of ['mobile_timeline_page_receipts', 'mobile_timeline_projection_epochs']) {
+        this.context.sqlite
+          .prepare(`DELETE FROM ${table} WHERE projection_epoch = ?`)
+          .run(projectionEpoch)
+      }
+      return { rows, finished: true }
     })()
   }
 

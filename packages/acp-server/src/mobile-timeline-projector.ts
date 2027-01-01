@@ -8,9 +8,8 @@ import type {
 } from 'acp-state-store'
 import {
   MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION,
-  MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION,
-  MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
   MobileTimelineProjectionCorruptError,
+  isOpenableTimeline,
 } from 'acp-state-store'
 import type { HrcLifecycleEvent } from 'hrc-core'
 import type { CollaborationMessage } from 'wrkq-lib'
@@ -88,16 +87,6 @@ type ProjectorDeps = TimelineProducers &
   }
 
 type BoundProjection = MobileTimelineProjectionRecord & { contractVersion: TimelineSourceContract }
-
-function hasSupportedTimelineContract(
-  projection: MobileTimelineProjectionRecord
-): projection is BoundProjection {
-  return (
-    projection.contractVersion === MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION ||
-    projection.contractVersion === MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION ||
-    projection.contractVersion === MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
-  )
-}
 
 function options(input: Partial<ScanLimits> = {}): ScanLimits {
   const target = input.target ?? DEFAULT_TARGET
@@ -295,7 +284,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     const identity = await refreshLifetime(request)
     if (corrupt) return replaceFromRecent(identity, config, sources, 'projection_corrupt')
     if (active === undefined) return replaceFromRecent(identity, config, sources)
-    if (!hasSupportedTimelineContract(active)) {
+    if (!isOpenableTimeline(active)) {
       return replaceFromRecent(identity, config, sources, 'projection_version_changed')
     }
     if (active.contractVersion !== sources.contractVersion) {
@@ -369,7 +358,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       payload.hostSessionId !== identity.hostSessionId ||
       payload.generation !== identity.generation ||
       active === undefined ||
-      !hasSupportedTimelineContract(active) ||
+      !isOpenableTimeline(active) ||
       payload.projectionEpoch !== active.projectionEpoch ||
       payload.hrcLedgerIncarnationId !== active.hrcLedgerIncarnationId ||
       payload.wrkqLedgerIncarnationId !== active.wrkqLedgerIncarnationId ||
@@ -503,7 +492,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
     const projection = deps.store.getActive(identity)
     if (
       projection === undefined ||
-      !hasSupportedTimelineContract(projection) ||
+      !isOpenableTimeline(projection) ||
       (expectedProjectionEpoch !== undefined &&
         projection.projectionEpoch !== expectedProjectionEpoch)
     ) {

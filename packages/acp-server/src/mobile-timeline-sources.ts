@@ -1,4 +1,5 @@
 import type {
+  MobileTimelineOpenableContractVersion,
   MobileTimelineProjectionIdentity,
   MobileTimelineProjectionRecord,
 } from 'acp-state-store'
@@ -38,10 +39,7 @@ export class MobileTimelineInputPresentationGapError extends Error {
   }
 }
 
-export type TimelineSourceContract =
-  | typeof MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION
-  | typeof MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION
-  | typeof MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION
+export type TimelineSourceContract = MobileTimelineOpenableContractVersion
 
 export function timelineSourceContract(
   confirmation: HrcInputPresentationCoverage | undefined

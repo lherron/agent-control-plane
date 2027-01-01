@@ -151,6 +151,14 @@ database, located via `ACP_WRKQ_DB`/`WRKQ_DB` (or the legacy
 `ACP_WRKQ_DB_PATH`/`WRKQ_DB_PATH`), reached through the shared
 `@wrkq/client` process, not a local ACP SQLite file.
 
+`acp-state.db` also caches each session's phone timeline. At startup and then
+hourly, ACP deletes the cached timelines no route can open: replaced ones and
+discarded row formats. It works in small batches and logs
+`timeline_cleanup.completed`. SQLite reuses the freed space, but the file does
+not shrink until someone runs `VACUUM` with ACP stopped. Openable timelines are
+never deleted: HRC prunes its events, so the cache can hold the only copy of
+old history the phone can read.
+
 ## Validating a change before calling it done
 
 - `bun test tests/conformance/acp-workflow` — canonical ACP workflow kernel

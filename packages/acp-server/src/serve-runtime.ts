@@ -20,6 +20,7 @@ import {
 } from './handlers/agent-inspection.js'
 import { resolveLauncherDeps } from './launcher-deps.js'
 import { MobileImageInputStore } from './mobile-image-input-store.js'
+import { startMobileTimelineCleanup } from './mobile-timeline-cleanup.js'
 import { startServeWorkers } from './serve-workers.js'
 import {
   type AcpServerCliOptions,
@@ -251,6 +252,8 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     commitBus,
   })
 
+  const timelineCleanup = startMobileTimelineCleanup(stateStore.mobileTimeline)
+
   const stopViewedPictures =
     resolvedDeps.hrcClient && startViewedPictures(resolvedDeps.hrcClient, resolvedDeps.workClient)
 
@@ -270,6 +273,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
 
       closed = true
       stopViewedPictures?.()
+      await timelineCleanup.stop()
       await acpServer.close?.()
       if (interfaceRunDispatcher !== undefined) {
         await interfaceRunDispatcher.stop()
