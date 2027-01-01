@@ -1,17 +1,39 @@
 /**
- * A kernel socket for ACP tests: `c2.view` and `c2.threads` as the c2 module answers
- * them, and the row subscriptions. Cards are projected with c2-core from the fake HRC's
- * rows. The module's own agreement with c2-core was proven on live records in T-16887.
+ * A kernel socket for ACP tests: the c2 module's reads, actions and row subscriptions, in
+ * the shapes an isolated real kernel answered with (T-18501). Cards are projected, and
+ * actions carried out, with c2-core over the fake HRC. The module's own agreement with
+ * c2-core was proven in T-16887 and T-18443.
  */
 import { randomUUID } from 'node:crypto'
 import { unlinkSync } from 'node:fs'
 import { type Server, type Socket, createServer } from 'node:net'
 
-import { type Input, PRODUCTION_VESTA, project, toWire } from '@praesidium/c2-core'
+import {
+  type ActionRequest,
+  Controller,
+  type Input,
+  PRODUCTION_VESTA,
+  project,
+  toWire,
+} from '@praesidium/c2-core'
 import { HrcClient } from 'hrc-sdk'
 
 import { createC2HrcHost } from '../../src/c2/hrc-adapter.js'
 import type { FakeHrc } from './fake-hrc.js'
+
+type Args = {
+  ids?: string[]
+  request?: ActionRequest
+  opened?: Record<string, unknown>
+  requestId?: string
+  sessionRef?: string
+  phase?: string
+}
+/** What a test makes the kernel answer in the module's place. `drop` loses the reply. */
+export type FakeReply =
+  | { result: unknown }
+  | { error: { code: string; message: string } }
+  | { drop: true }
 
 const ACTIONS = [
   'answer',
@@ -89,8 +111,85 @@ export async function startFakeKernel(fake: FakeHrc, vestaSeat: string, node: st
     }
   }
 
+  const controller = new Controller(host, {
+    vestaSeat,
+    principal: 'agent:c2',
+    actor: 'agent:lance',
+    classify: true,
+    node,
+  })
+  const stopController = controller.start()
+  const jobs = new Map<string, { request?: unknown; result?: Record<string, unknown> }>()
+  /** The module starts the work and answers at once; `c2.result` reads it. */
+  function start(
+    phase: string,
+    id: string,
+    ref: string,
+    work: () => Promise<object>,
+    request?: unknown
+  ) {
+    const key = JSON.stringify([phase, id, ref])
+    const old = jobs.get(key)
+    const about = { phase, requestId: id }
+    if (old && request && JSON.stringify(old.request) !== JSON.stringify(request)) {
+      const result = { ok: false, outcome: 'request_mismatch', requestId: id, replayed: true }
+      return { ...about, status: 'finished', result }
+    }
+    if (old && !old.result) return { ...about, status: 'running' }
+    if (phase === 'act' && old?.result && old.result['outcome'] !== 'unknown_outcome')
+      return { ...about, status: 'finished', result: { ...old.result, replayed: true } }
+    const job: { request?: unknown; result?: Record<string, unknown> } = { request }
+    jobs.set(key, job)
+    void work().then((result) => {
+      job.result = { ...result }
+    })
+    return { ...about, status: 'running' }
+  }
+  async function check(request: ActionRequest) {
+    const { requestId } = request
+    const saved = await controller.reconcile(requestId, request.key.sessionRef)
+    return saved.reason === 'receipt_missing'
+      ? {
+          ok: true,
+          outcome: 'allowed',
+          requestId,
+          replayed: false,
+          allowed: true,
+          openSeatFirst: false,
+        }
+      : saved
+  }
+
+  const calls: { op: string; args: Args }[] = []
+  const replies = new Map<string, FakeReply>()
   let viewReads = 0
-  async function answer(op: string, args: { ids?: string[] }) {
+  async function answer(op: string, args: Args) {
+    const { request, requestId = '', sessionRef = '', phase = '' } = args
+    if (request && op === 'c2.check')
+      return start(
+        'check',
+        request.requestId,
+        request.key.sessionRef,
+        () => check(request),
+        request
+      )
+    if (request && op === 'c2.act')
+      return start(
+        'act',
+        request.requestId,
+        request.key.sessionRef,
+        () => controller.act(request),
+        request
+      )
+    if (op === 'c2.receipt')
+      return start('receipt', requestId, sessionRef, () =>
+        controller.reconcile(requestId, sessionRef)
+      )
+    if (op === 'c2.result') {
+      const job = jobs.get(JSON.stringify([phase, requestId, sessionRef]))
+      const status = !job ? 'unknown' : job.result ? 'finished' : 'running'
+      return { phase, requestId, status, ...(job?.result && { result: job.result }) }
+    }
     if (op === 'c2.view') {
       viewReads += 1
       return view()
@@ -122,6 +221,13 @@ export async function startFakeKernel(fake: FakeHrc, vestaSeat: string, node: st
         socket.write(`${JSON.stringify({ id, ok: true, result: { fence: { revision }, rows } })}\n`)
         return
       }
+      if (op !== 'c2.view' && op !== 'c2.threads') calls.push({ op, args })
+      const set = replies.get(op)
+      if (set && 'drop' in set) return void socket.destroy()
+      if (set) {
+        socket.write(`${JSON.stringify({ id, ok: 'result' in set, ...set })}\n`)
+        return
+      }
       const reply = await answer(op, args).then(
         (result) => ({ id, ok: true, result }),
         (error) => ({ id, ok: false, error: { code: 'unavailable', message: String(error) } })
@@ -133,8 +239,16 @@ export async function startFakeKernel(fake: FakeHrc, vestaSeat: string, node: st
   return {
     socketPath,
     viewReads: () => viewReads,
+    /** Every card action call, in order. */
+    calls,
+    /** Answer one operation this way from now on; undefined gives it back to the module. */
+    reply(op: string, reply: FakeReply | undefined) {
+      if (reply) replies.set(op, reply)
+      else replies.delete(op)
+    },
     stop() {
       offDirty()
+      stopController()
       host.close()
       for (const socket of open) socket.destroy()
       server.close()

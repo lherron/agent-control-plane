@@ -3,41 +3,28 @@
  *
  * This is ordinary instance config, not a feature flag: the `/v1/mobile/c2/*`
  * routes always exist, behind the existing mobile gate. The scope allowlist is
- * NOT here — it is the HRC `ns c2, kind config, id scope` seat annotation on
- * the Vesta seat (C2 rev 4 D5), and an absent row allows nothing.
+ * NOT here: the kernel's c2 module owns it (`c2.scope`).
  */
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { PRODUCTION_VESTA } from '@praesidium/c2-core'
 
 export type AcpC2Config = {
-  /** Vesta's seat scopeRef, e.g. `agent:vesta:project:c2:task:primary`. */
-  vestaSeat: string
-  /**
-   * This node's id as it appears in `home.node`, `seat.node` and receipts.
-   * Default: HRC's declared `status.node.nodeId`.
-   */
-  node?: string | undefined
   /**
    * Artifact roots, resolved with realpath before containment checks. Default:
    * `~/praesidium/var/wrkq-artifacts` and `~/praesidium/var/scratch/c2`.
    */
   artifactRoots?: readonly string[] | undefined
-  /**
-   * Fallback HRC observation cadence (Vesta, in-scope seats, seats with c2 rows).
-   * Event coalescing is independently capped at 2 s.
-   */
+  /** How often the card view is read when nothing said it changed. */
   pollMs?: number | undefined
-  /**
-   * Bound on the one HRC literal-input call. Expiry after the call was made is
-   * `unknown_outcome`, never `not_submitted`, and is never retried.
-   */
+}
+
+/** What the old controller read beside that. Deleted with controller-host.ts (T-18442). */
+export type C2ControllerConfig = AcpC2Config & {
+  vestaSeat: string
+  node?: string | undefined
   literalInputTimeoutMs?: number | undefined
-  /** How long a turn must have ended before the backstop's asks line (card contract §7a; c2-core default 5 min). */
   settleMs?: number | undefined
-  /** Unreviewed age before the review wake (card contract §4a; c2-core default 15 s). */
   reviewAfterMs?: number | undefined
-  /** Receipt grace before recovery acts (§6; c2-core default 60 s). */
   graceMs?: number | undefined
 }
 
@@ -49,12 +36,4 @@ export const C2_DEFAULTS = {
 export function defaultArtifactRoots(): string[] {
   const root = join(homedir(), 'praesidium', 'var')
   return [join(root, 'wrkq-artifacts'), join(root, 'scratch', 'c2')]
-}
-
-/** Production config: the default Vesta seat unless this instance names another. */
-export function c2ConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AcpC2Config {
-  const vestaSeat = env['ACP_C2_VESTA_SEAT']?.trim()
-  return {
-    vestaSeat: vestaSeat !== undefined && vestaSeat !== '' ? vestaSeat : PRODUCTION_VESTA,
-  }
 }

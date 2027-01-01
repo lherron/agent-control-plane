@@ -1,9 +1,12 @@
 import { createConnection } from 'node:net'
 
+import type { ActionRequest, ActionResponse } from '@praesidium/c2-core'
+
 import type { ModuleThread, ModuleView } from './c2/card-wire.js'
 import {
   KernelProtocolError,
   KernelRequestTimeout,
+  KernelUnreachable,
   SeatRestartRefusal,
   SeatRestartUnanswered,
   effectUnknown,
@@ -179,6 +182,67 @@ export async function callCardThreads(
     throw new KernelProtocolError('invalid c2.threads result')
   }
   return threads
+}
+
+/** The runtime ACP opened for a stopped thread seat. The module sends to no other. */
+export type OpenedSeat = { hostSessionId: string; generation: number; runtimeId: string }
+
+/** What a finished check, act or receipt read says; only a check has the added fields. */
+export type CardResult = ActionResponse & { allowed?: boolean; openSeatFirst?: boolean }
+
+/** `unknown`: the module is not running this and holds no result, as after its restart. */
+export type CardJob =
+  | { status: 'running' }
+  | { status: 'unknown' }
+  | { status: 'finished'; result: CardResult }
+
+async function cardJob(op: string, args: Record<string, unknown>, ms: number): Promise<CardJob> {
+  const job = (await kernelCall(op, args, ms)) as CardJob | null
+  const valid =
+    job?.status === 'running' ||
+    job?.status === 'unknown' ||
+    (job?.status === 'finished' && typeof job.result?.outcome === 'string')
+  if (!valid) throw new KernelProtocolError(`invalid ${op} result`)
+  return job
+}
+
+/** The c2 module answers each of these at once and works on; `callCardResult` follows it. */
+export const callCardCheck = (request: ActionRequest, ms: number) =>
+  cardJob('c2.check', { request }, ms)
+
+export const callCardAct = (request: ActionRequest, opened: OpenedSeat | undefined, ms: number) =>
+  cardJob('c2.act', { request, ...(opened && { opened }) }, ms)
+
+export const callCardReceipt = (requestId: string, sessionRef: string, ms: number) =>
+  cardJob('c2.receipt', { requestId, sessionRef }, ms)
+
+export const callCardResult = (
+  phase: 'check' | 'act' | 'receipt',
+  requestId: string,
+  sessionRef: string,
+  ms: number
+) => cardJob('c2.result', { phase, requestId, sessionRef }, ms)
+
+export type CardScope = {
+  vestaSeat: string
+  present: boolean
+  allow: string[]
+  updatedAt: string | null
+}
+
+/** The seats whose cards Lance sees; `allow` replaces the whole list. */
+export async function callCardScope(allow?: readonly string[]): Promise<CardScope> {
+  const scope = (await kernelCall('c2.scope', allow ? { allow } : {})) as CardScope | null
+  if (!Array.isArray(scope?.allow)) throw new KernelProtocolError('invalid c2.scope result')
+  return scope
+}
+
+/** True when the kernel never took the call, or has no module that serves it. */
+export function notServed(error: unknown): boolean {
+  return (
+    error instanceof KernelUnreachable ||
+    (error instanceof SeatRestartRefusal && error.code === 'unknown_operation')
+  )
 }
 
 /** The rows the c2 module projects, with no more of each than ACP needs to see a change. */

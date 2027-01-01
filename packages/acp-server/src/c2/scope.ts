@@ -1,4 +1,7 @@
 /**
+ * Out of use since T-18501: `acp c2 scope` calls the kernel's `c2.scope`. T-18442 deletes
+ * this file.
+ *
  * The C2 scope row (C2 rev 4 D5): one seat-scoped HRC annotation on the Vesta
  * seat, `{subject: seat, ns: c2, kind: config, id: scope}`, body `{v: 1,
  * allow: string[]}`. An absent row allows nothing. `acp c2 scope show|set`

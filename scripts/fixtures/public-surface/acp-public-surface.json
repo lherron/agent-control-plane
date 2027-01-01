@@ -849,8 +849,7 @@
         "description": "show the scope row",
         "options": [
           "--json",
-          "--table",
-          "--vesta-seat"
+          "--table"
         ],
         "path": "acp c2 scope show"
       },
@@ -859,8 +858,7 @@
         "options": [
           "--allow",
           "--json",
-          "--table",
-          "--vesta-seat"
+          "--table"
         ],
         "path": "acp c2 scope set"
       },
@@ -1383,8 +1381,7 @@
         "AgentInspectionAuthority",
         "AgentRootResolver",
         "AuthorizeFn",
-        "C2ScopeClient",
-        "C2ScopeRow",
+        "CardScope",
         "CommitWaker",
         "DeliveryTargetResolver",
         "DispatchFence",
@@ -1406,9 +1403,9 @@
       ],
       "rootValues": [
         "AcpHrcSdkClient",
+        "callCardScope",
         "createAcpHrcRouteReader",
         "createAcpServer",
-        "createC2ScopeClient",
         "createWrkqClientLifecycle",
         "exactRouteKey",
         "formatStartupConfig",
@@ -1419,14 +1416,10 @@
         "InMemoryRunStore",
         "InMemorySessionAdmissionSequenceStore",
         "parseCliArgs",
-        "readC2Scope",
         "renderAcpServerHelp",
         "resolveCliOptions",
         "resolveLaunchIntent",
-        "resolveVestaSeat",
         "startAcpServeBin",
-        "validateScopeAllow",
-        "writeC2Scope",
         "WrkqCommitWaker"
       ]
     },

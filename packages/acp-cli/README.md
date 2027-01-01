@@ -151,8 +151,8 @@ acp mobile auth enable | --actor --force --json --server --table
 acp mobile auth disable | --actor --json --server --table
 acp c2 | -
 acp c2 scope | -
-acp c2 scope show | --json --table --vesta-seat
-acp c2 scope set | --allow --json --table --vesta-seat
+acp c2 scope show | --json --table
+acp c2 scope set | --allow --json --table
 acp c2 thread | -
 acp c2 thread rebind | --actor --if-match --json --seat --server --table
 acp delivery | -

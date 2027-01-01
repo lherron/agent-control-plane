@@ -437,7 +437,7 @@ export function createWorld() {
       },
     },
     interfaceStore,
-    c2: { vestaSeat: 'agent:vesta:project:c2:task:primary', literalInputTimeoutMs: 1000 },
+    c2: {},
   } as unknown as ResolvedAcpServerDeps
 
   return {

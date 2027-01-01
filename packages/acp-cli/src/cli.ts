@@ -367,7 +367,6 @@ function addC2Commands(program: Command, deps: CommandDependencies): void {
   scope
     .command('show')
     .description('show the scope row')
-    .option('--vesta-seat <scopeRef>', 'Vesta seat (default ACP_C2_VESTA_SEAT or production Vesta)')
     .option('--json', 'emit JSON output')
     .option('--table', 'emit table output')
     .action(runLeaf(deps, ['scope', 'show'], runC2Command))
@@ -375,7 +374,6 @@ function addC2Commands(program: Command, deps: CommandDependencies): void {
     .command('set')
     .description('replace the scope allowlist (written as agent:lance)')
     .option('--allow <regex>', 'allowed seat scopeRef pattern (repeatable)', repeatable(), [])
-    .option('--vesta-seat <scopeRef>', 'Vesta seat (default ACP_C2_VESTA_SEAT or production Vesta)')
     .option('--json', 'emit JSON output')
     .option('--table', 'emit table output')
     .action(runLeaf(deps, ['scope', 'set'], runC2Command))

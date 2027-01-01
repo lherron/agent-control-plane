@@ -19,13 +19,12 @@ export const C2_PHONE_PRINCIPAL = 'agent:lance'
 
 export type C2HttpResult = { status: number; body: unknown }
 
-/** The controller's half. Reading cards belongs to the kernel's c2 module. */
+/** What carries out a card action and reads back its result. */
 export interface CardActions {
   act(raw: unknown): Promise<C2HttpResult>
   reconcile(requestId: string, sessionRef: string): Promise<C2HttpResult>
   /** The newest entry in the HRC ledger, where every action is recorded. */
   ledgerHead(): Promise<number>
-  stop(): void
 }
 
 type ThreadCardView = 'detail' | 'drawer' | 'list'
@@ -162,10 +161,7 @@ function attach(
       if (!view) return Response.json({ ok: false, code: 'home_unavailable' }, { status: 503 })
       return serveArtifact(id, (ref, rowId) => explanationPath(view, ref, rowId), roots)
     },
-    stop() {
-      snapshots.stop()
-      actions.stop()
-    },
+    stop: snapshots.stop,
   }
 }
 

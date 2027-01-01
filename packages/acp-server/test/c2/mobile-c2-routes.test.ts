@@ -270,7 +270,7 @@ describe('POST /v1/mobile/c2/v2/actions', () => {
         text: ANSWER_TEXT,
         runId: body.receipt?.runId,
       })
-      expect(acp.record().updatedBy).toBe('system:c2-controller')
+      expect(acp.record().updatedBy).toBe('agent:c2')
       const claim = acp.fake.find(SEAT, 'receipt', 'answer:ship', null)
       expect(claim?.body).toMatchObject({
         requestId: request.requestId,
@@ -533,7 +533,7 @@ describe('rev 5 feed (timeline-feed r3.1 §2.10)', () => {
       expect(item.key).toEqual(entry.key)
       expect(item.recordUpdatedAt).toBe(entry.expectUpdatedAt)
       const stored = acp.fake.find(SEAT, 'item', item.itemId, null)
-      expect(stored?.by ?? stored?.updatedBy).toBe('system:c2-controller')
+      expect(stored?.by ?? stored?.updatedBy).toBe('agent:c2')
 
       const request = {
         requestId: newRequestId(),
