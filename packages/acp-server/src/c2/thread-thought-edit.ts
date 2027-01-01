@@ -129,6 +129,8 @@ export async function editThought(
       ifMatch: expectEtag,
       idempotencyKey: key,
     })
+    if (store && uploadIds.length)
+      for (const id of uploadIds) store.deleteUpload(thoughtUploadScope(thread), id)
     return {
       ok: true as const,
       comment: await thoughtDto(work, thread, comment),

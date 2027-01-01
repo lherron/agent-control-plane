@@ -497,6 +497,10 @@ export async function commitThoughtComment(
   if (!metadata) return comment
   const live = await liveComment(work, thread, comment.id)
   if (!live) throw new ThreadRequestError('thought_not_found', 404)
+  if (store) {
+    const scope = uploadScope ?? thoughtUploadScope(thread)
+    for (const id of uploadIds) store.deleteUpload(scope, id)
+  }
   return live
 }
 

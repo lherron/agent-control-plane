@@ -146,6 +146,7 @@ export function createImageWorkstream(
       if (receipt.uuid !== uuid || receipt.id !== thread.id) throw pending()
       if (await threadNoteManifest(work, thread)) {
         store?.releaseThreadImagePin(key, signature)
+        for (const id of uploadIds) store?.deleteUpload(threadCreateUploadScope(requestId), id)
         return thread
       }
     }
@@ -205,6 +206,7 @@ export function createImageWorkstream(
       })
       if (!(await threadNoteManifest(work, thread))) throw pending()
       store.releaseThreadImagePin(key, signature)
+      for (const id of uploadIds) store.deleteUpload(threadCreateUploadScope(requestId), id)
       return thread
     } catch (error) {
       if (error instanceof ThreadRequestError && error.message === 'request_id_conflict')

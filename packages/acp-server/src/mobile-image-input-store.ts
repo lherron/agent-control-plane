@@ -428,6 +428,18 @@ export class MobileImageInputStore {
     return this.path(uploadMetadata(row))
   }
 
+  /** Remove a staged upload once its thought or thread has been saved. */
+  deleteUpload(host: string, uploadId: string): void {
+    const row = this.db
+      .query<UploadRow, [string, string]>(
+        'SELECT * FROM mobile_uploads WHERE host_session_id = ? AND upload_id = ?'
+      )
+      .get(host, uploadId)
+    if (row === null) return
+    if (this.removeFile(this.path(uploadMetadata(row))))
+      this.db.query('DELETE FROM mobile_uploads WHERE upload_id = ?').run(uploadId)
+  }
+
   readUpload(
     host: string,
     uploadId: string
