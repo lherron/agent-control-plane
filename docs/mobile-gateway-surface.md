@@ -30,7 +30,7 @@ Routes:
 |---|---|---|
 | `GET /v1/mobile/health` | http | Health/capability probe. |
 | `GET /v1/mobile/quota` | http | Read Codex, Claude, and Antigravity subscription quota from the local kernel. |
-| `GET /v1/mobile/load` | http | Read the load averages and core count of the machine running ACP. |
+| `GET /v1/mobile/load` | http | Read local load or a single named peer. |
 | `GET /v1/mobile/foundry/observations` | http | Foundry UI only. Returns snapshots sorted by project. Use `?project=<name>` for one project (404 if unknown). A failed snapshot has unavailable coverage. Registry failure returns 503. |
 | `GET /v1/mobile/pairing`, `POST /v1/mobile/pair` | http | Device pairing. |
 | `GET /v1/mobile/jobhunt/triage` | http | Forward to Jobhunt `GET /api/hunt/mobile/triage`. |
@@ -139,7 +139,11 @@ to a normal read.
 
 `GET /v1/mobile/load` uses the shared mobile bearer gate. It returns `averages`,
 the 1, 5 and 15 minute load averages, and `cores` for the machine running ACP.
-The response is `no-store`; HRC Mobile reads it every five seconds while its menu is open.
+With `?machine=mini` or `?machine=alphawin` it returns `machine` and `reachable`.
+A successful sample adds `cores` and `value` (one-minute load on mini, processor
+queue length on Windows). A reachable peer may have no sample. Each SSH probe
+has a 4.5 second deadline and shares only outstanding work for that peer.
+The response is `no-store` and HRC Mobile reads it every five seconds while its menu is open.
 
 ### Session timeline coverage
 
