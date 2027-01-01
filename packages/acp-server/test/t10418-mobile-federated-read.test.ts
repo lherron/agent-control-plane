@@ -499,6 +499,8 @@ describe('T-10418 remote history, health and control isolation', () => {
     }
     const row = {
       ...event(7, 'turn.tool_result'),
+      // Recent, because tool output older than 30 days is not served.
+      ts: new Date().toISOString(),
       payload: {
         toolName: 'Read',
         toolUseId: 'read-1',

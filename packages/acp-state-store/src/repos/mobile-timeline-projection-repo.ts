@@ -839,9 +839,8 @@ export class MobileTimelineProjectionRepo {
       const read = this.context.sqlite.prepare(
         `SELECT ${ATOM_COLUMNS} FROM mobile_timeline_atoms WHERE rowid = ?`
       )
-      const write = this.context.sqlite.prepare(
-        `UPDATE mobile_timeline_atoms
-            SET logical_frame_id = ?, prefix_state = ?, payload_json = ? WHERE rowid = ?`
+      const remove = this.context.sqlite.prepare(
+        'DELETE FROM mobile_timeline_atoms WHERE rowid = ?'
       )
       const epochs = new Set<string>()
       let rows = 0
@@ -850,13 +849,10 @@ export class MobileTimelineProjectionRepo {
         bytes += candidate.bytes
         if (rows > 0 && bytes > limit.maxBytes) break
         const atom = atomFromRow(read.get(candidate.rowid) as AtomRow)
-        const emptied = emptyToolRow(atom)
-        write.run(
-          emptied.logicalFrameId,
-          emptied.prefixState,
-          JSON.stringify(emptied.payload),
-          candidate.rowid
-        )
+        // Written again at the end of the table: shrunk in place, it would leave its
+        // page mostly empty, and SQLite fills no such page with new rows.
+        remove.run(candidate.rowid)
+        this.insertAtom(atom.projectionEpoch, ordinal(atom.timelineOrdinal), emptyToolRow(atom))
         epochs.add(atom.projectionEpoch)
         rows += 1
       }
