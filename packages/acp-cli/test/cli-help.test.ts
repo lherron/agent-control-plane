@@ -8,21 +8,13 @@ describe('acp CLI help', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toMatch(/usage:\s+acp/i)
-    expect(result.stdout).toContain('task')
-    expect(result.stdout).toContain('action')
+    expect(result.stdout).toContain('admin')
     expect(result.stdout).toContain('runtime')
     expect(result.stdout).toContain('session')
     expect(result.stdout).toContain('send')
     expect(result.stdout).toContain('tail')
     expect(result.stdout).toContain('render')
-    expect(result.stdout).toContain('message')
     expect(result.stdout).toContain('delivery')
-  })
-
-  test('message send --help exits 0 with its description', async () => {
-    const messageHelp = await runCli(['message', 'send', '--help'])
-    expect(messageHelp.exitCode).toBe(0)
-    expect(messageHelp.stdout).toContain('send coordination message')
   })
 
   test('server help uses the full runtime help for both command forms', async () => {
