@@ -1002,6 +1002,61 @@ describe('ACP widgets adapter over the kernel module (T-18459)', () => {
     hub.stop()
   })
 
+  test('Hub retries a change whose sync failed when the next commit lands', async () => {
+    const fake = makeFakeWidgetsClient()
+    await fake.client.put({ body: { widgetId: 'w-wake', html: '<p>w</p>' } })
+    let failChanges = false
+    const client: WidgetsClient = {
+      ...fake.client,
+      async changes(epoch, since) {
+        if (failChanges) {
+          failChanges = false
+          throw new Error('kernel hiccup')
+        }
+        return fake.client.changes(epoch, since)
+      },
+    }
+    // A commit waker the test drives by hand: wait() parks until woken.
+    let generation = 0
+    let wake: (() => void) | undefined
+    const waker = {
+      async token() {
+        return generation
+      },
+      async wait(_since: number) {
+        await new Promise<void>((resolve) => {
+          wake = resolve
+        })
+        generation += 1
+        return { generation, changed: true }
+      },
+    }
+    const hub = new WidgetEventHub(client, {
+      readRecord: async () => {
+        const answer = await fake.client.changes()
+        return { epoch: answer.epoch, seq: answer.seq }
+      },
+      commitWaker: waker as never,
+    })
+    const events: string[] = []
+    hub.subscribe((event) => events.push(event.type))
+    await hub.sync()
+    expect(events).toEqual(['widget.updated'])
+
+    failChanges = true
+    await fake.client.state('w-wake', { ops: [{ op: 'set', path: ['n'], value: 1 }] })
+    // One wake runs the follower into the failing sync; a second,
+    // unrelated commit then retries it: the change must arrive without
+    // the 30 s wait.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    wake?.()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    wake?.()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(events.filter((t) => t === 'widget.state').length).toBe(1)
+    hub.stop()
+  })
+
   test('A held subscription sees its snapshot before any newer event', async () => {
     const fake = makeFakeHrc()
     const { req, deps } = makeTestServer({ hrcClient: fake.hrcClient })
