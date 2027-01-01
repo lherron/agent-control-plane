@@ -167,8 +167,6 @@ export interface WidgetsClient {
   archive(widgetId: string): Promise<WidgetsArchiveAnswer>
   send(widgetId: string, body: Record<string, unknown>): Promise<WidgetsSendAnswer>
   sendResult(idempotencyKey: string): Promise<WidgetsSendResultAnswer>
-  /** The loggia project's `widgets/changes/current` record, or null when unread. */
-  readChangesRecord(): Promise<{ epoch: string; seq: number } | null>
 }
 
 const READ_MS = 10_000
@@ -202,12 +200,4 @@ export const kernelWidgetsClient: WidgetsClient = {
   archive: (widgetId) => call('widgets.archive', { widgetId }),
   send: (widgetId, body) => call('widgets.send', { widgetId, body }),
   sendResult: (idempotencyKey) => call('widgets.sendResult', { idempotencyKey }, CHANGES_MS),
-  async readChangesRecord() {
-    // The kernel refuses ext.get for ACP's operator caller ("ext.get
-    // requires a seat caller", observed on the isolated kernel), so the
-    // record is read through ACP's wrkq work client instead — see
-    // widgetsRecordReader in deps.ts, injected into the hub. Without a
-    // work client the hub's 30 s changes poll is the fallback.
-    return null
-  },
 }

@@ -438,9 +438,6 @@ function makeFakeWidgetsClient(hrcClient?: ReturnType<typeof makeFakeHrc>['hrcCl
         error: rec.error,
       }
     },
-    async readChangesRecord() {
-      return { epoch, seq }
-    },
   }
   return {
     client,
@@ -960,19 +957,48 @@ describe('ACP widgets adapter over the kernel module (T-18459)', () => {
   test('Hub follows the changes record through its record reader', async () => {
     const fake = makeFakeWidgetsClient()
     await fake.client.put({ body: { widgetId: 'w-rec', html: '<p>r</p>' } })
-    const hub = new WidgetEventHub(fake.client, async () => {
-      const answer = await fake.client.changes()
-      return { epoch: answer.epoch, seq: answer.seq }
+    const hub = new WidgetEventHub(fake.client, {
+      readRecord: async () => {
+        const answer = await fake.client.changes()
+        return { epoch: answer.epoch, seq: answer.seq }
+      },
     })
     const events: string[] = []
     hub.subscribe((event) => events.push(event.type))
     await hub.sync()
     await fake.client.state('w-rec', { ops: [{ op: 'set', path: ['n'], value: 1 }] })
-    // No direct sync call: the record poll (1 s cadence, driven here by the
-    // hub's own timers via waitForEvents) must pick the change up.
+    // No direct sync call: the record follower or the wait loop must pick
+    // the change up while this subscription listens.
     const answer = await hub.waitForEvents(1, 5_000)
     expect(answer.events.some((e) => e.type === 'widget.state')).toBe(true)
     expect(events.filter((t) => t === 'widget.state').length).toBe(1)
+    hub.stop()
+  })
+
+  test('With nobody listening, the hub makes no widget reads', async () => {
+    const fake = makeFakeWidgetsClient()
+    let reads = 0
+    const counting: WidgetsClient = {
+      ...fake.client,
+      async changes(epoch, since) {
+        reads += 1
+        return fake.client.changes(epoch, since)
+      },
+      async get(widgetId, version) {
+        reads += 1
+        return fake.client.get(widgetId, version)
+      },
+    }
+    const hub = new WidgetEventHub(counting, {
+      readRecord: async () => null,
+    })
+    await fake.client.put({ body: { widgetId: 'w-idle', html: '<p>i</p>' } })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(reads).toBe(0)
+    const dispose = hub.subscribe(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(reads).toBeGreaterThan(0)
+    dispose()
     hub.stop()
   })
 
@@ -981,17 +1007,19 @@ describe('ACP widgets adapter over the kernel module (T-18459)', () => {
     const { req, deps } = makeTestServer({ hrcClient: fake.hrcClient })
     await req('POST', '/v1/mobile/widgets', { widgetId: 'w-order', html: '<p>v1</p>' })
 
-    // Delay the first snapshot read, capturing revision 1 as the module saw it.
+    // Capture revision 1, then hold every read of it until released: the
+    // subscription's snapshot is delayed while the widget moves on.
     const client = deps.widgetsClient
     const realGet = client.get.bind(client)
+    const captured = await realGet('w-order')
     let releaseGet: (() => void) | undefined
-    let captured: Awaited<ReturnType<typeof realGet>> | undefined
+    const gate = new Promise<void>((resolve) => {
+      releaseGet = resolve
+    })
+    let holding = true
     client.get = async (widgetId: string, version?: number) => {
-      if (widgetId === 'w-order' && captured === undefined) {
-        captured = await realGet(widgetId, version)
-        await new Promise<void>((resolve) => {
-          releaseGet = resolve
-        })
+      if (widgetId === 'w-order' && holding) {
+        await gate
         return captured
       }
       return realGet(widgetId, version)
@@ -1014,8 +1042,10 @@ describe('ACP widgets adapter over the kernel module (T-18459)', () => {
     )
     // While the snapshot is held, the widget moves to revision 2.
     await req('PUT', '/v1/mobile/widgets/w-order/html', { html: '<p>v2</p>' })
-    await deps.widgetHub.sync()
+    holding = false
     releaseGet?.()
+    await deps.widgetHub.sync()
+    await deps.widgetHub.sync()
     await tick()
     const subFrames = frames.filter((f) => f['id'] === 'sub-order')
     expect(subFrames[0]?.['type']).toBe('widget.snapshot')

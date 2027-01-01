@@ -6,6 +6,7 @@ import type {
 } from 'acp-state-store'
 
 import { SeatRestartRefusal } from '../kernel-client.js'
+import type { CommitWaker } from '../wrkq-commit-waker.js'
 import {
   type WidgetChange,
   type WidgetsClient,
@@ -26,7 +27,6 @@ function isNotFound(error: unknown): boolean {
 }
 
 const MAX_EVENT_RING = 500
-const EXT_POLL_MS = 1_000
 const CHANGES_POLL_MS = 30_000
 const WAIT_SLICE_MS = 500
 
@@ -90,9 +90,15 @@ type ResetListener = () => void
  */
 export type ChangesRecordReader = () => Promise<{ epoch: string; seq: number } | null>
 
+export interface WidgetHubOptions {
+  readRecord?: ChangesRecordReader | undefined
+  commitWaker?: CommitWaker | undefined
+}
+
 export class WidgetEventHub {
   readonly client: WidgetsClient
-  private readonly readRecord: ChangesRecordReader
+  private readonly readRecord: ChangesRecordReader | undefined
+  private readonly commitWaker: CommitWaker | undefined
   private moduleEpoch = ''
   private seq = 0
   private evictedThroughSeq = 0
@@ -103,14 +109,17 @@ export class WidgetEventHub {
   private readonly lastRevision = new Map<string, number>()
   private readonly lastStateRevision = new Map<string, number>()
   private syncPromise: Promise<void> | null = null
-  private started = false
-  private timers: Array<ReturnType<typeof setInterval>> = []
+  private listenerCount = 0
+  private following = false
+  private followAbort: AbortController | undefined
+  private fallbackTimer: ReturnType<typeof setInterval> | undefined
   private lastRecordSeq = -1
   private lastRecordEpoch = ''
 
-  constructor(client: WidgetsClient = kernelWidgetsClient, readRecord?: ChangesRecordReader) {
+  constructor(client: WidgetsClient = kernelWidgetsClient, options?: WidgetHubOptions) {
     this.client = client
-    this.readRecord = readRecord ?? (() => client.readChangesRecord())
+    this.readRecord = options?.readRecord
+    this.commitWaker = options?.commitWaker
   }
 
   get epoch(): string {
@@ -126,45 +135,100 @@ export class WidgetEventHub {
   }
 
   subscribe(listener: Listener): () => void {
-    this.ensureStarted()
     this.listeners.add(listener)
+    this.addListener()
     return () => {
       this.listeners.delete(listener)
+      this.removeListener()
     }
   }
 
   subscribeReset(listener: ResetListener): () => void {
-    this.ensureStarted()
     this.resetListeners.add(listener)
+    this.addListener()
     return () => {
       this.resetListeners.delete(listener)
+      this.removeListener()
     }
   }
 
-  /** Sync right after one of ACP's own writes, so phone-to-phone stays fast. */
+  /** Sync right after one of ACP's own writes, while anyone is listening. */
   noteWrite(): void {
-    this.ensureStarted()
+    if (this.listenerCount === 0) return
     void this.sync().catch(() => undefined)
   }
 
   stop(): void {
-    for (const timer of this.timers) clearInterval(timer)
-    this.timers = []
-    this.started = false
+    this.listenerCount = 0
+    this.stopFollowing()
   }
 
-  private ensureStarted(): void {
-    if (this.started) return
-    this.started = true
-    const extTimer = setInterval(() => void this.pollRecord(), EXT_POLL_MS)
-    const changesTimer = setInterval(() => void this.sync().catch(() => undefined), CHANGES_POLL_MS)
-    extTimer.unref?.()
-    changesTimer.unref?.()
-    this.timers = [extTimer, changesTimer]
-    void this.sync().catch(() => undefined)
+  private addListener(): void {
+    this.listenerCount += 1
+    if (this.listenerCount === 1) {
+      // The first listener syncs once, then the follower wakes on wrkq
+      // commits; the 30 s changes check stays as the fallback.
+      void this.sync().catch(() => undefined)
+      this.startFollowing()
+    }
+  }
+
+  private removeListener(): void {
+    this.listenerCount = Math.max(0, this.listenerCount - 1)
+    if (this.listenerCount === 0) this.stopFollowing()
+  }
+
+  private startFollowing(): void {
+    if (this.following) return
+    this.following = true
+    const abort = new AbortController()
+    this.followAbort = abort
+    this.fallbackTimer = setInterval(() => void this.sync().catch(() => undefined), CHANGES_POLL_MS)
+    this.fallbackTimer.unref?.()
+    void this.followLoop(abort.signal)
+  }
+
+  private stopFollowing(): void {
+    this.following = false
+    this.followAbort?.abort()
+    this.followAbort = undefined
+    if (this.fallbackTimer) clearInterval(this.fallbackTimer)
+    this.fallbackTimer = undefined
+  }
+
+  /**
+   * Follow the module's change record: take the waker token before reading
+   * the record, sync when it has moved, then wait for the next wrkq commit.
+   * Without a commit waker, check the record once a second.
+   */
+  private async followLoop(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      let token: number | undefined
+      try {
+        token = this.commitWaker ? await this.commitWaker.token() : undefined
+        await this.pollRecord()
+      } catch {
+        // A failed wake cycle retries on the next commit or tick.
+      }
+      if (signal.aborted) return
+      try {
+        if (this.commitWaker && token !== undefined) {
+          await this.commitWaker.wait(token, { signal, timeoutMs: 25_000 })
+        } else {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 1_000)
+            timer.unref?.()
+            signal.addEventListener('abort', () => resolve(), { once: true })
+          })
+        }
+      } catch {
+        if (signal.aborted) return
+      }
+    }
   }
 
   private async pollRecord(): Promise<void> {
+    if (!this.readRecord) return
     const record = await this.readRecord()
     if (!record) return
     if (record.epoch === this.lastRecordEpoch && record.seq === this.lastRecordSeq) return
@@ -359,7 +423,20 @@ export class WidgetEventHub {
     signal?: AbortSignal,
     clientEpoch?: string | undefined
   ): Promise<{ epoch: string; seq: number; reset: boolean; events: WidgetHubEvent[] }> {
-    this.ensureStarted()
+    this.addListener()
+    try {
+      return await this.waitForEventsInner(since, waitMs, signal, clientEpoch)
+    } finally {
+      this.removeListener()
+    }
+  }
+
+  private async waitForEventsInner(
+    since: number,
+    waitMs: number,
+    signal?: AbortSignal,
+    clientEpoch?: string | undefined
+  ): Promise<{ epoch: string; seq: number; reset: boolean; events: WidgetHubEvent[] }> {
     try {
       await this.sync()
     } catch (error) {
