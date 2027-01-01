@@ -53,6 +53,8 @@ Other `acp server` subcommands:
 - `acp server start [--foreground|--daemon]` — refuses to start if a daemon
   is already responsive at the configured endpoint; otherwise kickstarts the
   launchd service if supervised, else forks the process itself.
+  Whatever the port, a second server on the same `ACP_RUNTIME_DIR` is refused
+  with the running server's pid. A pid file left by a crash does not block a start.
 - `acp server stop [--timeout-ms <ms>] [--force]` — only meaningful when not
   launchd-supervised.
 - `acp server status [--json]` — reports `running`, `pid`, `pidAlive`,

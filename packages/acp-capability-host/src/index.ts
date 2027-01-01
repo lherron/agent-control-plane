@@ -1,9 +1,7 @@
-import { existsSync } from 'node:fs'
-import { chmod, mkdir, readFile, unlink } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { Database } from 'bun:sqlite'
-import { callerFromHeader, clientFromUserAgent, writeLogLine } from 'acp-core'
 import { createDefaultDeps, newServer } from 'cap-service'
 import type { CatalogStore } from 'catalog-store'
 
@@ -33,16 +31,6 @@ type JsonRpcResponse = {
   }
 }
 
-type SocketServerHandle = {
-  readonly path: string
-  stop(): Promise<void>
-}
-
-type SocketConnectionState = {
-  buffer: string
-  tail: Promise<void>
-}
-
 export type RegisteredCapabilityProvider = {
   id: string
   capabilityCount: number
@@ -50,14 +38,12 @@ export type RegisteredCapabilityProvider = {
 
 export interface AcpCapabilityHostOptions {
   capabilitiesDir: string
-  socketPath: string
   acpBaseUrl: string
   catalogStateDir?: string | undefined
   logger?: ((message: string) => void) | undefined
 }
 
 export interface AcpCapabilityHost {
-  readonly socketPath: string
   readonly acpBaseUrl: string
   readonly registeredProviders: readonly RegisteredCapabilityProvider[]
   call<T = unknown>(method: string, params?: unknown): Promise<T>
@@ -68,7 +54,6 @@ export interface AcpCapabilityHost {
 export async function startAcpCapabilityHost(
   options: AcpCapabilityHostOptions
 ): Promise<AcpCapabilityHost> {
-  await mkdir(dirname(options.socketPath), { recursive: true })
   if (options.catalogStateDir !== undefined) {
     await mkdir(options.catalogStateDir, { recursive: true })
   }
@@ -88,22 +73,17 @@ export async function startAcpCapabilityHost(
   if (store instanceof SqliteCatalogStore) {
     // The sqlite catalogue mirrors capabilities/*.yaml across restarts; drop a
     // provider whose manifest no longer ships so its capabilities stop resolving
-    // (T-14375 removed pbc). cap-service also serves cap.provider.register on
-    // cap.sock, so a provider registered at runtime over the socket is dropped at
-    // the next host restart and must register again. cap.sock has no known
-    // caller today (T-14115 waiver).
+    // (T-14375 removed pbc).
     store.retainProviders(registeredProviders.map((provider) => provider.id))
   }
-  const socket = await serveCapSocket(server, options.socketPath)
   options.logger?.(
-    `acp capability host listening on ${socket.path} providers=${registeredProviders
+    `acp capability host started providers=${registeredProviders
       .map((provider) => `${provider.id}:${provider.capabilityCount}`)
       .join(',')}`
   )
 
   let closed = false
   return {
-    socketPath: socket.path,
     acpBaseUrl: options.acpBaseUrl,
     registeredProviders,
     call: (method, params) => callRpc(server, method, params),
@@ -114,7 +94,6 @@ export async function startAcpCapabilityHost(
       }
 
       closed = true
-      await socket.stop()
       closeCatalogStore(store)
     },
   }
@@ -454,152 +433,4 @@ function isJsonRpcRequest(frame: unknown): frame is JsonRpcRequest {
     (typeof record['id'] === 'string' || typeof record['id'] === 'number') &&
     typeof record['method'] === 'string'
   )
-}
-
-async function serveCapSocket(
-  server: CapRpcServer,
-  socketPath: string
-): Promise<SocketServerHandle> {
-  await ensureSocketAvailable(socketPath)
-  const decoder = new TextDecoder()
-  const conns = new WeakMap<object, SocketConnectionState>()
-  const listener = Bun.listen({
-    unix: socketPath,
-    socket: {
-      open(socket) {
-        conns.set(socket, { buffer: '', tail: Promise.resolve() })
-      },
-      data(socket, data) {
-        const state = conns.get(socket)
-        if (state === undefined) {
-          return
-        }
-
-        state.buffer += decoder.decode(data, { stream: true })
-        let newlineIndex = state.buffer.indexOf('\n')
-        while (newlineIndex >= 0) {
-          const line = state.buffer.slice(0, newlineIndex).trim()
-          state.buffer = state.buffer.slice(newlineIndex + 1)
-          if (line.length > 0) {
-            state.tail = state.tail.then(async () => {
-              const startedAt = performance.now()
-              const response = await server.handleRaw(line)
-              logRpcRequest(line, response, startedAt)
-              try {
-                socket.write(`${JSON.stringify(response)}\n`)
-              } catch {
-                // The CLI may have disconnected after sending the frame.
-              }
-            })
-          }
-          newlineIndex = state.buffer.indexOf('\n')
-        }
-      },
-      close(socket) {
-        conns.delete(socket)
-      },
-      error(socket) {
-        conns.delete(socket)
-      },
-    },
-  })
-
-  try {
-    await chmod(socketPath, 0o600)
-  } catch {
-    // Best effort; some platforms create the socket lazily.
-  }
-
-  let stopped = false
-  return {
-    path: socketPath,
-    async stop() {
-      if (stopped) {
-        return
-      }
-
-      stopped = true
-      listener.stop(true)
-      if (existsSync(socketPath)) {
-        await unlink(socketPath).catch(() => undefined)
-      }
-    },
-  }
-}
-
-/**
- * One `rpc.request` line per cap.sock frame at completion (logging.md L3): the
- * method as received, `ok` or the refusal code, and the frame's client and caller.
- * Frames and bodies never reach the log.
- */
-function logRpcRequest(line: string, response: JsonRpcResponse, startedAt: number): void {
-  let frame: Record<string, unknown> = {}
-  try {
-    const parsed = JSON.parse(line) as unknown
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      frame = parsed as Record<string, unknown>
-    }
-  } catch {
-    // An unparseable frame still gets its line; handleRaw already refused it.
-  }
-  const op = typeof frame['method'] === 'string' ? frame['method'].slice(0, 128) : 'unknown'
-  const client = clientFromUserAgent(typeof frame['client'] === 'string' ? frame['client'] : null)
-  const rawCaller = frame['caller']
-  const caller =
-    rawCaller === undefined || typeof rawCaller === 'string'
-      ? callerFromHeader(rawCaller)
-      : 'invalid'
-  const outcome =
-    response.error === undefined
-      ? 'ok'
-      : typeof response.error.data?.['code'] === 'string'
-        ? response.error.data['code']
-        : String(response.error.code)
-  writeLogLine(
-    {
-      level: outcome === 'ok' ? 'info' : 'warn',
-      component: 'rpc',
-      event: 'rpc.request',
-      data: {
-        listener: 'cap',
-        op,
-        outcome,
-        durationMs: Math.round(performance.now() - startedAt),
-        client,
-        caller,
-      },
-    },
-    'stdout'
-  )
-}
-
-async function ensureSocketAvailable(socketPath: string): Promise<void> {
-  if (!existsSync(socketPath)) {
-    return
-  }
-
-  let live = false
-  try {
-    const probe = await Bun.connect({
-      unix: socketPath,
-      socket: {
-        open(socket) {
-          socket.end()
-        },
-        data() {},
-        close() {},
-        error() {},
-      },
-    })
-    live = true
-    probe.end()
-  } catch {
-    live = false
-  }
-
-  if (live) {
-    throw new Error(`cap socket already in use by a live server: ${socketPath}`)
-  }
-
-  await unlink(socketPath)
 }

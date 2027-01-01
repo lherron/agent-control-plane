@@ -1,4 +1,4 @@
-import { openSync, readFileSync } from 'node:fs'
+import { openSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { dirname } from 'node:path'
@@ -10,7 +10,10 @@ import { openInterfaceStore } from 'acp-interface-store'
 import {
   type AcpServerCliOptions,
   kernelSocket,
+  readServerPid,
+  refuseSecondServer,
   resolveCliOptions,
+  resolveRuntimeDir,
   startAcpServeBin,
 } from 'acp-server'
 import {
@@ -26,7 +29,6 @@ import {
 import { CliServerError, CliUsageError, printText } from './cli-runtime.js'
 import { printJson } from './print.js'
 
-const DEFAULT_RUNTIME_ROOT = '/Users/lherron/praesidium/var/run/acp'
 const DEFAULT_LOG_PATH = '/Users/lherron/praesidium/var/logs/agent-control-plane/acp-server.log'
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_PORT = 18470
@@ -161,7 +163,7 @@ function resolveServerMode(
 }
 
 export function resolveAcpServerPaths(env: NodeJS.ProcessEnv = process.env): AcpServerPaths {
-  const runtimeRoot = env['ACP_RUNTIME_DIR'] ?? DEFAULT_RUNTIME_ROOT
+  const runtimeRoot = resolveRuntimeDir(env)
   return {
     runtimeRoot,
     pidPath: `${runtimeRoot}/server.pid`,
@@ -169,17 +171,9 @@ export function resolveAcpServerPaths(env: NodeJS.ProcessEnv = process.env): Acp
   }
 }
 
-function readPidFile(pidPath: string): number | undefined {
-  try {
-    const raw = readFileSync(pidPath, 'utf8').trim()
-    if (raw.length === 0) {
-      return undefined
-    }
-    const pid = Number.parseInt(raw, 10)
-    return Number.isFinite(pid) && pid > 0 ? pid : undefined
-  } catch {
-    return undefined
-  }
+/** A server that failed to start must leave the running one's pid file alone. */
+async function removeOwnPidFile(paths: AcpServerPaths): Promise<void> {
+  if (readServerPid(paths.runtimeRoot) === process.pid) await unlink(paths.pidPath)
 }
 
 function isLiveProcess(pid: number): boolean {
@@ -387,7 +381,7 @@ export async function collectAcpServerStatus(
 ): Promise<AcpServerRuntimeStatus> {
   const paths = resolveAcpServerPaths()
   const { host, port } = resolveStatusEndpoint(args)
-  const pid = readPidFile(paths.pidPath)
+  const pid = readServerPid(paths.runtimeRoot)
   const pidAlive = pid !== undefined ? isLiveProcess(pid) : false
   const endpointResponsive = await isTcpResponsive(host, port)
   return {
@@ -613,9 +607,7 @@ async function serverForeground(args: readonly string[]): Promise<void> {
       await server?.closeServer()
       await gateway?.stop()
       await server?.shutdown()
-      try {
-        await unlink(paths.pidPath)
-      } catch {}
+      await removeOwnPidFile(paths)
       process.exit(0)
     }
 
@@ -625,9 +617,7 @@ async function serverForeground(args: readonly string[]): Promise<void> {
   } catch (error) {
     await gateway?.stop()
     await server?.shutdown()
-    try {
-      await unlink(paths.pidPath)
-    } catch {}
+    await removeOwnPidFile(paths)
     throw error
   }
 }
@@ -635,6 +625,7 @@ async function serverForeground(args: readonly string[]): Promise<void> {
 async function daemonizeAndWait(args: readonly string[], timeoutMs = 5_000): Promise<number> {
   const paths = resolveAcpServerPaths()
   const { host, port } = resolveStatusEndpoint(args)
+  refuseSecondServer(paths.runtimeRoot)
   await mkdir(paths.runtimeRoot, { recursive: true })
   await mkdir(dirname(paths.logPath), { recursive: true })
 
@@ -674,7 +665,7 @@ async function stopServerProcess(
 ): Promise<void> {
   const paths = resolveAcpServerPaths()
   const { host, port } = resolveStatusEndpoint(args)
-  const pid = readPidFile(paths.pidPath)
+  const pid = readServerPid(paths.runtimeRoot)
   const endpointResponsive = await isTcpResponsive(host, port)
 
   if (pid === undefined) {

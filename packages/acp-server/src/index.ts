@@ -4,8 +4,10 @@ export {
   parseCliArgs,
   renderHelp as renderAcpServerHelp,
   resolveCliOptions,
+  resolveRuntimeDir,
   type AcpServerCliOptions,
 } from './server-config.js'
+export { readServerPid, refuseSecondServer } from './running-server.js'
 export { startAcpServeBin } from './serve-runtime.js'
 export type {
   AcpHrcClient,

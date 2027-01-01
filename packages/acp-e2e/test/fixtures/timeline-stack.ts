@@ -299,7 +299,6 @@ export async function createTimelineStack(): Promise<TimelineStack> {
             HRC_STATE_DIR: hrc.stateRoot,
             ACP_MOBILE_AUTH_PATH: join(acpDir, 'mobile-auth.json'),
             ACP_RUNTIME_DIR: join(acpDir, 'run'),
-            ACP_CAP_SOCKET_PATH: join(acpDir, 'cap.sock'),
             ACP_CAP_CATALOG_STATE_DIR: join(acpDir, 'cap-catalog'),
             ACP_MEDIA_STATE_DIR: acpDir,
             WRKF_HOOK_CATALOG: EMPTY_HOOK_CATALOG,

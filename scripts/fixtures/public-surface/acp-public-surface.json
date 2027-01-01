@@ -829,8 +829,11 @@
         "formatStartupConfig",
         "kernelSocket",
         "parseCliArgs",
+        "readServerPid",
+        "refuseSecondServer",
         "renderAcpServerHelp",
         "resolveCliOptions",
+        "resolveRuntimeDir",
         "startAcpServeBin",
         "WrkqCommitWaker"
       ]

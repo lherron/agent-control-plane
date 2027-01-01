@@ -25,7 +25,6 @@ describe('acp-capability-host', () => {
     tempDirs.push(dir)
     const host = await startAcpCapabilityHost({
       capabilitiesDir: join(import.meta.dir, '../../..', 'capabilities'),
-      socketPath: join(dir, 'cap.sock'),
       catalogStateDir: join(dir, 'catalog'),
       acpBaseUrl: 'http://127.0.0.1:18470',
     })
@@ -57,13 +56,12 @@ describe('acp-capability-host', () => {
     const boot = () =>
       startAcpCapabilityHost({
         capabilitiesDir,
-        socketPath: join(dir, 'cap.sock'),
         catalogStateDir,
         acpBaseUrl: 'http://127.0.0.1:18470',
       })
 
     await (await boot()).shutdown()
-    // A row left by an earlier boot (or a cap.sock registration) for a provider
+    // A row left by an earlier boot for a provider
     // whose manifest is not in capabilitiesDir, as pbc was before T-14375.
     const db = new Database(join(catalogStateDir, 'catalog.db'))
     const acpRow = db
@@ -88,80 +86,5 @@ describe('acp-capability-host', () => {
     const rows = check.query('SELECT provider FROM cap_provider_manifests').all()
     check.close()
     expect(rows).toEqual([{ provider: 'acp' }])
-  })
-
-  test('logs one rpc.request line per cap.sock frame, never the frame itself', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'acp-cap-host-test-'))
-    tempDirs.push(dir)
-    const socketPath = join(dir, 'cap.sock')
-    const host = await startAcpCapabilityHost({
-      capabilitiesDir: join(import.meta.dir, '../../..', 'capabilities'),
-      socketPath,
-      catalogStateDir: join(dir, 'catalog'),
-      acpBaseUrl: 'http://127.0.0.1:18470',
-    })
-    hosts.push(host)
-
-    const lines: Array<{ component: string; event: string; data: Record<string, unknown> }> = []
-    const originalLog = console.log
-    console.log = (...args: unknown[]) => {
-      const text = args.join(' ')
-      if (text.includes('"rpc.request"')) lines.push(JSON.parse(text))
-    }
-    try {
-      let received = ''
-      const socket = await Bun.connect({
-        unix: socketPath,
-        socket: {
-          data(_socket, data) {
-            received += new TextDecoder().decode(data)
-          },
-        },
-      })
-      socket.write(
-        `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'cap.provider.list', client: 'cap/0.3.0 (darwin)', caller: 'cap:test' })}\n`
-      )
-      socket.write(
-        `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'cap.provider.describe', params: { provider: 'no.such.cap' } })}\n`
-      )
-      socket.write('{}\n')
-      socket.write(`${JSON.stringify({ caller: 'bad caller' })}\n`)
-      socket.write(`${JSON.stringify({ caller: 42 })}\n`)
-      const deadline = Date.now() + 3000
-      while (received.split('\n').length < 6 && Date.now() < deadline) await Bun.sleep(5)
-      socket.end()
-    } finally {
-      console.log = originalLog
-    }
-
-    expect(lines).toHaveLength(5)
-    expect(lines[0]).toMatchObject({ component: 'rpc', event: 'rpc.request' })
-    expect(Object.keys(lines[0]?.data ?? {}).sort()).toEqual([
-      'caller',
-      'client',
-      'durationMs',
-      'listener',
-      'op',
-      'outcome',
-    ])
-    expect(lines[0]?.data).toMatchObject({
-      listener: 'cap',
-      op: 'cap.provider.list',
-      outcome: 'ok',
-      client: 'cap/0.3.0',
-      caller: 'cap:test',
-    })
-    expect(lines[1]?.data).toMatchObject({
-      listener: 'cap',
-      op: 'cap.provider.describe',
-      client: 'unknown',
-      caller: 'unknown',
-    })
-    expect(lines[2]?.data).toMatchObject({ op: 'unknown', outcome: '-32600', caller: 'unknown' })
-    expect(lines[3]?.data['caller']).toBe('invalid')
-    expect(lines[4]?.data['caller']).toBe('invalid')
-    expect(JSON.stringify(lines)).not.toContain('bad caller')
-    expect(lines[1]?.data['outcome']).toBe('cap.not_found')
-    expect(JSON.stringify(lines)).not.toContain('no.such.cap')
   })
 })

@@ -18,6 +18,7 @@ import {
 import { connectHrc } from './hrc-connection.js'
 import { MobileImageInputStore } from './mobile-image-input-store.js'
 import { startMobileTimelineCleanup } from './mobile-timeline-cleanup.js'
+import { refuseSecondServer } from './running-server.js'
 import {
   type AcpServerCliOptions,
   DEFAULT_CAP_CATALOG_STATE_DIR,
@@ -27,7 +28,7 @@ import {
   resolveAcpBaseUrl,
   resolveAttachmentBaseUrl,
   resolveBindHosts,
-  resolveCapSocketPath,
+  resolveRuntimeDir,
 } from './server-config.js'
 import { StoreCommitBus } from './store-commit-bus.js'
 import { startViewedPictures } from './viewed-pictures.js'
@@ -52,6 +53,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   startupConfig: Record<string, unknown>
   commitWaker: CommitWaker | undefined
 }> {
+  refuseSecondServer(resolveRuntimeDir())
   const acpBaseUrl = resolveAcpBaseUrl(options)
   process.env['ACP_BASE_URL'] = acpBaseUrl
 
@@ -126,7 +128,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   const capabilityHost = await startAcpCapabilityHost({
     capabilitiesDir:
       process.env['ACP_CAPABILITIES_DIR']?.trim() || join(process.cwd(), 'capabilities'),
-    socketPath: resolveCapSocketPath(process.env),
     catalogStateDir:
       process.env['ACP_CAP_CATALOG_STATE_DIR']?.trim() || DEFAULT_CAP_CATALOG_STATE_DIR,
     acpBaseUrl,

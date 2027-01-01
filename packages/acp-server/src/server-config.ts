@@ -220,7 +220,7 @@ export function renderHelp(): string {
     `  ACP_HOST          Comma-separated bind host list; defaults to ${DEFAULT_HOST}`,
     `  ACP_PORT          Defaults to ${DEFAULT_PORT}`,
     '  ACP_BASE_URL      Set at startup to the server base URL used by capability bindings',
-    '  ACP_CAP_SOCKET_PATH Defaults to $ACP_RUNTIME_DIR/cap.sock',
+    `  ACP_RUNTIME_DIR   Defaults to ${DEFAULT_ACP_RUNTIME_DIR}; one server at a time`,
     '  ACP_CAPABILITIES_DIR Defaults to <cwd>/capabilities',
     `  ACP_CAP_CATALOG_STATE_DIR Defaults to ${DEFAULT_CAP_CATALOG_STATE_DIR}`,
     `  ACP_ACTOR         Defaults to WRKQ_ACTOR or ${DEFAULT_ACTOR}`,
@@ -252,12 +252,6 @@ function isLoopbackBindHost(host: string): boolean {
   return bare === 'localhost' || bare === '::1' || /^127\./.test(bare)
 }
 
-export function resolveCapSocketPath(env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env['ACP_CAP_SOCKET_PATH']?.trim()
-  if (configured !== undefined && configured.length > 0) {
-    return configured
-  }
-
-  const runtimeDir = env['ACP_RUNTIME_DIR']?.trim() || DEFAULT_ACP_RUNTIME_DIR
-  return join(runtimeDir, 'cap.sock')
+export function resolveRuntimeDir(env: NodeJS.ProcessEnv = process.env): string {
+  return env['ACP_RUNTIME_DIR']?.trim() || DEFAULT_ACP_RUNTIME_DIR
 }
