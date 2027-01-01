@@ -46,7 +46,6 @@ import {
   handleWorkspaceThoughtImageUpload,
   handleWorkspaceTimeline,
 } from '../c2/thread-workspace-routes.js'
-import { handleMeasurementsCheck, handleMeasurementsProject } from '../fitkit/measurements-wire.js'
 import { handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js'
 import { handleGetAdminAgentSystemPrompt } from '../handlers/admin-agent-system-prompt.js'
 import { handleGetAdminAgentDetail } from '../handlers/admin-agents-detail.js'
@@ -56,7 +55,8 @@ import { handleGetAdminProjectDetail } from '../handlers/admin-projects-detail.j
 import { handleGetAdminProject, handleSetProjectDefaultAgent } from '../handlers/admin-projects.js'
 import { handleInspectAgentSelection } from '../handlers/agent-inspection.js'
 import { handleRequeueDelivery } from '../handlers/delivery-requeue.js'
-import { handleFitkitHistory, handleFitkitRevisions } from '../handlers/fitkit.js'
+import { handleMeasurementsCheck, handleMeasurementsProject } from '../handlers/fitkit-phone.js'
+import { handleFitkitHistory, handleFitkitRevisions } from '../handlers/fitkit-taskboard.js'
 import { handleAckGatewayDelivery } from '../handlers/gateway-deliveries-ack.js'
 import { handleFailGatewayDelivery } from '../handlers/gateway-deliveries-fail.js'
 import { handleGetGatewayDelivery } from '../handlers/gateway-deliveries-get.js'

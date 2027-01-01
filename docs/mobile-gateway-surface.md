@@ -31,7 +31,7 @@ Routes:
 | `GET /v1/mobile/health` | http | Health/capability probe. |
 | `GET /v1/mobile/quota` | http | Read Codex, Claude, and Antigravity subscription quota from the local kernel. |
 | `GET /v1/mobile/load` | http | Read local load or a single named peer. |
-| `GET /v1/mobile/foundry/observations` | http | Foundry UI only. Returns snapshots sorted by project. Use `?project=<name>` for one project (404 if unknown). A failed snapshot has unavailable coverage. Registry failure returns 503. |
+| `GET /v1/mobile/foundry/observations` | http | Foundry UI only. Returns snapshots sorted by project. Use `?project=<name>` for one project (404 if unknown). A failed snapshot has unavailable coverage. When Foundry can't be reached, the last good answer comes back with `stale: true`, or 503 if there is none. |
 | `GET /v1/mobile/pairing`, `POST /v1/mobile/pair` | http | Device pairing. |
 | `GET /v1/mobile/jobhunt/triage` | http | Forward to Jobhunt `GET /api/hunt/mobile/triage`. |
 | `GET /v1/mobile/jobhunt/leads/:id` | http | Forward to Jobhunt `GET /api/hunt/mobile/leads/:id`. |

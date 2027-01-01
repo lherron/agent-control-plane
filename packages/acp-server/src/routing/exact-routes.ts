@@ -13,11 +13,6 @@ import {
 import { handleRoutePick, handleRouteSend } from '../c2/semantic-router.js'
 import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
 import { handleDesktopThreads } from '../c2/thread-workspace-routes.js'
-import { handleMeasurementsActivity, handleMeasurementsIndex } from '../fitkit/measurements-wire.js'
-import {
-  handleMeasurementsDispatch,
-  handleMeasurementsWaive,
-} from '../fitkit/measurements-writes.js'
 import { handleCreateAdminAgent, handleListAdminAgents } from '../handlers/admin-agents.js'
 import { handleReconcileAdminContributions } from '../handlers/admin-contributions-reconcile.js'
 import { handleCreateMembership, handleListMemberships } from '../handlers/admin-memberships.js'
@@ -28,11 +23,17 @@ import { handleCreateAgentPulpitMessage } from '../handlers/agent-pulpit-message
 import { handleListFailedDeliveries } from '../handlers/delivery-list-failed.js'
 import { handleGetDeploymentCoherence } from '../handlers/deployment-coherence.js'
 import {
+  handleMeasurementsActivity,
+  handleMeasurementsDispatch,
+  handleMeasurementsIndex,
+  handleMeasurementsWaive,
+} from '../handlers/fitkit-phone.js'
+import {
   handleFitkitMeasurements,
   handleFitkitOverview,
   handleFitkitPlays,
   handleFitkitStandups,
-} from '../handlers/fitkit.js'
+} from '../handlers/fitkit-taskboard.js'
 import { handleHealth } from '../handlers/health.js'
 import { handleCreateInput } from '../handlers/inputs.js'
 import { handleCreateInterfaceBinding } from '../handlers/interface-bindings-create.js'

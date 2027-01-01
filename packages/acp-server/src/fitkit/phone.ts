@@ -46,8 +46,8 @@ function historyReason({ complete, reason }: FleetHistory) {
 
 /**
  * The phone takes a day's activity and the chart as one reading only when their
- * times are equal, and they come from two calls. Rounding down to 30 s, the age
- * these answers had before, lets the second call match the first.
+ * times are equal, and they come from two calls. Rounding down to 30 s lets the
+ * second call match the first.
  */
 function historyTime(at: string): string {
   const step = 30_000

@@ -1,6 +1,8 @@
 import type { Fleet, FleetQuery } from './fleet.js'
 
 export type WriteStatus = { status: string; code?: string }
+/** One call. It resolves with the whole success reply as text, or rejects with a FoundryRefusal. */
+export type FoundryCall = (operation: string, args: object, timeoutMs: number) => Promise<string>
 export type NamedFinding = { project: string; check: string; subject: string }
 
 /** Why Foundry gave no answer: its refusal's code, or one of ACP's own. */
@@ -28,13 +30,57 @@ const READ_TIMEOUT_MS = 10_000
 const WRITE_TIMEOUT_MS = 15_000
 const KEPT_ANSWERS = 50
 
-/** ACP's calls to Foundry's kernel, through `foundry direct`. */
+/** Runs `foundry direct`, against another fleet than the live one when given its state root. */
+export function foundryDirect(stateRoot?: string): FoundryCall {
+  return async (operation, args, timeout) => {
+    let output: string
+    let errors: string
+    let killed: boolean
+    try {
+      const child = Bun.spawn(['foundry', 'direct', operation, JSON.stringify(args)], {
+        // Outside every root, so any live host can answer.
+        cwd: '/',
+        env: {
+          ...process.env,
+          PRAESIDIUM_CALLER: 'acp:fitkit',
+          ...(stateRoot === undefined ? {} : { FOUNDRY_STATE_ROOT: stateRoot }),
+        },
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+        timeout,
+        killSignal: 'SIGKILL',
+      })
+      ;[output, errors] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ])
+      killed = child.signalCode !== null
+    } catch {
+      throw new FoundryRefusal('owner_unavailable')
+    }
+    if (killed) throw new FoundryRefusal('owner_timeout')
+    let reply: { kind?: string; error?: { class?: string; code?: string } }
+    try {
+      reply = JSON.parse(output || errors)
+    } catch {
+      throw new FoundryRefusal('invalid_owner_reply')
+    }
+    if (reply.kind === 'success') return output
+    throw new FoundryRefusal(
+      (reply.error?.class === 'refusal' && reply.error.code) || 'owner_unavailable'
+    )
+  }
+}
+
+/** ACP's questions to Foundry's kernel, and its last good answers. */
 export class Foundry {
   private readonly recent = new Map<string, { at: number; answer: Promise<string> }>()
   // Kept as text: an answer is up to 1 MB and is only needed when Foundry is away.
   private readonly kept = new Map<string, { at: number; text: string }>()
 
-  constructor(private readonly stateRoot?: string) {}
+  constructor(private readonly call: FoundryCall) {}
 
   /** `at` is when it was asked. `stale` marks the last good answer, given because Foundry can't be reached. */
   async read<T>(
@@ -106,47 +152,6 @@ export class Foundry {
     this.kept.set(key, answer)
     const oldest = this.kept.keys().next().value
     if (this.kept.size > KEPT_ANSWERS && oldest !== undefined) this.kept.delete(oldest)
-  }
-
-  private async call(operation: string, args: object, timeout: number): Promise<string> {
-    let output: string
-    let errors: string
-    let killed: boolean
-    try {
-      const child = Bun.spawn(['foundry', 'direct', operation, JSON.stringify(args)], {
-        // Outside every root, so any live host can answer.
-        cwd: '/',
-        env: {
-          ...process.env,
-          PRAESIDIUM_CALLER: 'acp:fitkit',
-          ...(this.stateRoot === undefined ? {} : { FOUNDRY_STATE_ROOT: this.stateRoot }),
-        },
-        stdin: 'ignore',
-        stdout: 'pipe',
-        stderr: 'pipe',
-        timeout,
-        killSignal: 'SIGKILL',
-      })
-      ;[output, errors] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ])
-      killed = child.signalCode !== null
-    } catch {
-      throw new FoundryRefusal('owner_unavailable')
-    }
-    if (killed) throw new FoundryRefusal('owner_timeout')
-    let reply: { kind?: string; error?: { class?: string; code?: string } }
-    try {
-      reply = JSON.parse(output || errors)
-    } catch {
-      throw new FoundryRefusal('invalid_owner_reply')
-    }
-    if (reply.kind === 'success') return output
-    throw new FoundryRefusal(
-      (reply.error?.class === 'refusal' && reply.error.code) || 'owner_unavailable'
-    )
   }
 }
 

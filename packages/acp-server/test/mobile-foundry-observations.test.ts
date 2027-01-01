@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { ResolvedAcpServerDeps } from '../src/deps.js'
-import { FitkitSnapshotService } from '../src/fitkit/snapshot.js'
+import { Foundry, FoundryRefusal } from '../src/fitkit/foundry.js'
 import { authorizeMobileRequest } from '../src/mobile-auth/gate.js'
 import { createMobileAuthStore } from '../src/mobile-auth/store.js'
 import { buildExactRouteHandlers, exactRouteKey } from '../src/routing/exact-routes.js'
@@ -72,30 +72,30 @@ const snapshot = {
   ],
   facts: [{ ...provenance, id: 'n', group: 'size', label: 'Count', value: '1', unit: null }],
 }
-function setup() {
-  const fitkit = new FitkitSnapshotService(async () => undefined)
-  fitkit.enrolledResidents = async () =>
-    ['a', 'b'].map((project) => ({ project, root: `/${project}` }))
-  const calls: string[] = []
-  fitkit.readObservation = async ({ project }) => {
-    calls.push(project)
-    if (project === 'b') throw new Error('unsupported')
-    return JSON.parse(
-      JSON.stringify(snapshot, (_, v) =>
-        v && typeof v === 'object' && !Array.isArray(v) ? { ...v, privateField: 'omit' } : v
-      )
-    )
-  }
-  const deps = { fitkit } as ResolvedAcpServerDeps
+function setup(...projects: object[]) {
+  let calls = 0
+  const foundry = new Foundry(async () => {
+    calls++
+    if (projects.length === 0) throw new FoundryRefusal('private')
+    return JSON.stringify({ kind: 'success', result: { projects } })
+  })
+  const deps = { foundry } as ResolvedAcpServerDeps
   const get = buildExactRouteHandlers(deps)[exactRouteKey('GET', pathname)]!
   const read = async (query = '') => {
     const url = new URL(pathname + query, 'http://localhost')
     return get({ url, request: new Request(url), deps, params: {} })
   }
-  return { read, calls, fitkit }
+  return { read, calls: () => calls }
 }
-test('projects only named fields and isolates unsupported operations', async () => {
-  const response = await setup().read()
+const extraFields = JSON.parse(
+  JSON.stringify(snapshot, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? { ...v, privateField: 'omit' } : v
+  )
+)
+const readable = { project: 'a', snapshot: extraFields }
+const refused = { project: 'b', error: { code: 'unsupported', message: 'private' } }
+test('projects only named fields and isolates a project that cannot answer', async () => {
+  const response = await setup(readable, refused).read()
   expect(response.status).toBe(200)
   expect(response.headers.get('cache-control')).toBe('no-store')
   expect(await response.json()).toEqual({
@@ -122,30 +122,25 @@ test('projects only named fields and isolates unsupported operations', async () 
     ],
   })
 })
-test('filters before reading and rejects unknown projects', async () => {
-  const { read, calls } = setup()
+test('selects one project from one call and rejects unknown projects', async () => {
+  const { read, calls } = setup(readable, refused)
   expect(await (await read('?project=a')).json()).toMatchObject({ projects: [snapshot] })
   expect((await read('?project=missing')).status).toBe(404)
-  expect(calls).toEqual(['a'])
+  expect(calls()).toBe(1)
 })
 test('invalid nested fields or mismatched identity degrade only that snapshot', async () => {
-  const { read, fitkit } = setup()
   for (const invalid of [
     { project: 'wrong' },
     { facts: [{ ...snapshot.facts[0], source: { ...source, verified: 1 } }] },
   ]) {
-    fitkit.readObservation = async () => ({ ...snapshot, ...invalid })
+    const { read } = setup({ project: 'a', snapshot: { ...snapshot, ...invalid } })
     expect(await (await read('?project=a')).json()).toMatchObject({
       projects: [{ project: 'a', coverage: { status: 'unavailable' }, facts: [] }],
     })
   }
 })
-test('registry failure returns 503 without leaking owner details', async () => {
-  const { read, fitkit } = setup()
-  fitkit.enrolledResidents = async () => {
-    throw new Error('private')
-  }
-  const response = await read()
+test('returns 503 without owner details when Foundry cannot be reached', async () => {
+  const response = await setup().read()
   expect(response.status).toBe(503)
   expect(await response.json()).toEqual({
     ok: false,

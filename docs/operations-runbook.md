@@ -275,38 +275,28 @@ and the minute backstop wake orphan inspection without a separate fast timer.
 
 ## Fitkit reads
 
-The primary ACP server starts a read-only Fitkit snapshot after listener
-startup. Common reads refresh every 30 seconds and standup phases every
-60 seconds. ACP routes Foundry reads through `foundry resident list` and
-`foundry direct` with `PRAESIDIUM_CALLER=acp:fitkit`. The service log's
-`fitkit.refresh` event records separate Foundry collection and WRKQ standup
-timings, full refresh duration, peak process concurrency and the project and
-standup counts. WRKQ provides
-standup task phase data.
+Foundry's kernel answers every measurement route. ACP checks the caller, makes
+one `foundry direct` call with `PRAESIDIUM_CALLER=acp:fitkit`, and puts the
+answer into the shape the phone or Taskboard reads. It keeps no loop and works
+out no measurements. Identical requests share a call, and an answer is reused
+for at most 2 seconds and never after a write.
 
 Taskboard uses `http://127.0.0.1:18470/v1/fitkit` from the two loopback page
 origins and `http://max3.tail53cc3b.ts.net:18470/v1/fitkit` from the approved
 remote page origins. The numeric tailnet URL `http://100.73.60.81:18470` is
 also supported. Other listeners refuse these desktop routes. Harvest remains
-on Taskboard. Wait for a usable ACP snapshot and verify the local and remote
-browser flows before switching the Taskboard reads.
+on Taskboard.
 
-A paired Foundry bearer reads `GET /v2/mobile/fitkit/measurements`. These reads use the snapshot and never contact the
-owners. The v2 index and check and project details include the latest check
-display fields, including `field_unit` and `probe_unit` on limits. Each issue
-reports the highest severity among its open, unwaived findings when the check
-defines severity. Finding details can include `archivedProject` and the
-project probe's `level`. All three responses include the full standards
-catalog when available. An absent catalog lets the app use bundled standards,
-while an empty list on a check means the owner supplied no entries.
+A paired Foundry bearer reads `GET /v2/mobile/fitkit/measurements` and its
+activity, check and project pages, and writes through `dispatch` and `waive`.
+`historyCoverage.asOf` is rounded down to 30 seconds: the phone accepts a day's
+activity only when that time equals the index's.
 
-Before a usable snapshot these routes return `503 fitkit_snapshot_unavailable`. After a failed
-project observation they can report retained rows with `stale: true`, the
-latest observation status, and the time of the retained read.
-
-If registry discovery fails after a successful read, ACP serves retained
-desktop cohort responses with `X-Fitkit-Stale: registry` and preserves
-their JSON and original measurement time. Only approved browser origins can
-read that header through CORS. Recovery clears it on successful discovery.
-A lookup for a project outside a retained cohort returns a retryable 503
-until discovery can establish whether the project exists.
+When Foundry can't be reached, for example while its fleet restarts, ACP gives
+the last good answer for the same request with the time it was measured. The
+phone's projects are marked `stale: true`, and Taskboard's routes carry
+`X-Fitkit-Stale: registry`, which only approved browser origins can read through
+CORS. Without an earlier answer the phone's routes return
+`503 fitkit_snapshot_unavailable` and Taskboard's
+`503 fitkit_owner_unavailable`. ACP keeps the last 50 answers. Run
+`foundry fleet doctor` when these last longer than a restart.

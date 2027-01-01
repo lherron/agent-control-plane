@@ -102,36 +102,7 @@ function unavailable(project: string) {
   }
 }
 
-export const handleMobileFoundryObservations: RouteHandler = async ({ deps, url, request }) => {
-  const service = deps.fitkit
-  const residents = await service?.enrolledResidents().catch(() => undefined)
-  if (!service || !residents)
-    return Response.json(
-      { ok: false, code: 'observations_unavailable', message: 'Cannot read Foundry residents.' },
-      { status: 503, headers }
-    )
-  const project = url.searchParams.get('project')
-  const selected = project === null ? residents : residents.filter((r) => r.project === project)
-  if (project !== null && !selected.length)
-    return Response.json(
-      { ok: false, code: 'unknown_project', message: 'Unknown Foundry project.' },
-      { status: 404, headers }
-    )
-
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(20_000)])
-  const projects = await Promise.all(
-    selected.map(async (resident) => {
-      const snapshot = await service.readObservation(resident, signal).catch(() => undefined)
-      if (!snapshot || snapshot['project'] !== resident.project || !validate(snapshot))
-        return unavailable(resident.project)
-      return snapshot
-    })
-  )
-  return Response.json({ version: 1, generatedAt: new Date().toISOString(), projects }, { headers })
-}
-
-/** The same route from one `foundry direct` call (T-18478). */
-export const handleFoundryObservations: RouteHandler = async ({ deps, url }) => {
+export const handleMobileFoundryObservations: RouteHandler = async ({ deps, url }) => {
   const answer = await deps.foundry
     ?.read<{ projects: Array<{ project: string; snapshot?: Record<string, unknown> }> }>(
       'observer.snapshot',

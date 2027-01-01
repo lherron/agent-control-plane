@@ -1,4 +1,8 @@
-import { admitsFitkitDesktop, fitkitDesktopDenied } from '../fitkit/desktop-admission.js'
+import {
+  FITKIT_STALE_HEADER,
+  admitsFitkitDesktop,
+  fitkitDesktopDenied,
+} from '../fitkit/desktop-admission.js'
 import type { Fleet, Row, Section } from '../fitkit/fleet.js'
 import { type Foundry, refusalCode } from '../fitkit/foundry.js'
 import {
@@ -10,7 +14,6 @@ import {
 } from '../fitkit/taskboard.js'
 import type { RouteHandler } from '../routing/route-context.js'
 
-const STALE_HEADER = 'X-Fitkit-Stale'
 const LEDGER_PAGE = 500
 
 const problem = (status: number, message: string, code: string) =>
@@ -19,9 +22,8 @@ const problem = (status: number, message: string, code: string) =>
 const unavailable = () =>
   problem(503, 'Fitkit data is unavailable; retry shortly', 'fitkit_owner_unavailable')
 
-// Taskboard knows a retained answer by this header's one value.
 const answer = (body: unknown, stale: boolean) =>
-  Response.json(body, { headers: stale ? { [STALE_HEADER]: 'registry' } : {} })
+  Response.json(body, { headers: stale ? { [FITKIT_STALE_HEADER]: 'registry' } : {} })
 
 type Context = Parameters<RouteHandler>[0]
 

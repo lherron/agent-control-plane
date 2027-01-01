@@ -12,9 +12,7 @@ import { createAcpListenerHandlers } from './acp-listener.js'
 import { c2ConfigFromEnv } from './c2/config.js'
 import { createAcpServer } from './create-acp-server.js'
 import { resolveAcpServerDeps } from './deps.js'
-import { Foundry } from './fitkit/foundry.js'
-import { isRow, string } from './fitkit/owner.js'
-import { FitkitSnapshotService } from './fitkit/snapshot.js'
+import { Foundry, foundryDirect } from './fitkit/foundry.js'
 import {
   createAgentInspectionProjectRootResolver,
   loadWrkqProjectRegistry,
@@ -134,43 +132,10 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       aspcService.inspectAgentSelection(request),
   }
   const ownedEnvRoot = process.env['ACP_DEV_ENV_ROOT']
-  const foundryStateRoot = ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry')
-  const fitkit = new FitkitSnapshotService(
-    async (task) => {
-      const work = wrkqLifecycle.client
-      if (work === undefined) return undefined
-      const owner = await work.wrkq.task.show({ task })
-      const workflow = owner.meta?.['workflow']
-      const state = isRow(workflow) && isRow(workflow['state']) ? workflow['state'] : undefined
-      return {
-        phase: string(state?.['phase']) ?? null,
-        workflow_status: string(state?.['status']) ?? null,
-        task_state: owner.state ?? null,
-      }
-    },
-    (summary) =>
-      writeLogLine({
-        level: 'info',
-        component: 'fitkit',
-        event: 'fitkit.refresh',
-        data: summary,
-      }),
-    foundryStateRoot,
-    async (task) => {
-      const owner = await wrkqLifecycle.client?.wrkq.task.show({ task })
-      return owner && { title: owner.title ?? null, state: owner.state ?? null }
-    },
-    (source, elapsedMs) =>
-      writeLogLine({
-        level: 'info',
-        component: 'fitkit',
-        event: 'fitkit.measurements_evidence_refresh',
-        data: { source, elapsedMs },
-      })
-  )
   const serverDeps = {
-    fitkit,
-    foundry: new Foundry(foundryStateRoot),
+    foundry: new Foundry(
+      foundryDirect(ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry'))
+    ),
     commitBus,
     ...(adminStore !== undefined ? { adminStore } : {}),
     agentInspectionAuthority,
@@ -260,8 +225,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   const stopViewedPictures =
     resolvedDeps.hrcClient && startViewedPictures(resolvedDeps.hrcClient, resolvedDeps.workClient)
 
-  fitkit.start()
-
   let closed = false
   return {
     startupConfig: formatStartupConfig(options),
@@ -288,7 +251,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       for (const bunServer of bunServers) {
         bunServer.stop(true)
       }
-      await fitkit.stop()
       // The wrkq store adapter holds no resources of its own; the underlying
       // WorkClient is closed by wrkqLifecycle.close() below.
       adminStore?.close()

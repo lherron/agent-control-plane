@@ -2,7 +2,8 @@ import { isIPv4 } from 'node:net'
 
 import { type RequestPeer, isLoopbackPeer } from '../routing/peer.js'
 
-import { FITKIT_STALE_HEADER } from './wire.js'
+/** Taskboard knows a retained answer by this header. Its one value is `registry`. */
+export const FITKIT_STALE_HEADER = 'X-Fitkit-Stale'
 
 const max3TailnetBind = '100.73.60.81'
 
