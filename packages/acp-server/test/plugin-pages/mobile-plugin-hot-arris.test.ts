@@ -18,6 +18,7 @@ type Frame =
   | { type: 'plugin.watching'; pageRevisions: Record<string, string>; revision: string }
   | { type: 'plugin.pageUpdated'; page: string; revision: string }
   | { type: 'plugin.catalogChanged'; pages: string[] }
+  | { type: 'plugin.error'; error: { code: string } }
   | { type: 'plugin.line'; id: string; line: string }
 
 type ArrisResults = {
@@ -287,6 +288,31 @@ afterEach(async () => {
 })
 
 describe('Item 12: hot reload, error capture, status, and Arris adapter', () => {
+  test('a broken Loggia config does not end ACP, and the watch starts once it is mended', async () => {
+    const deps = resolveAcpServerDeps({
+      interfaceStore: openInterfaceStore({ dbPath: ':memory:' }),
+      pluginPages: fx.options,
+      pluginPagesHub: hub,
+    })
+    const phone = createFakeWs(deps)
+    writeFileSync(deps.pluginPages.loggiaConfigPath, '{ half a file')
+    const uncaught: unknown[] = []
+    const onRejection = (error: unknown) => uncaught.push(error)
+    process.on('unhandledRejection', onRejection)
+    try {
+      phone.send({ type: 'plugin.watch' })
+      const error = await phone.next('plugin.error')
+      expect(error.error.code).toBe('watch_unavailable')
+      fx.setRoots([fx.root])
+      const watching = await phone.next('plugin.watching')
+      expect(Object.keys(watching.pageRevisions)).toEqual(['arris-canvas:canvas'])
+      expect(uncaught).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onRejection)
+      closeMobileWebSocket(phone.ws as never)
+    }
+  })
+
   test('plugin.watch opt-in broadcasts pageUpdated and catalogChanged; non-opted socket stays quiet', async () => {
     const deps = resolveAcpServerDeps({
       interfaceStore: openInterfaceStore({ dbPath: ':memory:' }),

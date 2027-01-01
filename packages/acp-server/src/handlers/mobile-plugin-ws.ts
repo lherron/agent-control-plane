@@ -133,7 +133,18 @@ export function handlePluginWebSocketFrame(ws: MobileWebSocketLike, frame: unkno
   if (frame['type'] === 'plugin.watch') {
     const hub = ws.data.deps.pluginPagesHub
     if (hub !== undefined) {
-      void hub.watchSocket(ws, ws.data.deps.pluginPages)
+      // Loggia's config or schema may be missing or half written. The socket stays registered,
+      // so it gets `plugin.watching` once the files can be read.
+      void hub.watchSocket(ws, ws.data.deps.pluginPages).catch((error) => {
+        const message = error instanceof Error ? error.message : String(error)
+        writeLogLine({
+          level: 'warn',
+          component: 'mobile-plugins',
+          event: 'plugin.watch_failed',
+          data: { error: message },
+        })
+        refuse(ws, undefined, 'watch_unavailable', 'the plugin pages could not be read')
+      })
     }
     return true
   }

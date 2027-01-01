@@ -82,6 +82,10 @@ export class PluginPagesHub {
     if (this.closed || !this.watchers.has(ws)) return
     const snapshot = await this.ensureBaseline(options)
     if (this.closed || !this.watchers.has(ws)) return
+    this.sendWatching(ws, snapshot)
+  }
+
+  private sendWatching(ws: MobileWebSocketLike, snapshot: HubSnapshot): void {
     sendMobileJsonEnvelope(ws, {
       type: 'plugin.watching',
       revision: snapshot.catalogRevision,
@@ -189,7 +193,11 @@ export class PluginPagesHub {
         await this.ensureFsWatchers(options)
       }
 
-      if (prev === undefined) return
+      if (prev === undefined) {
+        // The first read failed when these sockets opted in; they are still waiting for it.
+        for (const ws of this.watchers) this.sendWatching(ws, next)
+        return
+      }
 
       const changedPages: Array<{ id: string; revision: string }> = []
       for (const [id, item] of next.pages.entries()) {
