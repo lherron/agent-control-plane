@@ -1,6 +1,7 @@
 import type { MobileWidgetSummary } from 'acp-state-store'
 
 import type { WidgetHubEvent } from '../mobile-widgets/hub.js'
+import { refusalStatus } from '../mobile-widgets/widgets-client.js'
 import { type MobileWebSocketLike, sendMobileJsonEnvelope } from './mobile-ws.js'
 
 const WIDGET_SUBSCRIPTIONS_PER_SOCKET_MAX = 32
@@ -63,31 +64,43 @@ function subscribe(ws: MobileWebSocketLike, frame: Record<string, unknown>): voi
   }
 
   const hub = ws.data.deps.widgetHub
-  const repo = hub.repo(ws.data.deps)
+  const client = ws.data.deps.widgetsClient
 
-  if (widgetId === null) {
-    const widgets = repo.list()
+  const sendCatalog = async (): Promise<void> => {
+    const answer = await client.list({})
     sendMobileJsonEnvelope(ws, {
       type: 'widget.catalog',
       id,
-      seq: hub.currentSeq(),
-      widgets,
+      seq: answer.seq,
+      widgets: answer.widgets,
     })
-  } else {
-    const snapshot = repo.get(widgetId)
-    if (!snapshot) {
-      sendErrorFrame(ws, id, 'widget_not_found', `widget ${widgetId} not found`)
-      return
-    }
+  }
+  const sendSnapshot = async (): Promise<void> => {
+    if (widgetId === null) return
+    const answer = await client.get(widgetId)
     sendMobileJsonEnvelope(ws, {
       type: 'widget.snapshot',
       id,
-      seq: hub.currentSeq(),
-      widget: snapshot,
+      seq: answer.seq,
+      widget: answer.widget,
     })
   }
+  const sendInitial = async (): Promise<void> => {
+    try {
+      if (widgetId === null) await sendCatalog()
+      else await sendSnapshot()
+    } catch (error) {
+      const refusal = refusalStatus(error)
+      if (widgetId !== null && refusal.status === 404) {
+        sendErrorFrame(ws, id, 'widget_not_found', `widget ${widgetId} not found`)
+      } else {
+        sendErrorFrame(ws, id, refusal.code, refusal.error)
+      }
+    }
+  }
+  void sendInitial()
 
-  const dispose = hub.subscribe((event: WidgetHubEvent, catalog?: MobileWidgetSummary[]) => {
+  const disposeEvents = hub.subscribe((event: WidgetHubEvent, catalog?: MobileWidgetSummary[]) => {
     if (widgetId === null) {
       if (catalog !== undefined) {
         sendMobileJsonEnvelope(ws, {
@@ -102,6 +115,15 @@ function subscribe(ws: MobileWebSocketLike, frame: Record<string, unknown>): voi
     if (event.widgetId !== widgetId) return
     sendMobileJsonEnvelope(ws, { ...event, id })
   })
+  // A module restart does not close phone sockets: on reset, resend a fresh
+  // catalog or snapshot so the phone rebuilds from the new epoch.
+  const disposeReset = hub.subscribeReset(() => {
+    void (widgetId === null ? sendCatalog() : sendSnapshot()).catch(() => undefined)
+  })
+  const dispose = () => {
+    disposeEvents()
+    disposeReset()
+  }
 
   map.set(id, { id, widgetId, dispose })
 }
@@ -142,15 +164,26 @@ export function closeWidgetSubscriptions(ws: MobileWebSocketLike): void {
 
 export function openMobileWidgetStreamWebSocket(ws: MobileWebSocketLike, url: URL): void {
   const hub = ws.data.deps.widgetHub
-  const repo = hub.repo(ws.data.deps)
   const widgetId = url.searchParams.get('widgetId')?.trim() || null
   if (url.searchParams.get('auto') !== 'false') {
     subscribe(ws, { id: 'default', ...(widgetId ? { widgetId } : {}) })
   } else {
-    sendMobileJsonEnvelope(ws, {
-      type: 'widget.ready',
-      seq: hub.currentSeq(),
-      count: repo.list().length,
-    })
+    void ws.data.deps.widgetsClient
+      .list({})
+      .then((answer) => {
+        sendMobileJsonEnvelope(ws, {
+          type: 'widget.ready',
+          seq: answer.seq,
+          count: answer.widgets.length,
+        })
+      })
+      .catch((error: unknown) => {
+        sendMobileJsonEnvelope(ws, {
+          type: 'widget.ready',
+          seq: hub.currentSeq(),
+          count: 0,
+          error: refusalStatus(error).error,
+        })
+      })
   }
 }

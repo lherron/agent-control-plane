@@ -46,6 +46,7 @@ import type { AcpHrcSdkClient } from './hrc-client.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
 import { WidgetEventHub } from './mobile-widgets/hub.js'
+import { type WidgetsClient, kernelWidgetsClient } from './mobile-widgets/widgets-client.js'
 import { PluginPagesHub } from './plugin-pages/hub.js'
 import type {
   SeatHandoffCall,
@@ -316,6 +317,7 @@ export interface AcpServerDeps {
    */
   mobileAuthStore?: MobileAuthStore | undefined
   widgetHub?: WidgetEventHub | undefined
+  widgetsClient?: WidgetsClient | undefined
   pluginPagesHub?: PluginPagesHub | undefined
 }
 
@@ -343,6 +345,7 @@ export interface ResolvedAcpServerDeps extends AcpServerDeps {
   pluginPages: ResolvedPluginPagesOptions
   mobileAuthStore: MobileAuthStore
   widgetHub: WidgetEventHub
+  widgetsClient: WidgetsClient
   pluginPagesHub: PluginPagesHub
 }
 
@@ -410,7 +413,8 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
     jobhuntConfig: resolveJobhuntConfig(deps.jobhunt),
     pluginPages: resolvePluginPagesOptions(deps.pluginPages),
     mobileAuthStore: deps.mobileAuthStore ?? resolveMobileAuthStore(),
-    widgetHub: deps.widgetHub ?? new WidgetEventHub(),
+    widgetsClient: deps.widgetsClient ?? kernelWidgetsClient,
+    widgetHub: deps.widgetHub ?? new WidgetEventHub(deps.widgetsClient ?? kernelWidgetsClient),
     pluginPagesHub: deps.pluginPagesHub ?? new PluginPagesHub(),
     foundry: deps.foundry,
   }

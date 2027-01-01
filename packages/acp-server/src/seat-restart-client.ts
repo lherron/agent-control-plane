@@ -1,8 +1,23 @@
 import { createConnection } from 'node:net'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 
 import type { ModuleThread, ModuleView } from './c2/card-wire.js'
+import {
+  KernelProtocolError,
+  KernelRequestTimeout,
+  SeatRestartRefusal,
+  SeatRestartUnanswered,
+  effectUnknown,
+  kernelCall,
+  kernelSocket,
+} from './kernel-client.js'
+
+export {
+  KernelProtocolError,
+  KernelRequestTimeout,
+  SeatRestartRefusal,
+  SeatRestartUnanswered,
+  effectUnknown,
+}
 
 type Launch =
   | { status: 'started'; runtimeId: string }
@@ -33,22 +48,6 @@ export type SeatRestartCall = (
   args: Record<string, unknown>
 ) => Promise<SeatRestartResult>
 
-export class SeatRestartRefusal extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly detail: Record<string, unknown> = {},
-    readonly feed: unknown[] = []
-  ) {
-    super(message)
-  }
-}
-
-export class SeatRestartUnanswered extends Error {}
-
-class KernelProtocolError extends SeatRestartUnanswered {}
-class KernelRequestTimeout extends SeatRestartUnanswered {}
-
 /** `seat-restart.handoff` is a literal, unkeyed prompt: the module answers with
  * the seat-input receipt, and an unanswered call may already have queued it. */
 export type SeatHandoffCall = (args: Record<string, unknown>) => Promise<Record<string, unknown>>
@@ -65,23 +64,6 @@ export function callReapedSessionRecap(args: {
 }): Promise<unknown> {
   return kernelCall('seat-restart.recap-reaped', args)
 }
-
-/** True when a failed call may still have committed its write. */
-export function effectUnknown(error: unknown): boolean {
-  return (
-    error instanceof SeatRestartUnanswered ||
-    (error instanceof SeatRestartRefusal &&
-      (error.code === 'call_timeout' || error.detail['effect'] === 'unknown'))
-  )
-}
-
-type KernelReply =
-  | { ok: true; result: unknown }
-  | {
-      ok: false
-      error: { code: string; message: string; details?: Record<string, unknown> }
-      feed?: unknown
-    }
 
 export const callSeatRestart: SeatRestartCall = (op, args) =>
   kernelCall(op, args) as Promise<SeatRestartResult>
@@ -291,71 +273,6 @@ export function watchCardRows(onChange: () => void) {
       for (const socket of sockets) socket.destroy()
     },
   }
-}
-
-function kernelSocket(): string {
-  return (
-    process.env['PRAESIDIUM_KERNEL_SOCKET'] ??
-    join(homedir(), 'praesidium/var/run/praesidium/kernel.sock')
-  )
-}
-
-function kernelCall(
-  op: string,
-  args: Record<string, unknown>,
-  timeoutMs = 40_000,
-  operator = true
-): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const socket = createConnection(kernelSocket())
-    const timeout = setTimeout(() => {
-      reject(new KernelRequestTimeout('kernel request timed out'))
-      socket.destroy()
-    }, timeoutMs)
-    let sent = false
-    let buffer = ''
-    socket.setEncoding('utf8')
-    socket.on('connect', () => {
-      sent = true
-      const request = {
-        id: 1,
-        op,
-        args: operator ? { ...args, caller: { principalRef: 'agent:lance', via: 'acp' } } : args,
-      }
-      socket.write(`${JSON.stringify(request)}\n`)
-    })
-    socket.on('data', (chunk: string) => {
-      buffer += chunk
-      const newline = buffer.indexOf('\n')
-      if (newline === -1) return
-      try {
-        const reply = JSON.parse(buffer.slice(0, newline)) as KernelReply
-        if (reply.ok === true) {
-          resolve(reply.result)
-        } else if (reply.ok === false) {
-          const { code, message, details } = reply.error
-          if (typeof code !== 'string' || typeof message !== 'string') {
-            throw new TypeError('invalid kernel refusal')
-          }
-          const feed = Array.isArray(reply.feed) ? reply.feed : undefined
-          reject(new SeatRestartRefusal(code, message, details, feed))
-        } else {
-          throw new TypeError('invalid kernel reply')
-        }
-      } catch {
-        reject(new KernelProtocolError('invalid kernel reply'))
-      } finally {
-        socket.destroy()
-      }
-    })
-    socket.on('error', (error) => {
-      reject(sent ? new SeatRestartUnanswered(error.message) : new Error(error.message))
-    })
-    socket.on('close', () => {
-      clearTimeout(timeout)
-      reject(new SeatRestartUnanswered('kernel connection closed before answering'))
-    })
-  })
 }
 
 export async function requestSeatRestart(

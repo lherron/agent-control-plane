@@ -1,41 +1,52 @@
-import { randomUUID } from 'node:crypto'
-
 import { writeLogLine } from 'acp-core'
 import {
-  type MobileWidgetEdit,
-  type MobileWidgetSnapshot,
-  type MobileWidgetStateOp,
-  type WidgetDevice,
-  type WidgetErrorKind,
   WidgetValidationError,
   formatWidgetSendEnvelope,
-  normalizeSessionRefString,
   resolveTargetSessionRef,
 } from 'acp-state-store'
 
+import { SeatRestartRefusal, SeatRestartUnanswered } from '../kernel-client.js'
+import {
+  WidgetsUnavailableError,
+  isKernelConnectFailure,
+  refusalStatus,
+} from '../mobile-widgets/widgets-client.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
-import { resolveHrcSeatTarget, steerMobileSeatEnvelope } from './mobile-seat-delivery.js'
+import { resolveHrcSeatTarget } from './mobile-seat-delivery.js'
 
 const NO_STORE = { 'cache-control': 'no-store' }
 const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024
+const SEND_POLL_BUDGET_MS = 18_000
+
+function json(body: unknown, status = 200): Response {
+  return Response.json(body, { status, headers: NO_STORE })
+}
 
 function widgetErrorResponse(error: unknown): Response {
   if (error instanceof WidgetValidationError) {
-    return Response.json(
+    return json(
       {
         ok: false,
         code: error.code,
         error: error.message,
         ...(error.details ? error.details : {}),
       },
-      { status: error.status, headers: NO_STORE }
+      error.status
     )
   }
+  if (error instanceof WidgetsUnavailableError) {
+    return json({ ok: false, code: 'unavailable', error: error.message }, 503)
+  }
+  if (
+    error instanceof SeatRestartRefusal ||
+    error instanceof SeatRestartUnanswered ||
+    isKernelConnectFailure(error)
+  ) {
+    const refusal = refusalStatus(error)
+    return json({ ok: false, code: refusal.code, error: refusal.error }, refusal.status)
+  }
   const message = error instanceof Error ? error.message : String(error)
-  return Response.json(
-    { ok: false, code: 'internal_error', error: message },
-    { status: 500, headers: NO_STORE }
-  )
+  return json({ ok: false, code: 'internal_error', error: message }, 500)
 }
 
 async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
@@ -56,83 +67,33 @@ async function readJsonObject(request: Request): Promise<Record<string, unknown>
   return parsed as Record<string, unknown>
 }
 
-function emitWidgetUpdated(context: RouteContext, snapshot: MobileWidgetSnapshot): void {
-  const hub = context.deps.widgetHub
-  const repo = hub.repo(context.deps)
-  hub.publish(
-    {
-      type: 'widget.updated',
-      widgetId: snapshot.widgetId,
-      revision: snapshot.revision,
-      title: snapshot.title,
-      fit: snapshot.fit,
-      html: snapshot.html,
-      bytes: snapshot.bytes,
-      updatedAt: snapshot.updatedAt,
-      target: snapshot.target,
-      targetSessionRef: snapshot.targetSessionRef,
-      seatScopeRef: snapshot.seatScopeRef,
-      threadId: snapshot.threadId,
-    },
-    repo.list()
-  )
+function unavailable(error: unknown): Response {
+  const refusal = refusalStatus(error)
+  return json({ ok: false, code: refusal.code, error: refusal.error }, refusal.status)
 }
 
 export const handleListMobileWidgets: RouteHandler = async (context) => {
   try {
-    const repo = context.deps.widgetHub.repo(context.deps)
     const seatScopeRef = context.url.searchParams.get('seatScopeRef')?.trim() || undefined
     const threadId = context.url.searchParams.get('threadId')?.trim() || undefined
     const includeArchived = context.url.searchParams.get('includeArchived') === '1'
-    const widgets = repo.list({ seatScopeRef, threadId, includeArchived })
-    return Response.json(
-      {
-        ok: true,
-        epoch: context.deps.widgetHub.epoch,
-        seq: context.deps.widgetHub.currentSeq(),
-        widgets,
-      },
-      { headers: NO_STORE }
-    )
+    const answer = await context.deps.widgetsClient.list({
+      ...(seatScopeRef ? { seatScopeRef } : {}),
+      ...(threadId ? { threadId } : {}),
+      includeArchived,
+    })
+    return json({ ok: true, epoch: answer.epoch, seq: answer.seq, widgets: answer.widgets })
   } catch (error) {
-    return widgetErrorResponse(error)
+    return unavailable(error)
   }
 }
 
 export const handleCreateMobileWidget: RouteHandler = async (context) => {
   try {
     const body = await readJsonObject(context.request)
-    const repo = context.deps.widgetHub.repo(context.deps)
-    const snapshot = repo.createOrUpsert({
-      widgetId: typeof body['widgetId'] === 'string' ? body['widgetId'] : undefined,
-      title: typeof body['title'] === 'string' ? body['title'] : undefined,
-      html: typeof body['html'] === 'string' ? body['html'] : undefined,
-      fit: body['fit'] as 'auto' | 'scroll' | 'scale' | undefined,
-      state: body['state'] as Record<string, unknown> | undefined,
-      target: body['target'] as MobileWidgetSnapshot['target'] | undefined,
-      seatScopeRef:
-        body['seatScopeRef'] === null
-          ? null
-          : typeof body['seatScopeRef'] === 'string'
-            ? body['seatScopeRef']
-            : undefined,
-      threadId:
-        body['threadId'] === null
-          ? null
-          : typeof body['threadId'] === 'string'
-            ? body['threadId']
-            : undefined,
-    })
-    emitWidgetUpdated(context, snapshot)
-    if (body['state'] !== undefined) {
-      context.deps.widgetHub.publish({
-        type: 'widget.state',
-        widgetId: snapshot.widgetId,
-        revision: snapshot.state.revision,
-        value: snapshot.state.value,
-      })
-    }
-    return Response.json({ ok: true, widget: snapshot }, { headers: NO_STORE })
+    const answer = await context.deps.widgetsClient.put({ body })
+    context.deps.widgetHub.noteWrite()
+    return json({ ok: true, widget: answer.widget })
   } catch (error) {
     return widgetErrorResponse(error)
   }
@@ -149,25 +110,10 @@ export const handleGetMobileWidget: RouteHandler = async (context) => {
     if (version !== undefined && !Number.isFinite(version)) {
       throw new WidgetValidationError('invalid_version', 'version must be an integer', 400)
     }
-    const repo = context.deps.widgetHub.repo(context.deps)
-    const snapshot = repo.get(widgetId, version)
-    if (!snapshot) {
-      return Response.json(
-        { ok: false, code: 'widget_not_found', error: `widget ${widgetId} not found` },
-        { status: 404, headers: NO_STORE }
-      )
-    }
-    return Response.json(
-      {
-        ok: true,
-        epoch: context.deps.widgetHub.epoch,
-        seq: context.deps.widgetHub.currentSeq(),
-        widget: snapshot,
-      },
-      { headers: NO_STORE }
-    )
+    const answer = await context.deps.widgetsClient.get(widgetId, version)
+    return json({ ok: true, epoch: answer.epoch, seq: answer.seq, widget: answer.widget })
   } catch (error) {
-    return widgetErrorResponse(error)
+    return unavailable(error)
   }
 }
 
@@ -178,15 +124,9 @@ export const handlePutMobileWidgetHtml: RouteHandler = async (context) => {
     if (typeof body['html'] !== 'string') {
       throw new WidgetValidationError('invalid_html', 'html string is required', 400)
     }
-    const repo = context.deps.widgetHub.repo(context.deps)
-    const snapshot = repo.putHtml(widgetId, {
-      html: body['html'],
-      title: typeof body['title'] === 'string' ? body['title'] : undefined,
-      fit: body['fit'] as 'auto' | 'scroll' | 'scale' | undefined,
-      target: 'target' in body ? (body['target'] as MobileWidgetSnapshot['target']) : undefined,
-    })
-    emitWidgetUpdated(context, snapshot)
-    return Response.json({ ok: true, widget: snapshot }, { headers: NO_STORE })
+    const answer = await context.deps.widgetsClient.put({ body, widgetId, replaceHtml: true })
+    context.deps.widgetHub.noteWrite()
+    return json({ ok: true, widget: answer.widget })
   } catch (error) {
     return widgetErrorResponse(error)
   }
@@ -196,13 +136,9 @@ export const handleEditMobileWidget: RouteHandler = async (context) => {
   try {
     const widgetId = context.params['id'] ?? ''
     const body = await readJsonObject(context.request)
-    const repo = context.deps.widgetHub.repo(context.deps)
-    const snapshot = repo.editHtml(widgetId, {
-      edits: body['edits'] as MobileWidgetEdit[],
-      title: typeof body['title'] === 'string' ? body['title'] : undefined,
-    })
-    emitWidgetUpdated(context, snapshot)
-    return Response.json({ ok: true, widget: snapshot }, { headers: NO_STORE })
+    const answer = await context.deps.widgetsClient.edit(widgetId, body)
+    context.deps.widgetHub.noteWrite()
+    return json({ ok: true, widget: answer.widget })
   } catch (error) {
     return widgetErrorResponse(error)
   }
@@ -213,46 +149,29 @@ export const handlePatchMobileWidgetState: RouteHandler = async (context) => {
     const widgetId = context.params['id'] ?? ''
     const body = await readJsonObject(context.request)
     const requestId = typeof body['requestId'] === 'string' ? body['requestId'] : undefined
-    const expectedRevision =
-      typeof body['expectedRevision'] === 'number' && Number.isFinite(body['expectedRevision'])
-        ? body['expectedRevision']
-        : undefined
-    const repo = context.deps.widgetHub.repo(context.deps)
-    const result = repo.patchState(widgetId, {
-      ops: body['ops'] as MobileWidgetStateOp[],
-      expectedRevision,
-    })
-    if (!result.ok) {
-      return Response.json(
+    const answer = await context.deps.widgetsClient.state(widgetId, body)
+    if (!answer.ok) {
+      return json(
         {
           ok: false,
-          code: result.code,
-          error: result.error,
+          code: answer.code,
+          error: answer.error,
           widgetId,
-          revision: result.revision,
-          value: result.value,
+          revision: answer.revision,
+          value: answer.value,
           ...(requestId ? { requestId } : {}),
         },
-        { status: 409, headers: NO_STORE }
+        409
       )
     }
-    context.deps.widgetHub.publish({
-      type: 'widget.state',
-      widgetId: result.widgetId,
-      revision: result.revision,
-      value: result.value,
+    context.deps.widgetHub.noteWrite()
+    return json({
+      ok: true,
+      widgetId: answer.widgetId,
+      revision: answer.revision,
+      value: answer.value,
       ...(requestId ? { requestId } : {}),
     })
-    return Response.json(
-      {
-        ok: true,
-        widgetId: result.widgetId,
-        revision: result.revision,
-        value: result.value,
-        ...(requestId ? { requestId } : {}),
-      },
-      { headers: NO_STORE }
-    )
   } catch (error) {
     return widgetErrorResponse(error)
   }
@@ -265,18 +184,9 @@ export const handlePutMobileWidgetTarget: RouteHandler = async (context) => {
     if (!('target' in body)) {
       throw new WidgetValidationError('invalid_target', 'target field is required', 400)
     }
-    const repo = context.deps.widgetHub.repo(context.deps)
-    const snapshot = repo.setTarget(widgetId, {
-      target: body['target'] as MobileWidgetSnapshot['target'],
-      seatScopeRef:
-        body['seatScopeRef'] === null
-          ? null
-          : typeof body['seatScopeRef'] === 'string'
-            ? body['seatScopeRef']
-            : undefined,
-    })
-    emitWidgetUpdated(context, snapshot)
-    return Response.json({ ok: true, widget: snapshot }, { headers: NO_STORE })
+    const answer = await context.deps.widgetsClient.target(widgetId, body)
+    context.deps.widgetHub.noteWrite()
+    return json({ ok: true, widget: answer.widget })
   } catch (error) {
     return widgetErrorResponse(error)
   }
@@ -289,70 +199,48 @@ export const handlePostMobileWidgetError: RouteHandler = async (context) => {
     if (typeof body['message'] !== 'string' || !body['message'].trim()) {
       throw new WidgetValidationError('invalid_error', 'message string is required', 400)
     }
-    const repo = context.deps.widgetHub.repo(context.deps)
-    const result = repo.recordError(widgetId, {
-      revision: typeof body['revision'] === 'number' ? body['revision'] : undefined,
-      device: body['device'] as WidgetDevice | undefined,
-      kind: body['kind'] as WidgetErrorKind | undefined,
-      message: body['message'],
-      line: typeof body['line'] === 'number' ? body['line'] : null,
-      column: typeof body['column'] === 'number' ? body['column'] : null,
-      stack: typeof body['stack'] === 'string' ? body['stack'] : null,
+    const answer = await context.deps.widgetsClient.error(widgetId, body)
+    if (!answer.ignored) context.deps.widgetHub.noteWrite()
+    return json({
+      ok: true,
+      ignored: answer.ignored,
+      ...(answer.error ? { error: answer.error } : {}),
+      ...(answer.count !== undefined ? { count: answer.count } : {}),
     })
-    if (!result.ignored) {
-      context.deps.widgetHub.publish({
-        type: 'widget.error',
-        widgetId,
-        revision: result.error.revision,
-        error: result.error,
-      })
-    }
-    return Response.json({ ok: true, ...result }, { headers: NO_STORE })
   } catch (error) {
     return widgetErrorResponse(error)
   }
 }
 
-const resolveHrcTarget = resolveHrcSeatTarget
-const steerWidgetDelivery = (
-  hrcClient: Parameters<typeof steerMobileSeatEnvelope>[0],
-  sessionRef: string,
-  envelopeText: string,
-  idempotencyKey: string
-) =>
-  steerMobileSeatEnvelope(hrcClient, sessionRef, envelopeText, idempotencyKey, 'HRC widget steer')
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const handleSendMobileWidget: RouteHandler = async (context) => {
   try {
     const widgetId = context.params['id'] ?? ''
     const body = await readJsonObject(context.request)
-    const repo = context.deps.widgetHub.repo(context.deps)
     const requestId = typeof body['requestId'] === 'string' ? body['requestId'] : undefined
-    const dryRun = body['dryRun'] === true
-    const expectedRevision =
-      typeof body['expectedRevision'] === 'number' && Number.isFinite(body['expectedRevision'])
-        ? body['expectedRevision']
-        : undefined
-    const expectedTarget =
-      'expectedTarget' in body
-        ? body['expectedTarget'] === null
-          ? null
-          : typeof body['expectedTarget'] === 'string'
-            ? body['expectedTarget']
-            : undefined
-        : undefined
+    const withRequest = requestId ? { requestId } : {}
 
-    if (dryRun) {
-      const widget = repo.get(widgetId)
-      if (!widget) {
-        return Response.json(
-          {
-            ok: false,
-            dryRun: true,
-            code: 'widget_not_found',
-            error: `widget ${widgetId} not found`,
-          },
-          { status: 404, headers: NO_STORE }
+    if (body['dryRun'] === true) {
+      let widget: Awaited<ReturnType<typeof context.deps.widgetsClient.get>>['widget']
+      try {
+        widget = (await context.deps.widgetsClient.get(widgetId)).widget
+      } catch (error) {
+        const refusal = refusalStatus(error)
+        if (refusal.status === 404) {
+          return json(
+            {
+              ok: false,
+              dryRun: true,
+              code: 'widget_not_found',
+              error: `widget ${widgetId} not found`,
+            },
+            404
+          )
+        }
+        return json(
+          { ok: false, dryRun: true, code: refusal.code, error: refusal.error },
+          refusal.status
         )
       }
       formatWidgetSendEnvelope({
@@ -363,215 +251,209 @@ export const handleSendMobileWidget: RouteHandler = async (context) => {
       })
       const targetSessionRef = resolveTargetSessionRef(widget.target, widget.seatScopeRef)
       if (!targetSessionRef) {
-        return Response.json(
-          {
-            ok: false,
-            dryRun: true,
-            code: 'no_target',
-            error: 'no delivery target configured for this widget',
-          },
-          { headers: NO_STORE }
-        )
+        return json({
+          ok: false,
+          dryRun: true,
+          code: 'no_target',
+          error: 'no delivery target configured for this widget',
+        })
       }
       if (!context.deps.hrcClient) {
-        return Response.json(
-          { ok: false, dryRun: true, code: 'hrc_unconfigured', error: 'HRC client not configured' },
-          { headers: NO_STORE }
-        )
-      }
-      const resolved = await resolveHrcTarget(context.deps.hrcClient, targetSessionRef)
-      if (!resolved.ok) {
-        return Response.json(
-          { ok: false, dryRun: true, error: resolved.error },
-          { headers: NO_STORE }
-        )
-      }
-      return Response.json(
-        {
-          ok: true,
+        return json({
+          ok: false,
           dryRun: true,
-          widgetId: widget.widgetId,
-          revision: widget.revision,
-          resolved: {
-            scopeRef: resolved.scopeRef,
-            laneRef: resolved.laneRef,
-            sessionRef: resolved.sessionRef,
-            hostSessionId: resolved.hostSessionId,
-            generation: resolved.generation,
-          },
+          code: 'hrc_unconfigured',
+          error: 'HRC client not configured',
+        })
+      }
+      const resolved = await resolveHrcSeatTarget(context.deps.hrcClient, targetSessionRef)
+      if (!resolved.ok) {
+        return json({ ok: false, dryRun: true, error: resolved.error })
+      }
+      return json({
+        ok: true,
+        dryRun: true,
+        widgetId: widget.widgetId,
+        revision: widget.revision,
+        resolved: {
+          scopeRef: resolved.scopeRef,
+          laneRef: resolved.laneRef,
+          sessionRef: resolved.sessionRef,
+          hostSessionId: resolved.hostSessionId,
+          generation: resolved.generation,
         },
-        { headers: NO_STORE }
-      )
+      })
     }
 
-    const idempotencyKey =
-      typeof body['idempotencyKey'] === 'string' && body['idempotencyKey'].trim()
-        ? body['idempotencyKey'].trim()
-        : requestId
-          ? `widget:${widgetId}:${requestId}`
-          : `widget:${widgetId}:${randomUUID()}`
-
-    const reservation = repo.reserveSend({
-      widgetId,
-      idempotencyKey,
-      value: body['value'],
-      expectedRevision,
-      expectedTarget,
-    })
-
-    if (reservation.kind === 'error') {
-      return Response.json(
-        {
+    let started: Awaited<ReturnType<typeof context.deps.widgetsClient.send>>
+    try {
+      started = await context.deps.widgetsClient.send(widgetId, body)
+    } catch (error) {
+      if (isKernelConnectFailure(error)) {
+        // ACP could not reach the kernel to start the send: nothing was sent.
+        return json({
           ok: false,
           state: 'failed',
-          code: reservation.code,
-          error: reservation.error,
-          ...(requestId ? { requestId } : {}),
-        },
-        { status: reservation.status, headers: NO_STORE }
-      )
-    }
-
-    if (reservation.kind === 'conflict') {
-      return Response.json(
-        {
+          error: 'kernel unreachable; send was not started',
+          ...withRequest,
+        })
+      }
+      const refusal = refusalStatus(error)
+      if (refusal.status === 503) {
+        return json({
           ok: false,
           state: 'failed',
-          code: reservation.code,
-          error: reservation.error,
-          ...(reservation.currentRevision !== undefined
-            ? { currentRevision: reservation.currentRevision }
-            : {}),
-          ...(reservation.currentTarget !== undefined
-            ? { currentTarget: reservation.currentTarget }
-            : {}),
-          ...(requestId ? { requestId } : {}),
-        },
-        { status: 409, headers: NO_STORE }
-      )
-    }
-
-    if (reservation.kind === 'replay') {
-      const rec = reservation.record
-      if (rec.state === 'resolved') {
-        return Response.json(
-          {
-            ok: true,
-            state: 'resolved',
-            replayed: true,
-            idempotencyKey: rec.idempotencyKey,
-            receipt: rec.receipt,
-            ...(requestId ? { requestId } : {}),
-          },
-          { headers: NO_STORE }
-        )
+          error: refusal.error,
+          ...withRequest,
+        })
       }
-      if (rec.state === 'failed') {
-        return Response.json(
-          {
-            ok: false,
-            state: 'failed',
-            replayed: true,
-            idempotencyKey: rec.idempotencyKey,
-            error: rec.error ?? 'delivery failed',
-            ...(requestId ? { requestId } : {}),
+      return json(
+        { ok: false, state: 'failed', code: refusal.code, error: refusal.error, ...withRequest },
+        refusal.status
+      )
+    }
+
+    const idempotencyKey = started.idempotencyKey ?? ''
+
+    if (started.state === 'pending') {
+      const settled = await pollSendResult(context, idempotencyKey)
+      context.deps.widgetHub.noteWrite()
+      if (settled.kind === 'settled') {
+        const result = settled.answer
+        writeLogLine({
+          level: result.state === 'resolved' ? 'info' : 'warn',
+          component: 'mobile-widgets',
+          event: 'widget.send',
+          data: {
+            widgetId,
+            idempotencyKey,
+            state: result.state,
+            ...(result.error ? { error: result.error } : {}),
           },
-          { headers: NO_STORE }
-        )
+        })
+        return json({
+          ok: result.state === 'resolved',
+          state: result.state,
+          idempotencyKey: result.idempotencyKey,
+          receipt: result.receipt,
+          error: result.error,
+          ...withRequest,
+        })
       }
-      return Response.json(
-        {
-          ok: false,
-          state: rec.state,
-          replayed: true,
-          idempotencyKey: rec.idempotencyKey,
-          error: rec.error ?? 'prior delivery outcome is pending or uncertain',
-          ...(requestId ? { requestId } : {}),
-        },
-        { headers: NO_STORE }
-      )
-    }
-
-    const hrcClient = context.deps.hrcClient
-    let settled: {
-      state: 'resolved' | 'failed' | 'unknown'
-      receipt: Record<string, unknown> | null
-      error: string | null
-    }
-
-    if (!hrcClient) {
-      settled = { state: 'failed', receipt: null, error: 'HRC client not configured' }
-    } else {
-      const targetSessionRef =
-        normalizeSessionRefString(reservation.resolvedSessionRef) ?? reservation.resolvedSessionRef
-      settled = await steerWidgetDelivery(
-        hrcClient,
-        targetSessionRef,
-        reservation.record.envelopeText,
-        idempotencyKey
-      )
-    }
-
-    const saved = repo.settleSend({
-      idempotencyKey,
-      state: settled.state,
-      receipt: settled.receipt,
-      error: settled.error,
-    })
-
-    writeLogLine({
-      level: settled.state === 'resolved' ? 'info' : 'warn',
-      component: 'mobile-widgets',
-      event: 'widget.send',
-      data: {
-        widgetId,
+      // The outcome was lost or the budget ran out: today's uncertain answer.
+      return json({
+        ok: false,
+        state: 'unknown',
         idempotencyKey,
-        targetSessionRef: reservation.resolvedSessionRef,
-        state: saved.state,
-        ...(saved.error ? { error: saved.error } : {}),
-      },
-    })
+        receipt: null,
+        error: 'send outcome is uncertain',
+        ...withRequest,
+      })
+    }
 
-    context.deps.widgetHub.publish({
-      type: 'widget.sendResult',
-      widgetId,
-      ...(requestId ? { requestId } : {}),
-      idempotencyKey: saved.idempotencyKey,
-      ok: saved.state === 'resolved',
-      state: saved.state,
-      receipt: saved.receipt,
-      error: saved.error,
-    })
+    // The module answered at once: a replay or a send conflict.
+    context.deps.widgetHub.noteWrite()
+    if (started.replayed) {
+      if (started.state === 'resolved') {
+        return json({
+          ok: true,
+          state: 'resolved',
+          replayed: true,
+          idempotencyKey,
+          receipt: started.receipt ?? null,
+          ...withRequest,
+        })
+      }
+      if (started.state === 'failed') {
+        return json({
+          ok: false,
+          state: 'failed',
+          replayed: true,
+          idempotencyKey,
+          error: started.error ?? 'delivery failed',
+          ...withRequest,
+        })
+      }
+      return json({
+        ok: false,
+        state: started.state,
+        replayed: true,
+        idempotencyKey,
+        error: started.error ?? 'prior delivery outcome is pending or uncertain',
+        ...withRequest,
+      })
+    }
 
-    return Response.json(
-      {
-        ok: saved.state === 'resolved',
-        state: saved.state,
-        idempotencyKey: saved.idempotencyKey,
-        receipt: saved.receipt,
-        error: saved.error,
-        ...(requestId ? { requestId } : {}),
-      },
-      { headers: NO_STORE }
-    )
+    if (started.code) {
+      const isConflict =
+        started.code === 'idempotency_conflict' ||
+        started.code === 'stale_widget_revision' ||
+        started.code === 'target_changed'
+      const status = isConflict
+        ? 409
+        : started.code === 'widget_not_found'
+          ? 404
+          : started.code === 'no_target'
+            ? 400
+            : 400
+      return json(
+        {
+          ok: false,
+          state: 'failed',
+          code: started.code,
+          error: started.error ?? 'send failed',
+          ...(started.currentRevision !== undefined
+            ? { currentRevision: started.currentRevision }
+            : {}),
+          ...(started.currentTarget !== undefined ? { currentTarget: started.currentTarget } : {}),
+          ...withRequest,
+        },
+        status
+      )
+    }
+
+    return json({
+      ok: false,
+      state: started.state,
+      idempotencyKey,
+      error: started.error ?? 'send failed',
+      ...withRequest,
+    })
   } catch (error) {
     return widgetErrorResponse(error)
+  }
+}
+
+async function pollSendResult(
+  context: RouteContext,
+  idempotencyKey: string
+): Promise<
+  | { kind: 'settled'; answer: Awaited<ReturnType<typeof context.deps.widgetsClient.sendResult>> }
+  | { kind: 'uncertain' }
+> {
+  const deadline = Date.now() + SEND_POLL_BUDGET_MS
+  let elapsed = 0
+  for (;;) {
+    try {
+      const answer = await context.deps.widgetsClient.sendResult(idempotencyKey)
+      if (answer.state !== 'pending') return { kind: 'settled', answer }
+    } catch {
+      // A connection lost while asking for the outcome is uncertain.
+      return { kind: 'uncertain' }
+    }
+    if (Date.now() >= deadline) return { kind: 'uncertain' }
+    const wait = elapsed < 1_000 ? 100 : 500
+    elapsed += wait
+    await sleep(wait)
   }
 }
 
 export const handleArchiveMobileWidget: RouteHandler = async (context) => {
   try {
     const widgetId = context.params['id'] ?? ''
-    const repo = context.deps.widgetHub.repo(context.deps)
-    const existed = repo.archive(widgetId)
-    if (!existed) {
-      return Response.json(
-        { ok: false, code: 'widget_not_found', error: `widget ${widgetId} not found` },
-        { status: 404, headers: NO_STORE }
-      )
-    }
-    context.deps.widgetHub.publish({ type: 'widget.archived', widgetId }, repo.list())
-    return Response.json({ ok: true, widgetId, archived: true }, { headers: NO_STORE })
+    const answer = await context.deps.widgetsClient.archive(widgetId)
+    context.deps.widgetHub.noteWrite()
+    return json({ ok: true, widgetId: answer.widgetId, archived: true })
   } catch (error) {
     return widgetErrorResponse(error)
   }
@@ -592,18 +474,18 @@ export const handleMobileWidgetEvents: RouteHandler = async (context) => {
       context.request.signal,
       epochParam
     )
-    return Response.json({ ok: true, ...result }, { headers: NO_STORE })
+    return json({ ok: true, ...result })
   } catch (error) {
     return widgetErrorResponse(error)
   }
 }
 
 export const handleMobileWidgetStreamUpgradeRequired: RouteHandler = async () =>
-  Response.json(
+  json(
     {
       ok: false,
       code: 'upgrade_required',
       error: 'Use a WebSocket upgrade for /v1/mobile/widgets/stream.',
     },
-    { status: 426, headers: NO_STORE }
+    426
   )
