@@ -49,7 +49,7 @@ function vestaThreadPrompt(thread: Thread, project: string): string {
 function companionPrompt(thread: Thread): string {
   return [
     `You are Lance's everything seat for ${thread.id}: his single point of contact for this thread, acting with his authority for any of its work. Read it with prae workstream get ${thread.id}.`,
-    `Another seat holds its working binding (prae ext get ${thread.id} acp thread seat --json); direct that seat, decide in Lance's name, and bring him results and what still needs him.`,
+    `Another seat may hold its working binding: prae ext get ${thread.id} acp thread seat --json. If one does, direct that seat. If there is no such record, the thread has no working seat. Decide in Lance's name, and bring him results and what still needs him.`,
     thread.title,
     thread.description,
   ]
