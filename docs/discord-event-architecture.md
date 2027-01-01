@@ -4,6 +4,8 @@ How ACP lifecycle telemetry becomes Discord embed cards, and how to add a card
 for a new event kind. First shipped by T-05245 (`job.dispatched` /
 `job.completed` → a fixed `#job-runs` channel).
 
+Work cards don't use this path; see [Work cards](#work-cards).
+
 ## Invariant
 
 The **system-events store is an immutable observer projection**, not authority.
@@ -20,31 +22,6 @@ The **system-events store is an immutable observer projection**, not authority.
 
 The former ACP jobs engine no longer emits lifecycle events. Its historical
 `job.*` events remain readable and the gateway keeps their renderer.
-
-`packages/acp-server/src/handlers/wrkq-event-emitter.ts` observes committed wrkq v2
-webhooks from `POST /v1/webhooks/wrkq` and appends recognized `wrkq.*` /
-`wrkf.*` lifecycle events. It is also observer-only: malformed recognized
-enrichment objects are rejected by the webhook parser before writes to system-events, duplicate system-events are suppressed by
-`canonicalEventId`, and append failure never changes the webhook response or
-wrkq/wrkf authority.
-
-The wrkq/wrkf system-event payload is a bounded renderer contract, not the raw
-producer blob. It preserves existing identity/context fields and may include:
-
-- `comment`: `id`, optional `author`, and sanitized/truncated `preview`.
-- `move`: `from_container_path` and `to_container_path`.
-- `archive`: compact prior state/path plus optional sanitized `reason`/`note`.
-- `changes`: for `state`, `title`, `labels`, `priority`, `due_at`, `start_at`,
-  `container_path`, `slug`, and `kind` only.
-- `workflow`: compact template/instance/state/transition/action/run metadata,
-  roles, next actions, blocked obligations, and checks.
-
-Control characters are stripped, whitespace is collapsed, preview/reason/note
-strings are capped at 240 characters, compact labels at 80 characters, and
-compact arrays at five items. Raw comment bodies, descriptions/specifications,
-workflow payloads, evidence, check output, and arbitrary nested producer data do
-not leave the system-events projection. Gateway-discord consumes only this
-system-event payload and must not read wrkq/wrkf authority stores, or interface bindings to enrich cards.
 
 ### 2. Store + HTTP (generic, reusable)
 
@@ -63,8 +40,7 @@ system-event payload and must not read wrkq/wrkf authority stores, or interface 
 ### 3. Render + egress (gateway-discord, embedded in acp-server)
 
 `packages/gateway-discord/src/job-runs.ts` (`buildJobRunCard`, pure event →
-embed, plus `JobRunFailureCardLimiter`), `work-activity.ts`
-(`buildWorkActivityCard`), and `lifecycle-cards.ts` (`resolveCardTarget` /
+embed, plus `JobRunFailureCardLimiter`) and `lifecycle-cards.ts` (`resolveCardTarget` /
 `pollSystemEventsOnce` / `runSystemEventsLoop`, started from `app.ts`):
 
 - Polls `GET /v1/admin/system-events?afterEventId=&limit=200&waitMs=60000` **globally** (no
@@ -77,10 +53,31 @@ embed, plus `JobRunFailureCardLimiter`), `work-activity.ts`
   read skips events that arrived during downtime. If the read fails, the
   gateway logs `gw.jobruns.prime_failed` and starts at `0`, so older cards
   can appear again.
-- Posts via the existing webhook manager to **one fixed channel per family**:
-  `job.*` goes to job-runs; recognized `wrkq.*` / `wrkf.*` goes to work-activity. The interface
-  binding store is **never** consulted — posting is global and unfiltered.
+- Posts `job.*` via the existing webhook manager to the fixed job-runs channel.
+  The interface binding store is **never** consulted — posting is global and unfiltered.
   Failures log `gw.system_events.post_failed` and are dropped.
+
+## Work cards
+
+`work-cards.ts` follows the Praesidium kernel's `task.events` source on
+`kernel.sock`, and `work-activity.ts` (`buildWorkCard`) renders each row.
+
+- **One event, one card.** `WORK_CARD_KINDS` lists the kinds requested. A
+  `task.updated` row with `workflow_event` makes one workflow card and no
+  "updated" card.
+- **Where the text comes from.** The row says what happened. wrkq's task read
+  gives the title, slug, path and labels as they are now. A purged task's row
+  describes itself.
+- **Position.** `work_card_positions` in the interface database holds
+  `{incarnation, seq}`, saved after each card is posted. A restart of ACP or the
+  kernel continues from it. A stop between posting and saving repeats one card.
+  With no saved position the follow starts at the newest event.
+- **After an outage.** Events more than an hour old are passed over and logged as
+  `gw.work_cards.too_old`. If the kernel no longer has the position, the follow
+  continues where the kernel can and logs `gw.work_cards.events_missed`.
+- **Failures.** A failed post or task read is tried again until the event is an
+  hour old. A card Discord refuses is logged as `gw.work_cards.post_failed` and
+  skipped.
 
 ## Config
 
@@ -90,7 +87,7 @@ Channel is **host config, not a binding**:
   `cfg/dev/_global/discord/job_runs_channel_id`. Unset disables job cards.
 - env `ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID` → Consul
   `cfg/dev/_global/discord/work_activity_channel_id`. Unset disables work cards.
-  The poll loop runs when either family has a destination.
+  The system-events poll loop runs only when job cards have a destination.
 - gateway-discord is **embedded in acp-server** (no separate process); restart
   with `acp server restart` by Mable primary. Discord secrets live in Consul
   (`cfg/dev/_global/discord/*`).
@@ -100,8 +97,7 @@ Channel is **host config, not a binding**:
 1. **Emit** the new event in acp-server at the layer that observes the committed
    transition; guard idempotency with `existsWithPayloadField` on a stable id.
 2. **Render**: extend the appropriate builder and `resolveCardTarget` family
-   dispatch. `buildJobRunCard` handles `job.*`; `buildWorkActivityCard` handles
-   recognized wrkq/wrkf lifecycle kinds. A new family can add a sibling builder
+   dispatch. `buildJobRunCard` handles `job.*`. A new family can add a sibling builder
    and channel config while reusing the global poll loop.
 3. **Test** (bun:test, mirror existing): store cursor/exists, emitter
    (emit-once + idempotent + optional fields), card builder shape, poll loop
@@ -114,7 +110,7 @@ Channel is **host config, not a binding**:
 ## Job card format
 
 The webhook uses `<agent> · jobs` as its username. The avatar and embed
-thumbnail use the cached profile image from `/admin/agents`, falling back to
+thumbnail use the picture in the kernel's `agent` record, falling back to
 DiceBear (`discord-output.ts` and `identity.ts`).
 
 Both cards show `Agent`, `Project` and `Task`. The renderer prefers

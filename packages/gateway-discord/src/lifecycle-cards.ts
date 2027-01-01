@@ -4,7 +4,6 @@ import {
   buildJobRunCard,
 } from './job-runs.js'
 import type { WebhookPayload, createWebhookManager } from './webhooks.js'
-import { buildWorkActivityCard, isWorkActivityKind } from './work-activity.js'
 
 import type { GatewayAcpClient } from './acp-client.js'
 import type { DiscordOutput } from './discord-output.js'
@@ -34,7 +33,6 @@ export class LifecycleCards {
       jobRunsPollMs: number
       output: Pick<DiscordOutput, 'avatarForAgent'>
       webhooks: ReturnType<typeof createWebhookManager>
-      workActivityChannelId: string | undefined
     }
   ) {}
 
@@ -75,23 +73,11 @@ export class LifecycleCards {
       }
       return { channelId: this.options.jobRunsChannelId, card }
     }
-    if (isWorkActivityKind(event.kind)) {
-      if (this.options.workActivityChannelId === undefined) {
-        return undefined
-      }
-      const card = buildWorkActivityCard(event)
-      return card === undefined
-        ? undefined
-        : { channelId: this.options.workActivityChannelId, card }
-    }
     return undefined
   }
 
   async pollSystemEventsOnce(waitMs = 0): Promise<number> {
-    if (
-      this.options.jobRunsChannelId === undefined &&
-      this.options.workActivityChannelId === undefined
-    ) {
+    if (this.options.jobRunsChannelId === undefined) {
       return 0
     }
     const cursor = this.systemEventsCursor ?? '0'
@@ -102,14 +88,12 @@ export class LifecycleCards {
 
     // Failure summaries for job windows that ended before this batch (flushed every poll, so a
     // summary never waits for the job's next failure).
-    if (this.options.jobRunsChannelId !== undefined) {
-      for (const card of this.options.jobRunFailureCardLimiter.takeSummaries(
-        this.options.output.avatarForAgent
-      )) {
-        await this.postLifecycleCard(this.options.jobRunsChannelId, card, {
-          kind: 'job.failure_summary',
-        })
-      }
+    for (const card of this.options.jobRunFailureCardLimiter.takeSummaries(
+      this.options.output.avatarForAgent
+    )) {
+      await this.postLifecycleCard(this.options.jobRunsChannelId, card, {
+        kind: 'job.failure_summary',
+      })
     }
 
     for (const event of payload.events) {
@@ -153,11 +137,7 @@ export class LifecycleCards {
 
   async runSystemEventsLoop(): Promise<void> {
     this.systemEventsAbort = new AbortController()
-    if (
-      this.options.jobRunsChannelId === undefined &&
-      this.options.workActivityChannelId === undefined
-    )
-      return
+    if (this.options.jobRunsChannelId === undefined) return
     while (!this.systemEventsLoopStopped) {
       try {
         await this.pollSystemEventsOnce(this.options.jobRunFailureCardLimiter.nextSummaryDelayMs())

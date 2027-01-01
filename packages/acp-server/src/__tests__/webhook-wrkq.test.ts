@@ -52,28 +52,9 @@ describe('POST /v1/webhooks/wrkq', () => {
     expect(adminStore.systemEvents.list()).toHaveLength(0)
   })
 
-  // T-05270: recognized event appends exactly one lifecycle system event.
-  test('recognized event and replay append one wrkq.* system event', async () => {
+  test('a task event → 204 and nothing recorded', async () => {
     const { adminStore, deps } = makeDeps()
     const res = await call(jsonRequest('POST', '/v1/webhooks/wrkq', payload), deps)
-    expect(res.status).toBe(204)
-    const duplicate = await call(jsonRequest('POST', '/v1/webhooks/wrkq', payload), deps)
-    expect(duplicate.status).toBe(204)
-    const rows = adminStore.systemEvents.list({ kind: 'wrkq.created' })
-    expect(rows).toHaveLength(1)
-    expect((rows[0]?.payload as Record<string, unknown>)['canonicalEventId']).toBe('wrkq:evt_7')
-  })
-
-  test('unknown event name → 204, no lifecycle system event', async () => {
-    const { adminStore, deps } = makeDeps()
-    const res = await call(
-      jsonRequest('POST', '/v1/webhooks/wrkq', {
-        ...payload,
-        event: 'snoozed',
-        event_id: 'evt_unknown',
-      }),
-      deps
-    )
     expect(res.status).toBe(204)
     expect(adminStore.systemEvents.list()).toHaveLength(0)
   })

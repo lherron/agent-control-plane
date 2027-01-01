@@ -1,6 +1,5 @@
 import type { DeliveryRequest, InterfaceSessionRef } from 'acp-core'
 import type { Client, Message } from 'discord.js'
-import { agentCatalogResponseSchema } from 'spaces-aspc-protocol/agent-inspection'
 import { createDiscordAttachments, fetchMediaAttachments } from './attachments.js'
 import { type BindingIndex, conversationRefToChannelId, threadRefToThreadId } from './bindings.js'
 import { classifyDiscordError, isDiscordRateLimit, isDiscordWebhookGone } from './discord-errors.js'
@@ -21,7 +20,6 @@ import {
   planFinalDeliveryWrite,
 } from './write-plan.js'
 
-import type { GatewayAcpClient } from './acp-client.js'
 import { canonicalSessionRefString } from './discord-session-ref.js'
 import { log } from './gateway-log.js'
 import type { PendingResponses } from './pending-responses.js'
@@ -56,37 +54,32 @@ function webhookIdentityPayload(identity: DiscordAgentMessageIdentity): {
 }
 
 export class DiscordOutput {
-  private readonly agentAvatarCache = new Map<string, string>()
+  private agentPictures: ReadonlyMap<string, string> = new Map()
   constructor(
     private readonly options: {
-      acp: Pick<GatewayAcpClient, 'fetchJson'>
       bindings: BindingIndex
       client: Client
       gatewayId: string
       maxChars: number
       pending: Pick<PendingResponses, 'placeholdersByRunId' | 'removePendingPlaceholder'>
       renderOptions: RenderOptions
+      /** The pictures the agents' profiles declare. Without it every picture is generated. */
+      readAgentPictures?: (() => Promise<ReadonlyMap<string, string>>) | undefined
       webhooks: ReturnType<typeof createWebhookManager>
       getRunState: SessionEventsManager['getRunState']
     }
   ) {}
 
-  avatarForAgent = (agentId: string): string =>
-    avatarFor(agentId, this.agentAvatarCache.get(agentId))
+  avatarForAgent = (agentId: string): string => avatarFor(agentId, this.agentPictures.get(agentId))
 
+  /** Keeps the pictures it has when the kernel can't answer. */
   async refreshAgentAvatars(): Promise<void> {
+    if (this.options.readAgentPictures === undefined) return
     try {
-      const catalog = agentCatalogResponseSchema.parse(
-        await this.options.acp.fetchJson('/admin/agents')
-      )
-      this.agentAvatarCache.clear()
-      for (const agent of catalog.agents) {
-        if (agent.avatarUrl !== undefined) this.agentAvatarCache.set(agent.agentId, agent.avatarUrl)
-      }
+      this.agentPictures = await this.options.readAgentPictures()
     } catch (error) {
-      this.agentAvatarCache.clear()
-      log.debug('gw.discord.agent_profile_avatar.unavailable', {
-        message: 'Using generated avatars because the agent catalog was unavailable',
+      log.warn('gw.discord.agent_pictures.unavailable', {
+        message: "Could not read the agents' pictures from the kernel",
         trace: { gatewayId: this.options.gatewayId },
         err: { message: error instanceof Error ? error.message : String(error) },
       })

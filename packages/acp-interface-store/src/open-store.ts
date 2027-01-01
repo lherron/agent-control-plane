@@ -13,6 +13,7 @@ import { LastDeliveryContextRepo } from './repos/last-delivery-context-repo.js'
 import { MessageSourceRepo } from './repos/message-source-repo.js'
 import { OutboundAttachmentRepo } from './repos/outbound-attachment-repo.js'
 import type { RepoContext } from './repos/shared.js'
+import { WorkCardPositionRepo } from './repos/work-card-position-repo.js'
 import Database, { type SqliteDatabase } from './sqlite.js'
 
 export interface OpenInterfaceStoreOptions {
@@ -31,6 +32,7 @@ export interface InterfaceStore {
   readonly deliveryTargets: DeliveryTargetResolver
   readonly messageSources: MessageSourceRepo
   readonly outboundAttachments: OutboundAttachmentRepo
+  readonly workCardPosition: WorkCardPositionRepo
   runInTransaction<T>(fn: (store: InterfaceStore) => T): T
   close(): void
 }
@@ -114,6 +116,13 @@ function initializeSchema(sqlite: SqliteDatabase): void {
     CREATE TABLE IF NOT EXISTS discord_ledger_projection_cursors (
       gateway_id TEXT PRIMARY KEY,
       high_water INTEGER NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS work_card_positions (
+      gateway_id TEXT PRIMARY KEY,
+      incarnation TEXT NOT NULL,
+      seq INTEGER NOT NULL,
       updated_at TEXT NOT NULL
     );
 
@@ -578,6 +587,7 @@ export function openInterfaceStore(options: OpenInterfaceStoreOptions): Interfac
     }),
     messageSources: new MessageSourceRepo(context),
     outboundAttachments: new OutboundAttachmentRepo(context),
+    workCardPosition: new WorkCardPositionRepo(context),
     runInTransaction<T>(fn: (activeStore: InterfaceStore) => T): T {
       return sqlite.transaction(() => fn(store))()
     },

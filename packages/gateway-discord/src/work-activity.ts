@@ -1,4 +1,5 @@
 import { avatarFor } from './identity.js'
+import type { TaskEventRow } from './kernel-stream.js'
 import {
   isTaskboardTaskId,
   taskboardTaskUrl,
@@ -7,40 +8,45 @@ import {
 import type { WebhookPayload } from './webhooks.js'
 
 /**
- * #work-activity lifecycle cards (T-05270).
+ * #work-activity cards, one for each wrkq task, comment or workflow event.
  *
- * Renders ACP `wrkq.*` (task) and `wrkf.*` (workflow) system events into Discord
- * embed cards. NON-AUTHORITATIVE observer egress: reads only the immutable
- * systemEvents projection, posts to one fixed channel, never reads wrkq/wrkf
- * authority stores or interface bindings, and a render/send failure cannot affect
- * task or workflow state.
+ * The event row says what happened. wrkq's task read supplies the title, slug,
+ * path and labels, so a card can show a newer title than the event had.
  *
- * Design: this is a high-volume firehose (every recognized transition), so the
- * card is a LEDGER LINE, not a poster — deliberately the opposite of the heavy
- * #job-runs card. Three independent visual channels, each doing one job:
- *   - color (accent bar) encodes STATE (the thing you scan for),
- *   - the from -> to ARROW in the title is the hero (you read the motion),
- *   - the leading GLYPH encodes the event family/verb.
- * No big thumbnail, no footer — the id already lives in the title.
+ * This is a high-volume channel, so a card is a ledger line: the accent colour is
+ * the state, the title's arrow is the change, and the glyph is the kind of event.
  */
 
-const WRKQ_PREFIX = 'wrkq.'
-const WRKF_PREFIX = 'wrkf.'
+/** The event kinds that have a card. Everything else in the stream is not requested. */
+export const WORK_CARD_KINDS = [
+  'task.created',
+  'task.copied',
+  'task.updated',
+  'task.restored',
+  'task.moved',
+  'task.archived',
+  'task.purged',
+  'comment.created',
+] as const
 
-/** True for the kinds this builder renders. */
-export function isWorkActivityKind(kind: string): boolean {
-  return kind.startsWith(WRKQ_PREFIX) || kind.startsWith(WRKF_PREFIX)
+/** What a card reads from the task itself. */
+export type WorkCardTask = {
+  id: string
+  slug: string
+  title: string
+  /** The task's own path: its container's path and its slug. */
+  path: string
+  labels: readonly string[]
 }
 
-export type WorkActivitySystemEvent = {
-  eventId: string
-  kind: string
-  projectId: string
-  occurredAt: string
-  payload: Record<string, unknown>
-}
+/** Payload keys that wrkq adds to an update; the rest name the fields it set. */
+const NOT_A_CHANGED_FIELD = new Set([
+  'campaign_uuid',
+  'container_uuid',
+  'state_from',
+  'workflow_event',
+])
 
-// Accent bar = STATE semantics. Greens/reds match #job-runs for family coherence.
 const COLOR_BY_STATE: Readonly<Record<string, number>> = {
   idea: 0x7c8595,
   draft: 0x7c8595,
@@ -52,329 +58,232 @@ const COLOR_BY_STATE: Readonly<Record<string, number>> = {
   archived: 0x4b5563,
   deleted: 0x4b5563,
 }
-const COLOR_NEUTRAL = 0x7c8595 // slate — exists / generic update
-const COLOR_COMMENT = 0xa78bfa // violet — communication, not state
+const COLOR_NEUTRAL = 0x7c8595 // slate: exists, or a generic update
+const COLOR_COMMENT = 0xa78bfa // violet: communication, not state
 const COLOR_MOVED = 0x8b9bb4 // slate-blue
-const COLOR_ARCHIVED = 0x4b5563 // dim — receding
-const COLOR_WF_ATTACHED = 0x14b8a6 // teal — engine engaged
+const COLOR_ARCHIVED = 0x4b5563 // dim: receding
+const COLOR_WORKFLOW = 0x14b8a6 // teal: engine engaged
 
 const EM_DASH = '—'
 const TITLE_MAX = 256
-const DESCRIPTION_MAX = 4096
+const TASK_TITLE_MAX = 180
 const FIELD_VALUE_MAX = 1024
-const FOOTER_MAX = 2048
 const LIST_VALUE_MAX = 220
+const LIST_ITEMS_MAX = 5
+
+type Fields = Record<string, unknown>
+type EmbedField = { name: string; value: string; inline: boolean }
+type Headline = { title: string; color: number; changed?: readonly string[] }
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+function asRecord(value: unknown): Fields | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Fields)
     : undefined
+}
+
+function parseRecord(value: unknown): Fields | undefined {
+  if (typeof value !== 'string') return asRecord(value)
+  try {
+    return asRecord(JSON.parse(value))
+  } catch {
+    return undefined
+  }
 }
 
 function truncate(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value
 }
 
-function asStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) {
-    return undefined
-  }
-  const strings = value.filter(
-    (item): item is string => typeof item === 'string' && item.length > 0
+function compactList(values: readonly string[]): string {
+  const visible = values.slice(0, LIST_ITEMS_MAX)
+  const more = values.length - visible.length
+  return truncate(`${visible.join(', ')}${more > 0 ? `, +${more}` : ''}`, LIST_VALUE_MAX)
+}
+
+/** "agent:cody" -> "cody". */
+function principalName(principalRef: string | undefined): string {
+  return principalRef?.slice(principalRef.indexOf(':') + 1) || 'system'
+}
+
+/** wrkq's own summary of a workflow state: "status", "status:phase" or "status:phase:outcome". */
+function workflowState(value: unknown): string {
+  const state = asRecord(value)
+  return (
+    [state?.['status'], state?.['phase'], state?.['outcome']]
+      .filter((part) => asString(part) !== undefined)
+      .join(':') || EM_DASH
   )
-  return strings.length > 0 ? strings : undefined
 }
 
-function oneLine(value: string): string {
-  return value.replace(/\s+/g, ' ').trim()
+/** "fitkit-standup@3", read from the workflow copy in the task's meta. */
+function workflowTemplate(payload: Fields): string | undefined {
+  const workflow = asRecord(parseRecord(payload['meta'])?.['workflow'])
+  const template = asRecord(workflow?.['template'])
+  const id = asString(template?.['id'])
+  const version = template?.['version']
+  return id !== undefined && version !== undefined ? `${id}@${version}` : id
 }
 
-function compactList(values: string[] | undefined, maxItems = 5): string | undefined {
-  if (values === undefined || values.length === 0) {
-    return undefined
-  }
-  const visible = values.slice(0, maxItems)
-  const suffix = values.length > visible.length ? `, +${values.length - visible.length}` : ''
-  return truncate(`${visible.join(', ')}${suffix}`, LIST_VALUE_MAX)
+function changedFields(payload: Fields): string[] {
+  return Object.keys(payload)
+    .filter((key) => !NOT_A_CHANGED_FIELD.has(key))
+    .sort()
 }
 
-type EmbedField = { name: string; value: string; inline: boolean }
-
-function inlineField(name: string, value: string | undefined): EmbedField | undefined {
-  if (value === undefined || value.length === 0) {
-    return undefined
-  }
-  return { name, value: truncate(value, FIELD_VALUE_MAX), inline: true }
-}
-
-function blockField(name: string, value: string | undefined): EmbedField | undefined {
-  if (value === undefined || value.length === 0) {
-    return undefined
-  }
-  return { name, value: truncate(value, FIELD_VALUE_MAX), inline: false }
-}
-
-function pushDefined<T>(target: T[], value: T | undefined): void {
-  if (value !== undefined) {
-    target.push(value)
-  }
-}
-
-/** "agent:cody" -> "cody"; "system" -> "system". Used for label + avatar seed. */
-function actorSlug(actor: string | undefined): string | undefined {
-  if (actor === undefined) {
-    return undefined
-  }
-  const idx = actor.indexOf(':')
-  return idx === -1 ? actor : actor.slice(idx + 1)
-}
-
-/** Compact "T-id slug" subject suffix for the title. */
-function subjectSuffix(payload: Record<string, unknown>): string {
-  const ticket = asString(payload['ticket_id'])
-  const slug = asString(payload['slug'])
-  if (ticket !== undefined && slug !== undefined) {
-    return `${ticket} ${slug}`
-  }
-  return ticket ?? slug ?? EM_DASH
-}
-
-function changedFields(payload: Record<string, unknown>): string | undefined {
-  const direct = compactList(asStringArray(payload['changed']))
-  if (direct !== undefined) {
-    return direct
-  }
-  const changes = asRecord(payload['changes'])
-  if (changes === undefined) {
-    return undefined
-  }
-  return compactList(Object.keys(changes).filter((key) => key.length > 0))
-}
-
-function sourceIdentity(payload: Record<string, unknown>): string | undefined {
-  const canonical = asString(payload['canonicalEventId'])
-  if (canonical !== undefined) {
-    return canonical
-  }
-  const source = asString(payload['source'])
-  const sourceEventId = asString(payload['sourceEventId'])
-  if (source !== undefined && sourceEventId !== undefined) {
-    return `${source}:${sourceEventId}`
-  }
-  return undefined
-}
-
-/** Workflow state summary: "status:phase" or just "status". */
-function workflowStateSummary(value: unknown): string | undefined {
-  const direct = asString(value)
-  if (direct !== undefined) {
-    return direct
-  }
-  const record = asRecord(value)
-  if (record === undefined) {
-    return undefined
-  }
-  const status = asString(record['status'])
-  const phase = asString(record['phase'])
-  if (status === undefined) {
-    return undefined
-  }
-  return phase !== undefined ? `${status}:${phase}` : status
-}
-
-type Rendered = { glyph: string; title: string; color: number }
-
-function renderWrkq(kind: string, payload: Record<string, unknown>): Rendered | undefined {
-  const suffix = subjectSuffix(payload)
-  const transition = asRecord(payload['transition'])
-  const toState = asString(transition?.['to']) ?? asString(payload['state'])
-  const fromState = asString(transition?.['from'])
-
+function taskHeadline(kind: string, payload: Fields, subject: string): Headline | undefined {
   switch (kind) {
-    case 'wrkq.created':
-      return { glyph: '✦', title: `✦ created · ${suffix}`, color: COLOR_NEUTRAL }
-    case 'wrkq.updated': {
-      // State transitions render the arrow as the hero; other field updates fall
-      // back to a neutral "updated" line listing what changed.
-      if (fromState !== undefined && toState !== undefined) {
-        return {
-          glyph: '◆',
-          title: `◆ ${fromState} → ${toState} · ${suffix}`,
-          color: COLOR_BY_STATE[toState] ?? COLOR_NEUTRAL,
-        }
+    case 'task.created':
+      return {
+        title: `✦ created · ${subject}`,
+        color: COLOR_NEUTRAL,
+        changed: changedFields(payload),
       }
-      return { glyph: '◆', title: `◆ updated · ${suffix}`, color: COLOR_NEUTRAL }
+    case 'task.copied':
+      return { title: `✦ created · ${subject}`, color: COLOR_NEUTRAL, changed: ['source_uuid'] }
+    case 'task.updated': {
+      const from = asString(payload['state_from'])
+      const to = asString(payload['state'])
+      const changed = changedFields(payload)
+      return from !== undefined && to !== undefined
+        ? {
+            title: `◆ ${from} → ${to} · ${subject}`,
+            color: COLOR_BY_STATE[to] ?? COLOR_NEUTRAL,
+            changed,
+          }
+        : { title: `◆ updated · ${subject}`, color: COLOR_NEUTRAL, changed }
     }
-    case 'wrkq.moved':
-      return { glyph: '⇄', title: `⇄ moved · ${suffix}`, color: COLOR_MOVED }
-    case 'wrkq.archived':
-      return { glyph: '▽', title: `▽ archived · ${suffix}`, color: COLOR_ARCHIVED }
-    case 'wrkq.purged':
-      return { glyph: '⌫', title: `⌫ purged · ${suffix}`, color: COLOR_ARCHIVED }
-    case 'wrkq.comment_added':
-      return { glyph: '❝', title: `❝ comment · ${suffix}`, color: COLOR_COMMENT }
+    case 'task.restored': {
+      const to = asString(payload['target_state']) ?? EM_DASH
+      return {
+        title: `◆ restored → ${to} · ${subject}`,
+        color: COLOR_BY_STATE[to] ?? COLOR_NEUTRAL,
+      }
+    }
+    case 'task.moved':
+      return {
+        title: `⇄ moved · ${subject}`,
+        color: COLOR_MOVED,
+        changed: [
+          'container_path',
+          'project_uuid',
+          ...(payload['old_slug'] !== undefined ? ['slug'] : []),
+        ],
+      }
+    case 'task.archived':
+      return {
+        title: `▽ archived · ${subject}`,
+        color: COLOR_ARCHIVED,
+        changed: ['archived_at', 'state'],
+      }
+    case 'task.purged':
+      // A subtask purged with its parent has never had a card of its own.
+      return payload['cascadeRootTaskUuid'] === undefined
+        ? { title: `⌫ purged · ${subject}`, color: COLOR_ARCHIVED }
+        : undefined
+    case 'comment.created':
+      return { title: `❝ comment · ${subject}`, color: COLOR_COMMENT }
     default:
       return undefined
   }
 }
 
-function buildWrkqFields(payload: Record<string, unknown>): EmbedField[] {
-  const fields: EmbedField[] = []
-  pushDefined(fields, blockField('Task', truncate(oneLine(asString(payload['title']) ?? ''), 180)))
-  pushDefined(fields, inlineField('Path', asString(payload['container_path'])))
-  pushDefined(fields, inlineField('Changed', changedFields(payload)))
-  pushDefined(fields, inlineField('Labels', compactList(asStringArray(payload['labels']))))
-  return fields
-}
-
-function taskIdFromPayload(payload: Record<string, unknown>): string | undefined {
-  return asString(payload['ticket_id'])
-}
-
-function projectIdFromPayload(
-  payload: Record<string, unknown>,
-  fallbackProjectId: string
-): string | undefined {
-  return asString(payload['projectId']) ?? asString(payload['project_id']) ?? fallbackProjectId
-}
-
-function appendTaskboardLinks(
-  fields: EmbedField[],
-  payload: Record<string, unknown>,
-  fallbackProjectId: string
-): void {
-  const taskId = taskIdFromPayload(payload)
-  const projectId = projectIdFromPayload(payload, fallbackProjectId)
-  if (taskId === undefined || !isTaskboardTaskId(taskId)) {
-    return
-  }
-  if (projectId !== undefined) {
-    pushDefined(
-      fields,
-      inlineField('Taskboard', `[Open task](${taskboardTaskUrl(projectId, taskId)})`)
-    )
-  }
-  pushDefined(fields, inlineField('Terminal', `[Focus](${taskboardTerminalFocusUrl(taskId)})`))
-}
-
-function renderWrkf(kind: string, payload: Record<string, unknown>): Rendered | undefined {
-  const suffix = subjectSuffix(payload)
-  const workflow = asRecord(payload['workflow'])
-
-  if (kind === 'wrkf.workflow_attached') {
-    const template = asString(workflow?.['template'])
-    const titleSuffix = template !== undefined ? `${suffix} [${template}]` : suffix
-    return { glyph: '⚙', title: `⚙ workflow attached · ${titleSuffix}`, color: COLOR_WF_ATTACHED }
-  }
-
-  if (kind === 'wrkf.workflow_transitioned') {
-    const transition = asRecord(payload['transition'])
-    const from =
-      asString(transition?.['from']) ?? workflowStateSummary(workflow?.['from']) ?? EM_DASH
-    const to = asString(transition?.['to']) ?? workflowStateSummary(workflow?.['to']) ?? EM_DASH
-    const outcome = asString(workflow?.['outcome'])
-    const toStatus = to.includes(':') ? to.slice(0, to.indexOf(':')) : to
-    const titleSuffix = outcome !== undefined ? `${suffix} (${outcome})` : suffix
-    return {
-      glyph: '⟶',
-      title: `⟶ ${from} → ${to} · ${titleSuffix}`,
-      color: COLOR_BY_STATE[toStatus] ?? COLOR_WF_ATTACHED,
+function workflowHeadline(
+  step: Fields,
+  template: string | undefined,
+  subject: string
+): Headline | undefined {
+  switch (step['type']) {
+    case 'workflow.attached':
+      return {
+        title: `⚙ workflow attached · ${subject}${template ? ` [${template}]` : ''}`,
+        color: COLOR_WORKFLOW,
+      }
+    case 'workflow.transitioned': {
+      const outcome = asString(step['outcome'])
+      const status = asString(asRecord(step['to'])?.['status']) ?? ''
+      return {
+        title: `⟶ ${workflowState(step['from'])} → ${workflowState(step['to'])} · ${subject}${outcome ? ` (${outcome})` : ''}`,
+        color: COLOR_BY_STATE[status] ?? COLOR_WORKFLOW,
+      }
     }
+    default:
+      return undefined
   }
-
-  return undefined
 }
 
-function workflowId(workflow: Record<string, unknown> | undefined): string | undefined {
-  return asString(workflow?.['instance_id']) ?? asString(workflow?.['instanceId'])
-}
-
-function workflowTemplate(workflow: Record<string, unknown> | undefined): string | undefined {
-  return (
-    asString(workflow?.['template']) ??
-    asString(workflow?.['template_id']) ??
-    asString(workflow?.['templateId'])
-  )
-}
-
-function buildWrkfFields(
-  kind: string,
-  payload: Record<string, unknown>,
-  runId: string | undefined,
-  fallbackProjectId: string
-): EmbedField[] {
-  const fields: EmbedField[] = []
-  const workflow = asRecord(payload['workflow'])
-  pushDefined(fields, inlineField('Workflow', workflowId(workflow)))
-  pushDefined(fields, inlineField('Template', workflowTemplate(workflow)))
-  if (kind === 'wrkf.workflow_transitioned') {
-    pushDefined(fields, inlineField('Transition', asString(workflow?.['transition'])))
-    pushDefined(fields, inlineField('Outcome', asString(workflow?.['outcome'])))
-  }
-  pushDefined(fields, inlineField('Run', runId))
-  appendTaskboardLinks(fields, payload, fallbackProjectId)
-  return fields
+/** True when the card needs wrkq's task read. A purged task's row describes itself. */
+export function workCardNeedsTask(row: TaskEventRow): boolean {
+  return row.kind !== 'task.purged' && row.taskId !== undefined
 }
 
 /**
- * Build the Discord webhook payload (embed card + system identity) for a
- * wrkq/wrkf lifecycle event. Returns undefined for unrelated kinds so the caller
- * can skip them. Pure: event -> card, no I/O.
+ * Build one event's card, or undefined when the event has none. `task` is absent
+ * when the task has been purged since the event.
  */
-export function buildWorkActivityCard(event: WorkActivitySystemEvent): WebhookPayload | undefined {
-  if (!isWorkActivityKind(event.kind)) {
-    return undefined
-  }
-  const payload = event.payload
-  const family = event.kind.startsWith(WRKF_PREFIX) ? 'wrkf' : 'wrkq'
+export function buildWorkCard(
+  row: TaskEventRow,
+  task: WorkCardTask | undefined,
+  avatarForAgent: (agentId: string) => string = avatarFor
+): WebhookPayload | undefined {
+  const { payload } = row
+  const taskId = task?.id ?? row.taskId ?? asString(payload['id'])
+  // A comment on a container, not on a task.
+  if (row.kind === 'comment.created' && taskId === undefined) return undefined
 
-  const rendered =
-    family === 'wrkf' ? renderWrkf(event.kind, payload) : renderWrkq(event.kind, payload)
-  if (rendered === undefined) {
-    return undefined
-  }
+  const slug = task?.slug ?? asString(payload['slug'])
+  const subject = [taskId, slug].filter((part) => part !== undefined).join(' ') || EM_DASH
+  const step = asRecord(payload['workflow_event'])
+  const template = step === undefined ? undefined : workflowTemplate(payload)
+  const headline =
+    step === undefined
+      ? taskHeadline(row.kind, payload, subject)
+      : workflowHeadline(step, template, subject)
+  if (headline === undefined) return undefined
 
-  const origin = asRecord(payload['origin'])
-  const actor = actorSlug(asString(origin?.['actor'])) ?? 'system'
-  const via = asString(origin?.['via'])
-  const runId = asString(origin?.['run_id'])
-  const fields =
-    family === 'wrkf'
-      ? buildWrkfFields(event.kind, payload, runId, event.projectId)
-      : buildWrkqFields(payload)
-  if (family === 'wrkq') {
-    appendTaskboardLinks(fields, payload, event.projectId)
-  }
-  const identity = sourceIdentity(payload)
-
-  // De-emphasized one-line subtitle: who did it, via what.
-  const subtitleParts = [`by ${actor}`]
-  if (via !== undefined) {
-    subtitleParts.push(via)
-  }
-  if (family === 'wrkf' && runId !== undefined) {
-    subtitleParts.push(`run ${runId}`)
-  }
-  const description = truncate(`-# ${subtitleParts.join(' · ')}`, DESCRIPTION_MAX)
-
-  const embed = {
-    title: truncate(rendered.title, TITLE_MAX),
-    description,
-    color: rendered.color,
-    ...(fields.length > 0 ? { fields } : {}),
-    ...(identity !== undefined
-      ? { footer: { text: truncate(`event ${identity}`, FOOTER_MAX) } }
-      : {}),
-    timestamp: event.occurredAt,
+  const containerPath =
+    task?.path.split('/').slice(0, -1).join('/') ?? asString(payload['container_path'])
+  const fields: EmbedField[] = []
+  const add = (name: string, value: string | undefined, inline = true) => {
+    if (value) fields.push({ name, value: truncate(value, FIELD_VALUE_MAX), inline })
   }
 
+  if (step === undefined) {
+    const title = (task?.title ?? asString(payload['title']) ?? '').replace(/\s+/g, ' ').trim()
+    add('Task', truncate(title, TASK_TITLE_MAX), false)
+    add('Path', containerPath)
+    add('Changed', compactList(headline.changed ?? []))
+    add('Labels', compactList(task?.labels ?? []))
+  } else {
+    add('Workflow', asString(step['instance_id']))
+    if (step['type'] === 'workflow.attached') add('Template', template)
+    add('Transition', asString(step['transition']))
+    add('Outcome', asString(step['outcome']))
+  }
+  if (taskId !== undefined && isTaskboardTaskId(taskId)) {
+    const project = containerPath?.split('/')[0]
+    if (project) add('Taskboard', `[Open task](${taskboardTaskUrl(project, taskId)})`)
+    add('Terminal', `[Focus](${taskboardTerminalFocusUrl(taskId)})`)
+  }
+
+  // Workflow steps belong to the engine, whoever's call moved it.
+  const actor = step === undefined ? principalName(row.principalRef) : 'system'
+  const eventId = step === undefined ? `evt_${row.eventId}` : asString(step['event_id'])
   return {
-    username: `${actor} · ${family}`,
-    avatar_url: avatarFor(actor),
-    embeds: [embed],
+    username: `${actor} · ${step === undefined ? 'wrkq' : 'wrkf'}`,
+    avatar_url: avatarForAgent(actor),
+    embeds: [
+      {
+        title: truncate(headline.title, TITLE_MAX),
+        description: `-# by ${actor}`,
+        color: headline.color,
+        ...(fields.length > 0 ? { fields } : {}),
+        footer: { text: `event wrkq:${eventId}` },
+        timestamp: row.timestamp,
+      },
+    ],
   }
 }

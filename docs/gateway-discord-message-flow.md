@@ -119,9 +119,11 @@ Dispatch by kind:
   `job.*` events since its jobs runtime was retired (7591fe4; kernel
   schedules and event hooks own automation), so this branch renders only
   events appended through `POST /v1/admin/system-events`.
-- `wrkq.*` / `wrkf.*` → the fixed `#work-activity` channel
-  (`ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID`), rendered by
-  `buildWorkActivityCard` (`work-activity.ts`).
+
+Cards in the fixed `#work-activity` channel (`ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID`)
+don't use system events. `work-cards.ts` follows the kernel's `task.events` source
+and saves its position after each card; see
+[Work cards](discord-event-architecture.md#work-cards).
 
 Both channels come from host config. Lifecycle cards bypass the binding
 store. On startup, `primeSystemEventsCursor` normally uses the highest

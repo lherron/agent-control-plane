@@ -1,7 +1,8 @@
 import { openSync, readFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
-import { dirname } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { createClient } from '@wrkq/client'
@@ -482,8 +483,7 @@ async function resolveJobRunsChannelId(
   return consulKvGet(key)
 }
 
-/** Resolve the fixed #work-activity channel id for wrkq.* / wrkf.* lifecycle
- * cards (T-05270). Env wins over Consul; unset returns undefined so only those
+/** Resolve the fixed #work-activity channel id for wrkq's task event cards (T-05270). Env wins over Consul; unset returns undefined so only those
  * cards stay off (job-runs is unaffected). Host config — no channel-name lookup. */
 async function resolveWorkActivityChannelId(
   env: NodeJS.ProcessEnv = process.env
@@ -535,6 +535,9 @@ async function startGatewayInProcess(
     deliveryIdleMs: envNumber(['ACP_DELIVERY_IDLE_MS'], DEFAULT_DELIVERY_IDLE_MS),
     ...(jobRunsChannelId !== undefined ? { jobRunsChannelId } : {}),
     ...(workActivityChannelId !== undefined ? { workActivityChannelId } : {}),
+    kernelSocketPath:
+      optionalEnvValue(env, 'PRAESIDIUM_KERNEL_SOCKET') ??
+      join(homedir(), 'praesidium/var/run/praesidium/kernel.sock'),
     ...(controlPlaneChannelId !== undefined ? { controlPlaneChannelId } : {}),
     maxDeliveryAttempts: envNumber(
       ['ACP_DISCORD_LEDGER_MAX_DELIVERY_ATTEMPTS'],

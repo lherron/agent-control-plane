@@ -3,7 +3,6 @@ import type { DeliveryRequest } from 'acp-core'
 import { withWiredServer } from '../../../acp-server/test/fixtures/wired-server.js'
 import { GatewayDiscordApp } from '../app.js'
 import {
-  CODY_PROFILE,
   codyDelivery,
   codyTaskBinding,
   createAcpFetch,
@@ -11,6 +10,7 @@ import {
   inboundChannelMessage,
 } from './app-acp-fixture.test.js'
 import { FakeChannel, createClient } from './app-discord-fixture.test.js'
+import { startFakeKernel } from './fake-kernel.js'
 
 /** Register in the parent suite to retain the original test identities and order. */
 export function registerWebhookDeliveryTests(): void {
@@ -93,7 +93,6 @@ export function registerWebhookDeliveryTests(): void {
     const channel = new FakeChannel('chan_profile_avatar')
     const client = createClient(channel)
     const acp = createAcpFetch({
-      agents: [CODY_PROFILE],
       deliveries: [
         codyDelivery(channel.id, {
           sessionRef: { scopeRef: 'agent:cody:project:agent-spaces', laneRef: 'main' },
@@ -102,7 +101,9 @@ export function registerWebhookDeliveryTests(): void {
       ],
     })
 
+    const kernel = await startFakeKernel({ pictures: { cody: 'https://example.com/cody.png' } })
     const app = new GatewayDiscordApp({
+      kernelSocketPath: kernel.socketPath,
       acpBaseUrl: 'http://acp.test',
       gatewayId: 'discord_prod',
       client: client as never,
@@ -110,6 +111,7 @@ export function registerWebhookDeliveryTests(): void {
     })
 
     await app.refreshBindings()
+    await kernel.stop()
     await app.pollDeliveriesOnce()
 
     const webhook = [...channel.webhooks.values()].find((w) => w.name === 'agent-pulpit')
@@ -193,11 +195,12 @@ export function registerWebhookDeliveryTests(): void {
     const client = createClient(channel)
     const acp = createAcpFetch({
       bindings: [codyTaskBinding(channel.id)],
-      agents: [CODY_PROFILE],
       interfaceMessageResponse: { inputAttemptId: 'ia_placeholder', runId: 'run_placeholder' },
     })
 
+    const kernel = await startFakeKernel({ pictures: { cody: 'https://example.com/cody.png' } })
     const app = new GatewayDiscordApp({
+      kernelSocketPath: kernel.socketPath,
       acpBaseUrl: 'http://acp.test',
       gatewayId: 'discord_prod',
       client: client as never,
@@ -206,6 +209,7 @@ export function registerWebhookDeliveryTests(): void {
     })
 
     await app.refreshBindings()
+    await kernel.stop()
     await app.handleMessageCreate(
       inboundChannelMessage({
         id: 'incoming_placeholder',

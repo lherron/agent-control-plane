@@ -92,7 +92,9 @@ taking precedence over Consul so a local override never needs a KV write:
   job-lifecycle Discord egress.
 - `#work-activity` channel: `ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID` env, else
   the equivalent `cfg/dev/_global/discord/work_activity_channel_id` Consul
-  key. Unset disables only that egress.
+  key. Unset disables only that egress. The cards come from the kernel's
+  `task.events` source on `PRAESIDIUM_KERNEL_SOCKET` (default
+  `~/praesidium/var/run/praesidium/kernel.sock`).
 - Virtu test-bot token (for scripted Discord testing, not production):
   `cfg/dev/_global/discord/virtu_bot_token`, read directly by
   `scripts/virtu-send.sh`.
@@ -232,8 +234,9 @@ For retained ACP job data, see [ACP job history](/docs/agent-control-plane/retai
 
 ## wrkq webhook
 
-wrkq posts task and workflow events to `POST /v1/webhooks/wrkq`, which feeds the
-Discord work-activity cards. The route answers 400 to any other event family, so the
+wrkq posts task and workflow events to `POST /v1/webhooks/wrkq`. ACP accepts them
+and does nothing with them: Discord's work cards follow the kernel instead. The route
+stays until the subscription is removed. It answers 400 to any other event family, so the
 subscription on wrkq's root container is narrowed:
 
 ```bash

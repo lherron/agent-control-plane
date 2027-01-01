@@ -38,10 +38,12 @@ import { type DashboardSnapshotFetcher, fetchDashboardSnapshotViaWebSocket } fro
 import { DiscordIngress } from './discord-ingress.js'
 import { DiscordOutput } from './discord-output.js'
 import { log } from './gateway-log.js'
+import { readAgentPictures } from './kernel-stream.js'
 import { LedgerResponses } from './ledger-responses.js'
 import { LifecycleCards } from './lifecycle-cards.js'
 import { LiveProgress } from './live-progress.js'
 import { PendingResponses } from './pending-responses.js'
+import { WorkCards } from './work-cards.js'
 type FetchLike = typeof fetch
 type DiscordReactionUser = User | PartialUser
 type DiscordReaction = MessageReaction | PartialMessageReaction
@@ -70,10 +72,12 @@ export type GatewayDiscordAppOptions = {
   jobRunsPollMs?: number | undefined
   /** Bounds failed job.completed cards per job (T-10005); injectable for tests. */
   jobRunFailureCardLimiter?: JobRunFailureCardLimiter | undefined
-  /** When set, post wrkq.* / wrkf.* lifecycle cards to this fixed Discord channel
-   * (the #work-activity egress, T-05270). Unset disables only those cards; the
-   * shared system-events poll loop still runs if jobRunsChannelId is set. */
+  /** When set, post a card for each wrkq task event to this fixed Discord channel.
+   * Needs `kernelSocketPath` and `ledgerHumanEgress`, which hold the events, the
+   * tasks and the saved position. */
   workActivityChannelId?: string | undefined
+  /** The Praesidium kernel: wrkq's task events and the agents' pictures. */
+  kernelSocketPath?: string | undefined
   /** When set, mirror all wrkq room envelopes into this fixed channel root. */
   controlPlaneChannelId?: string | undefined
   maxDeliveryAttempts?: number | undefined
@@ -131,7 +135,7 @@ export class GatewayDiscordApp {
   private deliveryLoopAbort = new AbortController()
   private deliveryCursor: string | undefined
   private readonly jobRunsChannelId?: string | undefined
-  private readonly workActivityChannelId?: string | undefined
+  private readonly workCards?: WorkCards | undefined
   private ledgerHumanEgressLoopPromise: Promise<void> | undefined
   private ledgerHumanEgressLoopStopped = false
   private ledgerHumanEgressAbort = new AbortController()
@@ -184,10 +188,6 @@ export class GatewayDiscordApp {
     const jobRunsPollMs = options.jobRunsPollMs ?? this.deliveryPollMs
     const jobRunFailureCardLimiter =
       options.jobRunFailureCardLimiter ?? new JobRunFailureCardLimiter()
-    this.workActivityChannelId =
-      options.workActivityChannelId !== undefined && options.workActivityChannelId.trim().length > 0
-        ? options.workActivityChannelId.trim()
-        : undefined
     this.discordToken = options.discordToken
     this.createdClient = options.client === undefined
     const webhooks = createWebhookManager({
@@ -208,8 +208,8 @@ export class GatewayDiscordApp {
         this.ledger.retireLedgerInFlight(inFlight, reason, options),
       typingRefreshMs: typingRefreshMs,
     })
+    const { kernelSocketPath } = options
     this.output = new DiscordOutput({
-      acp: this.acp,
       bindings: this.bindings,
       client: this.client,
       gatewayId: this.gatewayId,
@@ -218,6 +218,8 @@ export class GatewayDiscordApp {
       maxChars: maxChars,
       pending: this.pending,
       renderOptions: renderOptions,
+      readAgentPictures:
+        kernelSocketPath === undefined ? undefined : () => readAgentPictures(kernelSocketPath),
       webhooks: webhooks,
     })
     this.live = new LiveProgress({
@@ -250,8 +252,21 @@ export class GatewayDiscordApp {
       jobRunsPollMs: jobRunsPollMs,
       output: this.output,
       webhooks: webhooks,
-      workActivityChannelId: this.workActivityChannelId,
     })
+    const workActivityChannelId = options.workActivityChannelId?.trim()
+    const ledger = options.ledgerHumanEgress
+    if (workActivityChannelId && kernelSocketPath !== undefined && ledger !== undefined) {
+      this.workCards = new WorkCards({
+        socketPath: kernelSocketPath,
+        position: {
+          get: () => ledger.store.workCardPosition.get(this.gatewayId),
+          save: (position) => ledger.store.workCardPosition.save(this.gatewayId, position),
+        },
+        readTask: (task) => ledger.client.wrkq.task.show({ task }),
+        post: (card) => webhooks.send(workActivityChannelId, card),
+        avatarForAgent: this.output.avatarForAgent,
+      })
+    }
     this.ledgerCommitWaker = options.ledgerHumanEgress?.commitWaker
     this.ledgerHumanEgress =
       options.ledgerHumanEgress === undefined
@@ -364,8 +379,9 @@ export class GatewayDiscordApp {
       this.ledgerHumanEgressLoopPromise = this.runLedgerHumanEgressLoop()
     }
 
-    if (this.jobRunsChannelId !== undefined || this.workActivityChannelId !== undefined) {
-      // One global system-events loop feeds every configured lifecycle channel.
+    this.workCards?.start()
+
+    if (this.jobRunsChannelId !== undefined) {
       // Prime the cursor to the current tail so a (re)start never floods a channel
       // with historical cards. Best-effort: events that occurred while the gateway
       // was down are skipped.
@@ -377,7 +393,6 @@ export class GatewayDiscordApp {
         trace: { gatewayId: this.gatewayId },
         data: {
           jobRunsChannelId: this.jobRunsChannelId,
-          workActivityChannelId: this.workActivityChannelId,
           fromEventId: this.lifecycle.systemEventsCursor,
         },
       })
@@ -404,6 +419,8 @@ export class GatewayDiscordApp {
       await this.deliveryLoopPromise
       this.deliveryLoopPromise = undefined
     }
+
+    await this.workCards?.stop()
 
     if (this.lifecycle.systemEventsLoopPromise) {
       await this.lifecycle.systemEventsLoopPromise

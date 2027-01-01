@@ -14,25 +14,13 @@ export type CapturedInterfaceMessage = {
   attachments?: Array<Record<string, unknown>>
 }
 
-export const CODY_PROFILE = {
-  agentId: 'cody',
-  displayName: 'Cody',
-  role: null,
-  avatarUrl: 'https://example.com/cody.png',
-  sourceAvailability: { profile: true, soul: true, contextTemplate: false },
-  diagnostics: [],
-  warningCount: 0,
-  errorCount: 0,
-}
-
 /**
- * ACP boundary fake for the delivery and ingress paths: serves bindings, the
- * agent catalog, the delivery stream (drained once) with ack/fail, and a fixed
+ * ACP boundary fake for the delivery and ingress paths: serves bindings,
+ * the delivery stream (drained once) with ack/fail, and a fixed
  * ingress response. Every outbound path is recorded.
  */
 export function createAcpFetch(input: {
   bindings?: unknown[] | undefined
-  agents?: unknown[] | undefined
   deliveries?: unknown[] | undefined
   interfaceMessageResponse?: Record<string, unknown> | undefined
 }) {
@@ -43,9 +31,6 @@ export function createAcpFetch(input: {
     paths.push(url.pathname)
     if (url.pathname === '/v1/interface/bindings') {
       return Response.json({ bindings: input.bindings ?? [] })
-    }
-    if (url.pathname === '/admin/agents') {
-      return Response.json({ projectId: null, contexts: {}, agents: input.agents ?? [] })
     }
     if (url.pathname === '/v1/gateway/discord_prod/deliveries/stream') {
       await waitForFakePage(request, () => deliveries.length > 0)
