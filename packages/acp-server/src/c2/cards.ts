@@ -27,13 +27,16 @@ export interface CardActions {
   ledgerHead(): Promise<number>
 }
 
-type ThreadCardView = 'detail' | 'drawer'
+type ThreadCardView = 'detail' | 'drawer' | 'list'
 /** How long a screen waits for its cards before it shows without them. */
-const DISPLAY_MS = { detail: 800, drawer: 3_000 }
+const DISPLAY_MS = { list: 175, detail: 800, drawer: 3_000 }
 /** The part of that kept for reading again once an action has reached the module. */
 const READ_AGAIN_MS = 100
 
-type ThreadCardsResult = { wire: 2; status: ThreadCards['status']; entries: WireEntry[] }
+type ThreadCardsResult = {
+  cards: { wire: 2; status: ThreadCards['status']; entries: WireEntry[] }
+  questions: number
+}
 
 function attach(
   config: AcpC2Config,
@@ -79,14 +82,21 @@ function attach(
     return before && (await snapshots.caughtUp(deadline - READ_AGAIN_MS)) ? read() : result
   }
 
+  /** The module's last count per thread, so a thread keeps its mark while the module is away. */
+  const questions = new Map<string, number>()
   async function readThreads(ids: string[], view: ThreadCardView) {
     const deadline = Date.now() + DISPLAY_MS[view]
     try {
-      return await afterAction(
+      const threads = await afterAction(
         deadline,
         () => callCardThreads(ids, Math.max(1, deadline - Date.now())),
         (read) => Object.values(read).flatMap((thread) => thread.entries)
       )
+      for (const id of ids) {
+        const { status, questions: count } = threads[id] as ModuleThread
+        if (status !== 'unavailable') questions.set(id, count)
+      }
+      return threads
     } catch (error) {
       log('c2.threads.unavailable', { error: String(error) })
       return undefined
@@ -96,7 +106,6 @@ function attach(
   return {
     drain,
     snapshot: snapshots.snapshot,
-    caughtUp: snapshots.caughtUp,
     memberCards: createMemberCardsPager(async () => {
       const view = await afterAction(
         Date.now() + DISPLAY_MS.drawer,
@@ -137,7 +146,13 @@ function attach(
             status: state === 'open' ? 'unavailable' : 'ready',
             entries: [],
           }
-          return [id, { wire: 2, status, entries: entries.map(outgoingEntry) }]
+          return [
+            id,
+            {
+              cards: { wire: 2, status, entries: entries.map(outgoingEntry) },
+              questions: state === 'open' ? (questions.get(id) ?? 0) : 0,
+            },
+          ]
         })
       )
     },

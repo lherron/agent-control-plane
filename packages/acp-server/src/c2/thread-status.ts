@@ -1,219 +1,149 @@
-/**
- * What the kernel's c2 module says about open threads. It decides the status, the working
- * seat and readiness; this is the one place where its answer becomes ACP's words and fields.
- */
-import { writeLogLine } from 'acp-core'
-
-import {
-  type ModuleThreadStatus,
-  type SeatState,
-  callThreadStatus,
-} from '../seat-restart-client.js'
-import { existingC2Service } from './cards.js'
-import type { ThreadContext } from './thread-context.js'
-import type { Thread } from './thread-records.js'
+import { type HrcRuntimeSnapshot, isTerminalRuntimeStatus } from 'hrc-core'
+import { list, record } from './thread-records.js'
 import { type TimelineRowKey, normalizeAt } from './thread-timeline.js'
 
-type ModuleStatus = NonNullable<ModuleThreadStatus['status']>
-type TaskRow = ModuleStatus['rows'][number]
-
-/**
- * `answerMs` bounds one answer. `settleMs` is how long a read waits for the module when it
- * hasn't caught up with the thread or with the last card action.
- */
-const READ = {
-  list: { answerMs: 1_000, settleMs: 200 },
-  detail: { answerMs: 3_000, settleMs: 700 },
-}
-const SETTLE_EVERY_MS = 50
-
-/** The module's answer for each open thread; a thread it can't answer now is left out. */
-export async function readThreadStatuses(
-  ctx: ThreadContext,
-  threads: readonly Thread[],
-  view: keyof typeof READ
-): Promise<Map<string, ModuleThreadStatus>> {
-  const open = threads.filter((thread) => thread.state === 'open')
-  if (!open.length) return new Map()
-  const { answerMs, settleMs } = READ[view]
-  const settled = Date.now() + settleMs
-  const call = ctx.deps.threadStatus ?? callThreadStatus
-  const ids = open.map(({ id }) => id)
-  /** Worked out before the change that ACP has just read. */
-  const old = ({ etag }: Thread, { coverageEtag }: ModuleThreadStatus) =>
-    coverageEtag !== null && coverageEtag < etag
-  try {
-    await existingC2Service(ctx.deps)?.caughtUp(settled)
-    let answers = await call(ids, answerMs)
-    const behind = () =>
-      open.some((thread) => {
-        const answer = answers[thread.id] as ModuleThreadStatus
-        return !answer.status || old(thread, answer)
-      })
-    while (behind() && Date.now() + SETTLE_EVERY_MS < settled) {
-      await Bun.sleep(SETTLE_EVERY_MS)
-      answers = await call(ids, answerMs)
-    }
-    return new Map(
-      open.map((thread) => {
-        const answer = answers[thread.id] as ModuleThreadStatus
-        return [
-          thread.id,
-          old(thread, answer)
-            ? { ...answer, availability: 'unavailable', coverageEtag: null, status: null }
-            : answer,
-        ]
-      })
-    )
-  } catch (error) {
-    writeLogLine({
-      level: 'warn',
-      component: 'acp-c2',
-      event: 'c2.threadStatus.unavailable',
-      data: { error: String(error) },
-    })
-    return new Map()
-  }
+export type StatusTask = {
+  id: string
+  title: string
+  state: string
+  project?: string | null
+  updatedAt: string
+  claimedScope?: string
+  assigneePrincipalRef?: string
 }
 
-const SEAT_WORDS: Record<SeatState, string> = {
-  remote: 'Remote seat',
-  parked: 'Parked',
-  needs_input: 'Session needs input',
-  no_runtime: 'No runtime',
-  working: 'Working',
-  idle: 'Seat idle',
-}
-const OBSERVED_WORDS = { ...SEAT_WORDS, needs_input: 'Waiting on you' }
-
-function observedSeat({ observedSeat: seat }: ModuleThreadStatus) {
-  return seat && { ...seat, state: OBSERVED_WORDS[seat.state] }
+type SeatStatus = 'busy' | 'idle' | 'inactive' | null
+type StatusSeat = {
+  scopeRef: string
+  status: SeatStatus
+  lastActivityAt?: string
+  waitingFor?: string
 }
 
-/** A list row's state; null while nothing is known about the thread's seat. */
-function rowState(answer: ModuleThreadStatus, view: 'mobile' | 'desktop'): string | null {
-  const { seat, status } = answer
-  if (view === 'mobile' && status?.questions) return 'Waiting on you'
-  if (!seat) return null
-  if (seat.kind === 'none') {
-    const observed = observedSeat(answer)
-    return observed ? `Vesta tracking · ${observed.state}` : 'No seat'
-  }
-  // The Mac marks a seat for any attention, the phone only for a tool prompt.
-  if (view === 'desktop' && seat.attention && seat.state !== 'remote' && seat.state !== 'parked')
-    return 'Waiting on you'
-  return SEAT_WORDS[seat.state]
-}
-
-/** An open thread's seat fields on a list row. `own` is its seat record, for when the module is away. */
-export function openRowFields(
-  answer: ModuleThreadStatus | undefined,
-  own: string | null,
-  view: 'mobile' | 'desktop'
-) {
-  const observed = answer && observedSeat(answer)
-  return {
-    state: answer ? rowState(answer, view) : null,
-    ...(observed && { observedSeat: observed }),
-    seatKind: answer?.seat?.kind ?? (own ? 'own' : 'none'),
-    canOpen: answer?.seat ? answer.seat.kind !== 'none' && answer.seat.canOpen : Boolean(own),
-    seats: answer?.seat
-      ? answer.seats
-      : own
-        ? [{ scopeRef: own, runtimeStatus: null, lastActivityAt: null }]
-        : [],
-  }
-}
-
-const TASK_ORDER = { busy: 0, idle: 1, inactive: 2 }
-
-/** The phone list's summary of an open thread. */
-export function rowSummary(answer: ModuleThreadStatus | undefined) {
-  if (!answer?.status) return { summaryAvailability: 'unavailable' as const }
-  const { kind, openTaskCount, workingTaskCount, rows } = answer.status
-  const order = (row: TaskRow) => TASK_ORDER[row.seatStatus ?? 'inactive']
-  return {
-    summaryAvailability: answer.availability,
-    summary: {
-      statusKind: kind,
-      openTaskCount,
-      workingTaskCount,
-      tasks: [...rows]
-        .sort((a, b) => order(a) - order(b))
-        .slice(0, 3)
-        .map(({ taskId, title, state, seatStatus }) => ({ taskId, title, state, seatStatus })),
-    },
-  }
-}
-
-/** An open thread's working seat in the workspace. */
-export function workspaceSeat(answer: ModuleThreadStatus | undefined, own: string | null) {
-  const seat = answer?.seat
-  if (!seat) return own ? { scopeRef: own, state: 'unavailable', canOpen: true } : null
-  if (seat.kind === 'none') return null
-  const { scopeRef, state, canOpen } = seat
-  return { scopeRef, state: answer.status?.questions ? 'waiting' : state, canOpen }
-}
-
-const TIMELINE_WORDS = {
+const timelineLabels = {
   thought: 'Thought added',
   note: 'Note added',
   task_filed: 'Task filed',
   task_done: 'Task completed',
 } satisfies Record<TimelineRowKey['kind'], string>
 
-export type LastRow = Pick<TimelineRowKey, 'kind' | 'at' | 'ownerId'> | undefined
+const seatPriority = { busy: 3, idle: 2, inactive: 0 }
 
-/** What the workspace shows beside an open thread; no `status` while the module can't say. */
-export function workspaceStatus(answer: ModuleThreadStatus | undefined, last: LastRow) {
-  const observed = answer && observedSeat(answer)
+function laterAt(first: string, second?: string) {
+  return second && Date.parse(second) > Date.parse(first) ? second : first
+}
+
+function seatStatus(runtime: HrcRuntimeSnapshot | undefined, observed: unknown): SeatStatus {
+  if (runtime) {
+    if (runtime.status === 'busy') return 'busy'
+    if (runtime.status === 'ready' || runtime.status === 'idle') return 'idle'
+    return null
+  }
+  return observed === 'busy' || observed === 'idle' || observed === 'inactive' ? observed : null
+}
+
+function statusSeat(
+  scopeRef: string,
+  runtime: HrcRuntimeSnapshot | undefined,
+  observed?: unknown,
+  rosterAt?: unknown
+): StatusSeat {
+  const lastActivityAt =
+    typeof rosterAt === 'string'
+      ? laterAt(rosterAt, runtime?.lastActivityAt)
+      : runtime?.lastActivityAt
   return {
-    ...(answer?.status && { status: statusDto(answer.status, last) }),
-    readyToComplete: answer?.readyToComplete ?? null,
-    ...(observed && { observedSeat: observed }),
+    scopeRef,
+    status: seatStatus(runtime, observed),
+    ...(lastActivityAt && { lastActivityAt }),
+    ...(runtime?.status === 'awaiting_input' && { waitingFor: 'Seat input' }),
   }
 }
 
-function statusDto(
-  { kind, heading, rows }: Pick<ModuleStatus, 'kind' | 'heading' | 'rows'>,
-  last: LastRow
+export function liveRuntimes(rows: readonly HrcRuntimeSnapshot[]) {
+  const runtimes = new Map<string, HrcRuntimeSnapshot>()
+  for (const runtime of rows) {
+    if (isTerminalRuntimeStatus(runtime.status)) continue
+    const prior = runtimes.get(runtime.scopeRef)
+    if (
+      !prior ||
+      (prior.laneRef !== 'main' && runtime.laneRef === 'main') ||
+      (prior.laneRef === runtime.laneRef && prior.generation < runtime.generation)
+    )
+      runtimes.set(runtime.scopeRef, runtime)
+  }
+
+  return runtimes
+}
+
+export function threadStatus(
+  tasks: readonly StatusTask[],
+  roster: readonly unknown[],
+  inventory: { runtimes: readonly HrcRuntimeSnapshot[]; nodeId: string } | undefined,
+  questions: number,
+  last: Pick<TimelineRowKey, 'kind' | 'at' | 'ownerId'> | undefined
 ) {
+  const runtimes = liveRuntimes(inventory?.runtimes ?? [])
+  const seats = roster.map(record)
+  const rows = tasks.map((task) => {
+    const candidates: StatusSeat[] = []
+    for (const seat of seats) {
+      const scopeRef = seat['scopeRef']
+      if (typeof scopeRef !== 'string') continue
+      const taskTie =
+        scopeRef.endsWith(`:task:${task.id}`) ||
+        list(seat['ties'])
+          .map(record)
+          .some(
+            (tie) => tie['subject'] === task.id && (tie['via'] === 'scope' || tie['via'] === 'work')
+          )
+      if (scopeRef !== task.claimedScope && !taskTie) continue
+      const runtime =
+        !seat['node'] || seat['node'] === inventory?.nodeId ? runtimes.get(scopeRef) : undefined
+      candidates.push(
+        statusSeat(scopeRef, runtime, seat['effectiveStatus'], seat['lastActivityAt'])
+      )
+    }
+    if (task.claimedScope && !candidates.some(({ scopeRef }) => scopeRef === task.claimedScope)) {
+      candidates.push(statusSeat(task.claimedScope, runtimes.get(task.claimedScope)))
+    }
+    const priority = (candidate: StatusSeat) =>
+      candidate.status ? seatPriority[candidate.status] : 1
+    const selected =
+      candidates.find(({ scopeRef }) => scopeRef === task.claimedScope) ??
+      candidates.sort(
+        (a, b) =>
+          priority(b) - priority(a) ||
+          Number(b.scopeRef.startsWith(`${task.assigneePrincipalRef}:project:`)) -
+            Number(a.scopeRef.startsWith(`${task.assigneePrincipalRef}:project:`)) ||
+          (Date.parse(b.lastActivityAt ?? '') || 0) - (Date.parse(a.lastActivityAt ?? '') || 0) ||
+          a.scopeRef.localeCompare(b.scopeRef)
+      )[0]
+    return {
+      taskId: task.id,
+      project: task.project || null,
+      title: task.title,
+      state: task.state,
+      seatScopeRef: selected?.scopeRef ?? null,
+      seatStatus: selected?.status ?? null,
+      changedAt: normalizeAt(laterAt(task.updatedAt, selected?.lastActivityAt)),
+      ...(selected?.waitingFor && { waitingFor: selected.waitingFor }),
+    }
+  })
+  if (questions)
+    return {
+      kind: 'needs_you' as const,
+      heading: `Needs you · ${questions} question${questions === 1 ? '' : 's'}`,
+      rows,
+    }
+  const count = `${rows.length} task${rows.length === 1 ? '' : 's'}`
+  if (rows.some((row) => row.seatStatus === 'busy'))
+    return { kind: 'working' as const, heading: `Working · ${count}`, rows }
+  if (rows.length) return { kind: 'waiting' as const, heading: `Waiting · ${count}`, rows }
   return {
-    kind,
-    heading,
-    ...(kind === 'quiet' &&
-      last && { last: { label: `${TIMELINE_WORDS[last.kind]} · ${last.ownerId}`, at: last.at } }),
+    kind: 'quiet' as const,
+    heading: 'Nothing in flight',
+    ...(last && { last: { label: `${timelineLabels[last.kind]} · ${last.ownerId}`, at: last.at } }),
     rows,
   }
-}
-
-/**
- * A completed thread's tasks that are still open. The module answers for open threads only,
- * so these rows name the claimant's seat without saying what it is doing.
- */
-export function completedStatus(
-  tasks: readonly (Pick<Thread, 'id' | 'title' | 'state' | 'updatedAt' | 'claimedScope'> & {
-    project?: string | null
-  })[],
-  last: LastRow
-) {
-  const rows = tasks.map((task) => ({
-    taskId: task.id,
-    project: task.project || null,
-    title: task.title,
-    state: task.state,
-    seatScopeRef: task.claimedScope || null,
-    seatStatus: null,
-    changedAt: normalizeAt(task.updatedAt),
-  }))
-  return rows.length
-    ? statusDto(
-        {
-          kind: 'waiting',
-          heading: `Waiting · ${rows.length} task${rows.length === 1 ? '' : 's'}`,
-          rows,
-        },
-        last
-      )
-    : statusDto({ kind: 'quiet', heading: 'Nothing in flight', rows }, last)
 }

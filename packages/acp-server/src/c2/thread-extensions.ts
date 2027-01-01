@@ -8,6 +8,7 @@ import {
   LANCE,
   type Thread,
   type ThreadExtensionLookup,
+  coveredTaskIds,
   list,
   record,
   unlessMissing,
@@ -110,8 +111,8 @@ function bodyKey(raw: unknown): string {
   return JSON.stringify(canonical(rest))
 }
 
-/** Every well-formed result stored under the thread, whether or not its task is linked. */
-export function validOutputs(raws: unknown[]) {
+export function validOutputs(thread: Thread, raws: unknown[]) {
+  const covered = new Set(coveredTaskIds(thread))
   const seenBodies = new Set<string>()
   const counts = new Map<string, number>()
   return raws.flatMap((raw) => {
@@ -120,7 +121,7 @@ export function validOutputs(raws: unknown[]) {
     if (
       typeof id !== 'string' ||
       !id ||
-      (task !== null && typeof task !== 'string') ||
+      (task !== null && (typeof task !== 'string' || !covered.has(task))) ||
       typeof title !== 'string' ||
       typeof delivered !== 'string' ||
       typeof reportedBy !== 'string' ||
@@ -257,7 +258,7 @@ export async function loadThreadEvidence(
   return {
     evidence,
     evidenceEtag: evidence?.etag ?? 0,
-    outputs: validOutputs(raws),
+    outputs: validOutputs(thread, raws),
     pins,
     outputsFence,
   }

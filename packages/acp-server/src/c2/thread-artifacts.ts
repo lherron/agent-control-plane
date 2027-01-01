@@ -2,10 +2,8 @@ import { constants } from 'node:fs'
 import { lstat, open, opendir, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { WorkClient } from '@wrkq/client'
-import { loadThreadEvidence } from './thread-extensions.js'
 import { type Thread, ThreadRequestError, missingThreadRecord } from './thread-records.js'
 import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
-import { citedSources, sourceKey } from './thread-workspace-sources.js'
 
 const MIME: Record<string, string> = {
   '.txt': 'text/plain',
@@ -82,15 +80,8 @@ function artifactMissing(error: unknown): boolean {
   return ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP', 'ENXIO'].includes(code ?? '')
 }
 
-async function artifactRoot(
-  work: WorkClient,
-  thread: Thread,
-  id: string,
-  observedTask?: Thread,
-  cited = false
-) {
-  if (!/^[TW]-\d{5,}$/.test(id)) return unavailable()
-  if (!cited && !thread.covers?.tasks?.includes(id)) return unavailable()
+async function artifactRoot(work: WorkClient, thread: Thread, id: string, observedTask?: Thread) {
+  if (!/^[TW]-\d{5,}$/.test(id) || !thread.covers?.tasks?.includes(id)) return unavailable()
   try {
     const owner = observedTask ?? (await work.wrkq.task.show({ task: id }))
     if (owner.id !== id) return unavailable()
@@ -204,12 +195,6 @@ function previewable(type: string, bytes: Buffer): boolean {
   }
 }
 
-/** One of the thread's own results names this file, whose task isn't linked. */
-async function citesArtifact(work: WorkClient, thread: Thread, ref: string) {
-  const { outputs } = await loadThreadEvidence(work, thread)
-  return citedSources(outputs).has(sourceKey({ kind: 'artifact', ref }))
-}
-
 export async function readThreadArtifact(
   work: WorkClient,
   thread: Thread,
@@ -217,14 +202,7 @@ export async function readThreadArtifact(
   rawPath: string
 ) {
   const segments = decodePath(rawPath)
-  const linked = thread.covers?.tasks?.includes(id)
-  const root = await artifactRoot(
-    work,
-    thread,
-    id,
-    undefined,
-    !linked && (await citesArtifact(work, thread, `${id}:${segments.join('/')}`))
-  )
+  const root = await artifactRoot(work, thread, id)
   return filesystem(async () => {
     const { path, stat } = await fileAt(root, segments)
     const name = segments.join('/')
@@ -288,15 +266,14 @@ export async function threadArtifactExists(
   work: WorkClient,
   thread: Thread,
   ref: string,
-  observedTask?: Thread,
-  cited = false
+  observedTask?: Thread
 ) {
   const colon = ref.indexOf(':')
   if (colon < 0) return false
   const segments = ref.slice(colon + 1).split('/')
   if (!validSegments(segments)) return false
   try {
-    const root = await artifactRoot(work, thread, ref.slice(0, colon), observedTask, cited)
+    const root = await artifactRoot(work, thread, ref.slice(0, colon), observedTask)
     return Boolean(await fileAt(root, segments))
   } catch (error) {
     if (artifactMissing(error) || (error instanceof ThreadRequestError && error.status === 404))

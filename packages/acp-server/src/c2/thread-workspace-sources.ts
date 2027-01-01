@@ -4,7 +4,6 @@
  * belongs to the thread or a task it covers.
  */
 import type { WorkClient } from '@wrkq/client'
-import { loadThreadEvidence } from './thread-extensions.js'
 import {
   type Thread,
   ThreadRequestError,
@@ -63,20 +62,6 @@ function httpsUrl(value: string): boolean {
   }
 }
 
-export const sourceKey = ({ kind, ref }: Pick<WorkspaceSource, 'kind' | 'ref'>) => `${kind}\n${ref}`
-
-/** What a thread's own results cite. These open even when they belong to an unlinked task. */
-export function citedSources(outputs: readonly { sources: unknown[] }[]): ReadonlySet<string> {
-  return new Set(
-    outputs.flatMap(({ sources }) =>
-      sources.flatMap((value) => {
-        const source = parseWorkspaceSource(value)
-        return source ? [sourceKey(source)] : []
-      })
-    )
-  )
-}
-
 /** The envelope refs among the first 30 sources of each list, once each. */
 export function sourceEnvelopeRefs(sources: unknown[][]): string[] {
   return [
@@ -106,14 +91,13 @@ export async function loadSourceEnvelopes(work: WorkClient, ids: string[]) {
 }
 
 /**
- * Reads sources grounded in the thread or its covered tasks, or in `cited`. `reports` caches
+ * Reads sources grounded in the thread or its covered tasks. `reports` caches
  * task reports by id; callers may seed it. `envelopes`, when given, is the
  * preloaded set envelope refs resolve against instead of the owner.
  */
 export function sourceContext(
   work: WorkClient,
   thread: Thread,
-  cited: ReadonlySet<string>,
   envelopes?: ReadonlyMap<string, Envelope>
 ) {
   const ids = new Set([thread.id, ...coveredTaskIds(thread)])
@@ -129,19 +113,14 @@ export function sourceContext(
   return {
     reports,
     async hasTaskReport(ref: string) {
-      if (
-        ref === thread.id ||
-        !(ids.has(ref) || cited.has(sourceKey({ kind: 'task_report', ref })))
-      )
-        return false
+      if (!ids.has(ref) || ref === thread.id) return false
       return Boolean((await reportFor(ref))?.completion)
     },
     async read(kind: SourceKind, ref: string): Promise<SourceText | null> {
-      const isCited = cited.has(sourceKey({ kind, ref }))
       if ((kind === 'comment' || kind === 'review') && /^C-\d+$/.test(ref)) {
         const comment = await unlessMissing(work.wrkq.comment.show({ id: ref }))
-        if (comment?.id !== ref || !comment.task || comment.deletedAt) return null
-        if (!isCited && !ids.has(comment.task)) return null
+        if (comment?.id !== ref || !comment.task || !ids.has(comment.task) || comment.deletedAt)
+          return null
         const projected =
           comment.task === thread.id ? await projectThought(work, thread, comment) : comment
         return (
@@ -159,11 +138,10 @@ export function sourceContext(
           : await unlessMissing(work.wrkq.envelope.show({ envelope: ref }))
         if (!envelope || envelope.id !== ref) return null
         const grounded =
-          isCited ||
-          (envelope.roomKind === 'task'
+          envelope.roomKind === 'task'
             ? ids.has(envelope.roomKey) &&
               (!envelope.taskId || envelope.taskId === envelope.roomKey)
-            : Boolean(envelope.taskId && ids.has(envelope.taskId)))
+            : Boolean(envelope.taskId && ids.has(envelope.taskId))
         return grounded
           ? {
               author: envelope.from.principalRef ?? null,
@@ -172,7 +150,7 @@ export function sourceContext(
             }
           : null
       }
-      if (kind === 'task_report' && (isCited || ids.has(ref)) && ref !== thread.id) {
+      if (kind === 'task_report' && ids.has(ref) && ref !== thread.id) {
         const comment = (await reportFor(ref))?.completion
         if (!comment) return null
         const original = await unlessMissing(work.wrkq.comment.show({ id: comment.id }))
@@ -200,9 +178,7 @@ export async function openWorkspaceSource(
   ref: string
 ) {
   if (!SOURCE_KINDS.has(kind)) throw new ThreadRequestError('source_unavailable', 404)
-  const { outputs } = await loadThreadEvidence(work, thread)
-  const context = sourceContext(work, thread, citedSources(outputs))
-  const found = await context.read(kind as SourceKind, ref)
+  const found = await sourceContext(work, thread).read(kind as SourceKind, ref)
   if (!found) throw new ThreadRequestError('source_unavailable', 404)
   return {
     source: { kind, ref, label: ref, resolved: true },

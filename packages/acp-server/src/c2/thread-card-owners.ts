@@ -41,7 +41,7 @@ class OwnerReadTimeout extends Error {
   }
 }
 
-async function withinOwnerRead<T>(read: Promise<T>, deadline: number): Promise<T> {
+export async function withinOwnerRead<T>(read: Promise<T>, deadline: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([

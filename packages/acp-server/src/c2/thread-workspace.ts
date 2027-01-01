@@ -38,12 +38,10 @@ import {
   projectThought,
 } from './thread-workspace-rows.js'
 import {
-  citedSources,
   loadSourceEnvelopes,
   parseWorkspaceSource,
   sourceContext,
   sourceEnvelopeRefs,
-  sourceKey,
 } from './thread-workspace-sources.js'
 import {
   TIMELINE_TASK_LIMIT,
@@ -101,13 +99,19 @@ export async function workspaceDetail(
     projects: readonly TimelineProject[]
     seat: Seat | null
   }>,
-  artifactExists: (ref: string, task: Thread | undefined, cited: boolean) => Promise<boolean>,
-  paged = false
+  artifactExists: (ref: string, task: Thread | undefined) => Promise<boolean>,
+  paged = false,
+  includeStatusInputs = false
 ) {
   const ids = coveredTaskIds(thread)
   const summary = paged ? linkedTaskSummary(work, thread) : null
-  const evidence = loadThreadEvidence(work, thread)
-  const pagedTimeline = paged ? readWorkspaceTimeline(work, thread, null, evidence) : null
+  const overflowSummary =
+    !paged && includeStatusInputs && ids.length > TIMELINE_TASK_LIMIT
+      ? linkedTaskSummary(work, thread)
+      : null
+  const pagedTimeline = paged
+    ? readWorkspaceTimeline(work, thread, null, includeStatusInputs)
+    : null
   const outputIds = summary ? summary.then(({ active }) => active.map(({ id }) => id)) : ids
   const covered = Promise.resolve(outputIds).then((activeIds) =>
     mapLimit(activeIds.slice(0, summary ? 10 : TIMELINE_TASK_LIMIT), 5, (id) =>
@@ -126,6 +130,7 @@ export async function workspaceDetail(
     linked,
     timelineHead,
     currentIds,
+    overflow,
     noteAttachments,
   ] = await Promise.all([
     presentation,
@@ -143,13 +148,14 @@ export async function workspaceDetail(
       })
     ),
     workspaceExtension(work, thread.id, 'progress'),
-    evidence,
+    loadThreadEvidence(work, thread),
     workspaceExtension(work, thread.id, 'fixture'),
     paged ? null : workspaceExtension(work, thread.id, 'actions'),
     covered,
     summary,
     pagedTimeline,
     outputIds,
+    overflowSummary,
     threadNoteAttachments(work, thread),
   ])
   const tasks = coveredTasks
@@ -157,12 +163,8 @@ export async function workspaceDetail(
     .map((task) => (paged && task && TERMINAL.has(task.state) ? null : task))
   const entries = loadedEvidence.outputs
   const visibleTasks = new Set(currentIds.slice(0, 10).filter((_, index) => !paged || tasks[index]))
-  const linkedIds = new Set(ids)
-  /** A result of the thread itself, or of a task that isn't linked to it. */
-  const ofThread = (entry: { task: string | null }) =>
-    entry.task === null || !linkedIds.has(entry.task)
   const window = entries
-    .filter((entry) => ofThread(entry) || (entry.task && visibleTasks.has(entry.task)))
+    .filter((entry) => entry.task === null || visibleTasks.has(entry.task))
     .sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))
     .slice(0, 30)
   const progress = progressDto(progressExt)
@@ -171,8 +173,7 @@ export async function workspaceDetail(
     progress?.sources ?? [],
   ])
   const sourceEnvelopes = paged ? undefined : await loadSourceEnvelopes(work, envelopeIds)
-  const cited = citedSources(entries)
-  const context = sourceContext(work, thread, cited, sourceEnvelopes)
+  const context = sourceContext(work, thread, sourceEnvelopes)
   const taskById = new Map(tasks.flatMap((task) => (task ? ([[task.id, task]] as const) : [])))
   for (const task of tasks) {
     if (task) context.reports.set(task.id, taskReport(work, task, seat?.scopeRef ?? null))
@@ -185,11 +186,7 @@ export async function workspaceDetail(
       source.kind === 'url'
         ? true
         : source.kind === 'artifact'
-          ? await artifactExists(
-              source.ref,
-              taskById.get(source.ref.split(':', 1)[0] ?? ''),
-              cited.has(sourceKey(source))
-            )
+          ? await artifactExists(source.ref, taskById.get(source.ref.split(':', 1)[0] ?? ''))
           : source.kind === 'task_report'
             ? await context.hasTaskReport(source.ref)
             : Boolean(await context.read(source.kind, source.ref))
@@ -217,7 +214,7 @@ export async function workspaceDetail(
       entries: rendered.filter((entry) => entry.task === id),
     }
   })
-  const threadEntries = rendered.filter(ofThread)
+  const threadEntries = rendered.filter((entry) => entry.task === null)
   const attachments =
     !paged && comments.items.some((comment) => thoughtImageMetadata(comment))
       ? await threadAttachments(work, thread)
@@ -262,11 +259,21 @@ export async function workspaceDetail(
       entries,
       actions
     )
-  const openTasks = (linked?.active ?? coveredTasks).flatMap((task) =>
-    task && !TERMINAL.has(task.state)
-      ? [{ ...task, project: 'project' in task ? task.project : taskProject(task.path, projects) }]
-      : []
-  )
+  const statusInputs = includeStatusInputs
+    ? {
+        tasks: (linked?.active ?? overflow?.active ?? coveredTasks).flatMap((task) =>
+          task && !TERMINAL.has(task.state)
+            ? [
+                {
+                  ...task,
+                  project: 'project' in task ? task.project : taskProject(task.path, projects),
+                },
+              ]
+            : []
+        ),
+        latest: timelineHead ? timelineHead.latestKey : lastUnpagedTimelineKey(workspaceTimeline),
+      }
+    : undefined
   return {
     v: 2,
     thread: {
@@ -294,8 +301,7 @@ export async function workspaceDetail(
       .slice(0, 20)
       .map((comment) => commentDto(comment)),
     timeline: workspaceTimeline,
-    openTasks,
-    last: timelineHead ? timelineHead.latestKey : lastUnpagedTimelineKey(workspaceTimeline),
+    ...(statusInputs && { statusInputs }),
     ...(timelineHead &&
       linked && {
         doneCount: linked.doneCount,
@@ -310,6 +316,7 @@ export async function workspaceDetail(
     evidenceEtag: loadedEvidence.evidenceEtag,
     systemNotes: { count: system.length, latestAt: system[0]?.at ?? null },
     attention: { outstandingTasks },
+    readyToComplete: null,
     truncated: {
       thoughts: thoughtRows.length > 20 || comments.hasMore,
       outputs: entries.length > rendered.length,

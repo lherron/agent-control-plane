@@ -191,7 +191,7 @@ export const handleDesignComments: RouteHandler = async ({ request, url, deps, p
   try {
     const raw = request.method === 'GET' ? {} : record(await request.json().catch(() => null))
     const work = await threadContext(deps).client()
-    const { owner, target, threadTitle } = await designTarget(params['project'] ?? '')
+    const { owner, target, threadTitle } = await designTarget(work, params['project'] ?? '')
     if (request.method === 'GET') {
       const page = contextField({ page: url.searchParams.get('page') }, 'page')
       return reply({ ok: true, target, threadTitle, ...(await listComments(work, owner, page)) })
