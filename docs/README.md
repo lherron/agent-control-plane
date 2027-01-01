@@ -9,7 +9,7 @@ validation.
 | Document | Kind | Code | Grader |
 | --- | --- | --- | --- |
 | [Invariants](../architecture/INVARIANTS.md) | decisions | | |
-| [Mobile and iOS gateway surface](mobile-gateway-surface.md) | guide | `packages/acp-server/src/c2/**`, `packages/acp-server/src/plugin-pages/**`, `packages/acp-server/src/mobile-*.ts`, `packages/acp-server/src/handlers/mobile*.ts`, `packages/acp-server/src/seat-restart-client.ts`, `packages/acp-server/src/serve-mobile-gateway.ts`, `packages/acp-server/src/mobile-auth/**`, `packages/gateway-ios/src/**` | `packages/acp-server/test/mobile-bearer-auth.test.ts`, `packages/acp-server/test/mobile-auth-store.test.ts`, `packages/acp-cli/test/mobile-auth-cli.test.ts`, `packages/acp-server/test/mobile-sessions-create.test.ts` |
+| [Mobile and iOS gateway surface](mobile-gateway-surface.md) | guide | `packages/acp-server/src/c2/**`, `packages/acp-server/src/plugin-pages/**`, `packages/acp-server/src/mobile-*.ts`, `packages/acp-server/src/handlers/mobile*.ts`, `packages/acp-server/src/seat-restart-client.ts`, `packages/acp-server/src/serve-mobile-gateway.ts`, `packages/acp-server/src/mobile-auth/**` | `packages/acp-server/test/mobile-bearer-auth.test.ts`, `packages/acp-server/test/mobile-auth-store.test.ts`, `packages/acp-cli/test/mobile-auth-cli.test.ts`, `packages/acp-server/test/mobile-sessions-create.test.ts` |
 | [Discord message flow and virtu testing](gateway-discord-message-flow.md) | guide | | |
 | [Discord lifecycle event cards](discord-event-architecture.md) | guide | | |
 

@@ -25,7 +25,6 @@ export const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url))
 export const routeSourceRels = [
   'packages/acp-server/src/routing/exact-routes.ts',
   'packages/acp-server/src/routing/param-routes.ts',
-  'packages/gateway-ios/src/routes.ts',
 ] as const
 
 export function sorted(values: Iterable<string>): string[] {

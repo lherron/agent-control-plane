@@ -10,15 +10,10 @@ const PACKAGES = [
   'packages/acp-admin-store',
   'packages/acp-cli',
   'packages/acp-core',
-  'packages/hrc-viewer',
   'packages/acp-interface-store',
-  'packages/acp-ops-projection',
-  'packages/acp-ops-reducer',
   'packages/acp-server',
   'packages/acp-state-store',
   'packages/gateway-discord',
-  'packages/gateway-ios',
-  'packages/wlearn',
   'packages/wrkq-lib',
 ] as const
 

@@ -40,7 +40,6 @@ const docRels = [
   'docs/ACP_JOBS_TASKS_USAGE.md',
   'packages/acp-cli/README.md',
   'packages/acp-server/README.md',
-  'tests/fixtures/mobile/gateway-ios-smoke.md',
 ]
 const capSmokeRel = 'scripts/e2e/cap-acp/smoke.sh'
 

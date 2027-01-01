@@ -28,7 +28,6 @@
     "@wrkq/client": "latest",
     "acp-interface-store": "*",
     "acp-core": "*",
-    "acp-ops-projection": "*",
     "agent-action-render": "0.5.13-dev.20261228064517",
     "agent-scope": "0.1.1-dev.20261203120020",
     "discord.js": "^14.16.0",

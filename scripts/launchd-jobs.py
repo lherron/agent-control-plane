@@ -10,7 +10,7 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-JOBS = ('acp-server', 'hrc-viewer', 'log-rotation')
+JOBS = ('acp-server', 'log-rotation')
 
 
 def render(source, home, agents):

@@ -40,8 +40,6 @@
       "GET /v1/gateway/:gatewayId/deliveries/stream",
       "GET /v1/gateway/deliveries",
       "GET /v1/gateway/deliveries/:deliveryRequestId",
-      "GET /v1/health",
-      "GET /v1/history",
       "GET /v1/input-attempts/:inputAttemptId",
       "GET /v1/interface/bindings",
       "GET /v1/media/attachments/:spoolId/:filename",
@@ -155,12 +153,10 @@
       "POST /v1/gateway/deliveries/:deliveryRequestId/ack",
       "POST /v1/gateway/deliveries/:deliveryRequestId/fail",
       "POST /v1/gateway/deliveries/:deliveryRequestId/requeue",
-      "POST /v1/input",
       "POST /v1/inputs",
       "POST /v1/interface/bindings",
       "POST /v1/interface/ledger-inputs/:envelopeId/cancel",
       "POST /v1/interface/messages",
-      "POST /v1/interrupt",
       "POST /v1/mobile/apis/:apiId/*path",
       "POST /v1/mobile/auth/devices/revoke",
       "POST /v1/mobile/auth/enforce",
@@ -207,7 +203,6 @@
       "POST /v1/runs/:runId/outbound-messages",
       "POST /v1/runtime/resolve",
       "POST /v1/sessions/:sessionId/interrupt",
-      "POST /v1/sessions/refresh",
       "POST /v1/sessions/reset",
       "POST /v1/sessions/resolve",
       "POST /v1/webhooks/wrkq",
@@ -926,13 +921,11 @@
     "packages/acp-cli/src/cli.ts",
     "packages/acp-server/src/routing/exact-routes.ts",
     "packages/acp-server/src/routing/param-routes.ts",
-    "packages/gateway-ios/src/routes.ts",
     "scripts/e2e/cap-acp/smoke.sh",
     "README.md",
     "docs/ACP_JOBS_TASKS_USAGE.md",
     "packages/acp-cli/README.md",
-    "packages/acp-server/README.md",
-    "tests/fixtures/mobile/gateway-ios-smoke.md"
+    "packages/acp-server/README.md"
   ],
   "docs": {
     "docs/ACP_JOBS_TASKS_USAGE.md": {
@@ -1026,17 +1019,6 @@
       "cliReferences": [
         "acp server status"
       ]
-    },
-    "tests/fixtures/mobile/gateway-ios-smoke.md": {
-      "apiReferences": [
-        "GET /v1/health",
-        "GET /v1/history",
-        "GET /v1/sessions",
-        "POST /v1/input",
-        "POST /v1/interrupt"
-      ],
-      "capabilityReferences": [],
-      "cliReferences": []
     }
   },
   "packages": {
@@ -1376,66 +1358,6 @@
         "openInterfaceStore"
       ]
     },
-    "acp-ops-projection": {
-      "bin": {},
-      "exportKeys": [
-        "."
-      ],
-      "rootExportSource": "./src/index.ts",
-      "rootTypes": [
-        "AdmissionLabelInput",
-        "DashboardEvent",
-        "DashboardEventFamily",
-        "DashboardEventSeverity",
-        "HrcLifecycleEvent",
-        "ObjectRecord",
-        "RedactionOptions",
-        "SessionDashboardSnapshot",
-        "SessionDashboardSummary",
-        "SessionIdentity",
-        "SessionRef",
-        "SessionRuntimeTransport",
-        "SessionTimelineRow"
-      ],
-      "rootValues": [
-        "admissionLabel",
-        "admissionLabelFromResponse",
-        "asSessionRuntimeTransport",
-        "buildSummary",
-        "CREDENTIAL_KEY_PARTS",
-        "defaultRedactionOptions",
-        "deriveSessionRow",
-        "isRecord",
-        "normalizedKey",
-        "projectHrcToDashboardEvent",
-        "RAW_PROVIDER_KEYS",
-        "REDACTED_VALUE",
-        "redactPayload",
-        "shouldRedactKey"
-      ]
-    },
-    "acp-ops-reducer": {
-      "bin": {},
-      "exportKeys": [
-        "."
-      ],
-      "rootExportSource": "./src/index.ts",
-      "rootTypes": [
-        "DashboardEvent",
-        "ParsedNdjsonChunk",
-        "ReducerState",
-        "SessionTimelineRow"
-      ],
-      "rootValues": [
-        "applyEvent",
-        "compact",
-        "parseNdjsonChunk",
-        "reconnect",
-        "selectSortedRows",
-        "selectVisibleEvents",
-        "setWindow"
-      ]
-    },
     "acp-server": {
       "bin": {
         "acp-server": "./src/cli.ts"
@@ -1598,13 +1520,6 @@
         "WorkflowRuntimeRepo"
       ]
     },
-    "acp-viewer": {
-      "bin": {},
-      "exportKeys": [],
-      "rootExportSource": null,
-      "rootTypes": [],
-      "rootValues": []
-    },
     "gateway-discord": {
       "bin": {
         "acp-gateway-discord": "./src/main.ts"
@@ -1625,102 +1540,6 @@
         "DEFAULT_MAX_CHARS",
         "envNumber",
         "GatewayDiscordApp"
-      ]
-    },
-    "gateway-ios": {
-      "bin": {
-        "gateway-ios": "./src/main.ts"
-      },
-      "exportKeys": [
-        "."
-      ],
-      "rootExportSource": "./src/index.ts",
-      "rootTypes": [
-        "ControlMessage",
-        "FrameAction",
-        "FrameMessage",
-        "GatewayIosConfig",
-        "GatewayIosModule",
-        "GatewayIosModuleOptions",
-        "GatewayWsMessage",
-        "HistoryCursor",
-        "HistoryPage",
-        "HrcEventMessage",
-        "InputRequest",
-        "InputResponse",
-        "InterruptRequest",
-        "InterruptResponse",
-        "MobileFence",
-        "MobileSessionCapabilities",
-        "MobileSessionIndex",
-        "MobileSessionMode",
-        "MobileSessionStatus",
-        "MobileSessionSummary",
-        "SnapshotHighWater",
-        "SnapshotMessage",
-        "SourceEventCitation",
-        "TimelineBlock",
-        "TimelineBlockKind",
-        "TimelineFrame",
-        "TimelineFrameKind"
-      ],
-      "rootValues": [
-        "createGatewayIosModule",
-        "createLogger",
-        "DEFAULT_GATEWAY_ID",
-        "DEFAULT_HOST",
-        "DEFAULT_PORT",
-        "resolveConfig"
-      ]
-    },
-    "hrc-viewer": {
-      "bin": {
-        "hrc-viewer": "./bin/hrc-viewer.js"
-      },
-      "exportKeys": [
-        "."
-      ],
-      "rootExportSource": "./src/index.ts",
-      "rootTypes": [
-        "HeadlessViewerPane",
-        "HrcViewerClient",
-        "HrcViewerOptions",
-        "TmuxClientProbe",
-        "ViewerGhostmux",
-        "ViewerLog"
-      ],
-      "rootValues": [
-        "createGhostmuxManager",
-        "createTmuxClientProbe",
-        "deriveHeadlessSessionIdentity",
-        "deriveHeadlessTabIdentity",
-        "GhostmuxManager",
-        "HrcViewer",
-        "parseTmuxClientList",
-        "parseViewerLingerSeconds"
-      ]
-    },
-    "wlearn": {
-      "bin": {
-        "wlearn": "./bin/wlearn.js"
-      },
-      "exportKeys": [
-        "."
-      ],
-      "rootExportSource": "./src/index.ts",
-      "rootTypes": [
-        "LearningArtifactBase",
-        "PatchBundle",
-        "PromotionReadinessReport",
-        "ReplayReport",
-        "TraceIngestReport",
-        "TraceUseLabel",
-        "WorkflowTrace"
-      ],
-      "rootValues": [
-        "materializeWorkflowTrace",
-        "runDeterministicWorkflowReplay",
-        "validatePromotionReadiness"
       ]
     },
     "wrkq-lib": {

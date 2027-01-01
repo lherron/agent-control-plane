@@ -1,4 +1,4 @@
-import { admissionLabelFromResponse } from 'acp-ops-projection'
+import { admissionLabelFromResponse } from 'agent-action-render'
 import { CliUsageError } from '../cli-runtime.js'
 import { renderKeyValueTable } from '../output/table.js'
 import {

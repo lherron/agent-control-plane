@@ -90,19 +90,6 @@ target_id = "external:discord"
 target_label = "Discord"
 
 [[entities]]
-id = "gateway:ios"
-kind = "gateway"
-name = "gateway-ios"
-value = "standalone gateway"
-path = "packages/gateway-ios/src/module.ts"
-symbol = "createGatewayIosModule"
-
-[[entities.edges]]
-relation = "calls"
-target_id = "project:hrc-runtime"
-target_label = "hrc-runtime"
-
-[[entities]]
 id = "store:acp-interface-db"
 kind = "store"
 name = "interface store"

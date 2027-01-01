@@ -71,9 +71,7 @@ bun run packages/acp-cli/src/seed/seed-agent-profiles.ts
 The seed reads profile data from
 `packages/acp-cli/src/seed/agent-profile-seed.ts`, patches existing admin
 agents in `ACP_ADMIN_DB_PATH` (default:
-`/Users/lherron/praesidium/var/db/acp-admin.db`), and copies available PFPs
-from `packages/acp-viewer/public/pfp/` into
-`<ACP_AGENT_ASSETS_DIR>/agents/<agentId>/pfp.png`.
+`/Users/lherron/praesidium/var/db/acp-admin.db`).
 
 After the first seed run, the admin DB is the runtime source of truth for agent
 profiles.

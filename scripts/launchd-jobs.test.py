@@ -48,7 +48,6 @@ if sys.argv[1]=='bootstrap':
 
     def run_lifecycle(self, *args, success=True):
         recipes = {('install',): 'launchd-install', ('uninstall',): 'launchd-uninstall',
-                   ('install', 'hrc-viewer'): 'install-hrc-viewer-launchd',
                    ('install', 'log-rotation'): 'install-log-rotation'}
         command = ['just', '--justfile', str(ROOT / 'justfile'), recipes[args]] if args in recipes else ['python3', str(SCRIPT), *args]
         result = subprocess.run(command, env=self.env, capture_output=True, text=True)
@@ -65,11 +64,6 @@ if sys.argv[1]=='bootstrap':
         for _ in range(2):
             self.run_lifecycle('install')
             self.assertEqual(plistlib.loads(existing.read_bytes()), host)
-        viewer = plistlib.loads((self.agents / 'com.praesidium.hrc-viewer.plist').read_bytes())
-        self.assertEqual(viewer['EnvironmentVariables']['WRKQ_DB'], '/real/db & path')
-        self.assertEqual(viewer['EnvironmentVariables']['WRKQD_TOKEN_FILE'], '/real/token')
-        self.assertEqual(viewer['ProgramArguments'], [str(self.home / '.bun/bin/hrc-viewer')])
-        self.assertNotIn('AssociatedBundleIdentifiers', viewer)
         self.run_lifecycle('uninstall')
         self.run_lifecycle('uninstall')
         self.assertTrue((self.agents / 'com.praesidium.hrc-server.plist').exists())
@@ -85,20 +79,15 @@ if d['ProgramArguments'][0]!=shim: d['ProgramArguments'].insert(0,shim)
 p.write_bytes(plistlib.dumps(d))
 with open(os.environ['TRACE'],'a') as f: f.write(json.dumps(['adopt',str(p)])+'\\n')
 ''')
-        self.run_lifecycle('install', 'hrc-viewer')
-        self.run_lifecycle('install', 'hrc-viewer')
-        path = self.agents / 'com.praesidium.hrc-viewer.plist'
+        self.run_lifecycle('install', 'log-rotation')
+        self.run_lifecycle('install', 'log-rotation')
+        path = self.agents / 'com.praesidium.log-rotation.plist'
         d = plistlib.loads(path.read_bytes())
-        self.assertEqual(d['ProgramArguments'], [str(self.home / '.local/bin/praesidium-launch'), str(self.home / '.bun/bin/hrc-viewer')])
+        self.assertEqual(d['ProgramArguments'][0], str(self.home / '.local/bin/praesidium-launch'))
+        self.assertEqual(d['ProgramArguments'][1], '/bin/bash')
         calls = self.calls()
         self.assertEqual(calls[0][0], 'adopt')
         self.assertEqual(sum(c[0] == 'bootstrap' for c in calls), 2)
-
-    def test_missing_viewer_credentials_refuses_before_write(self):
-        (self.agents / 'com.praesidium.hrc-server.plist').unlink()
-        self.run_lifecycle('install', 'hrc-viewer', success=False)
-        self.assertFalse((self.agents / 'com.praesidium.hrc-viewer.plist').exists())
-        self.assertEqual(self.calls(), [])
 
     def test_adopter_failure_prevents_activation(self):
         self.executable('praesidium-adopt', '#!/bin/sh\nexit 9\n')

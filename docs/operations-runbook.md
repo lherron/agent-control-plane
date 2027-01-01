@@ -193,14 +193,6 @@ For any change to Discord gateway behavior specifically, a real-Discord
 smoke test (not a mocked client) is mandatory — see
 [gateway-discord message flow](/docs/agent-control-plane/gateway-discord-message-flow).
 
-## ACP viewer
-
-`packages/acp-viewer` is the local read-only dashboard (`bun run dev`, port
-`18471` with `strictPort`, proxying `/v1` to `127.0.0.1:18470`). A successful
-snapshot can contain sessions with `events: 0` — an empty event stream is not
-automatically a rendering bug; dev demo data should only appear when the
-snapshot request fails.
-
 ## Git hooks
 
 ACP uses Lefthook for light local checks. The pre-push hook reports refs

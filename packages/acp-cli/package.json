@@ -29,7 +29,6 @@
     "acp-admin-store": "*",
     "acp-core": "*",
     "acp-interface-store": "*",
-    "acp-ops-projection": "*",
     "acp-server": "*",
     "@wrkq/client": "latest",
     "agent-action-render": "0.5.13-dev.20261228064517",

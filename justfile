@@ -250,8 +250,6 @@ install no-sync="" force-sync="" force-link="":
       fi
       ( cd "$repo_root/packages/acp-cli" && bun link )
       ( cd "$repo_root/packages/acp-server" && bun link )
-      ( cd "$repo_root/packages/hrc-viewer" && bun link )
-      ( cd "$repo_root/packages/wlearn" && bun link )
     else
       echo "[install] skipping bun link; linked worktree installs must not update local ACP wrappers"
     fi
@@ -276,13 +274,6 @@ launchd-uninstall:
 install-log-rotation:
     python3 scripts/launchd-jobs.py install log-rotation
 
-# Separate GUI-user rollout; preserves HRC wrkq credentials and retries after
-# asynchronous bootout. Owner-operated only; never part of `just install`.
-
-# Install/adopt and activate the Ghostty presentation sidecar
-install-hrc-viewer-launchd:
-    python3 scripts/launchd-jobs.py install hrc-viewer
-
 # Publish ordinary ACP package versions to local Verdaccio
 publish-dev:
     bun scripts/publish-local-verdaccio.ts
@@ -298,10 +289,6 @@ publish-worktree:
 # Validate isolated linked-worktree ACP package versions without publishing
 publish-worktree-dry-run:
     bun scripts/publish-local-verdaccio.ts --channel worktree --dry-run
-
-# Serve the ACP viewer (live sessions dashboard at /sessions) against the local dev stack
-serve-dashboard:
-    cd packages/acp-viewer && bun run dev
 
 # Run control-plane interface test with rex-home target
 cp-test prompt="List skills available. Use only what is in your context, no tools.":

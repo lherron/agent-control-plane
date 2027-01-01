@@ -68,26 +68,20 @@ const acpPackages = [
   'acp-server',
   'acp-cli',
   'acp-e2e',
-  'acp-ops-projection',
-  'acp-ops-reducer',
-  'acp-viewer',
-  'hrc-viewer',
   'gateway-discord',
-  'gateway-ios',
   'wrkq-lib',
-  'wlearn',
 ]
 
 const layers: Layer[] = [
   {
     name: 'ASP',
     roots: [...aspPackages.map((name) => `packages/${name}`), 'integration-tests'],
-    forbidden: ['hrc-', 'acp-', 'gateway-', 'wrkq-lib', 'wlearn'],
+    forbidden: ['hrc-', 'acp-', 'gateway-', 'wrkq-lib'],
   },
   {
     name: 'HRC',
     roots: hrcPackages.map((name) => `packages/${name}`),
-    forbidden: ['acp-', 'gateway-discord', 'gateway-ios', 'wrkq-lib', 'wlearn'],
+    forbidden: ['acp-', 'gateway-discord', 'wrkq-lib'],
   },
   // ACP is allowed to import HRC packages by name. What ACP must NOT do is
   // reach into HRC implementation internals via a subpath like 'hrc-server/src/...'.
@@ -126,13 +120,6 @@ const ignoredDirectories = new Set([
 
 const importPattern = /\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
 const durableKernelPattern = /\bwithDurableWorkflowKernel\b/g
-const hrcViewerAllowedSdkMethods = new Set([
-  'health',
-  'tailEvents',
-  'watchBoundedEvents',
-  'listLatestEventBySession',
-  'listPresentationRuntimes',
-])
 
 async function collectTsFiles(rootDir: string, sourceRoot: string): Promise<string[]> {
   const files: string[] = []
@@ -219,33 +206,6 @@ async function findViolations(rootDir: string, layer: Layer): Promise<BoundaryVi
   return violations
 }
 
-export async function findHrcViewerSdkViolations(
-  rootDir = process.cwd()
-): Promise<BoundaryViolation[]> {
-  const viewerFiles = (await collectTsFiles(rootDir, 'packages/hrc-viewer/src'))
-    .filter((file) => !file.includes('/__tests__/'))
-    .sort()
-  if (viewerFiles.length === 0) {
-    throw new Error('hrc-viewer SDK guard requires packages/hrc-viewer/src TypeScript sources')
-  }
-
-  const violations: BoundaryViolation[] = []
-  const clientCallPattern = /\b(?:this\.)?(?:client|hrcClient)\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/g
-  for (const file of viewerFiles) {
-    const content = await readFile(file, 'utf8')
-    for (const match of content.matchAll(clientCallPattern)) {
-      const method = match[1]
-      if (method !== undefined && !hrcViewerAllowedSdkMethods.has(method)) {
-        violations.push({
-          file: repoRelative(rootDir, file),
-          specifier: `HrcClient.${method}`,
-        })
-      }
-    }
-  }
-  return violations
-}
-
 export async function runBoundaryCheck(
   options: BoundaryCheckOptions = {}
 ): Promise<BoundaryCheckReport> {
@@ -258,11 +218,6 @@ export async function runBoundaryCheck(
     if (violations.length > 0) {
       violationsByLayer.set(layer.name, violations)
     }
-  }
-
-  const hrcViewerSdkViolations = await findHrcViewerSdkViolations(rootDir)
-  if (hrcViewerSdkViolations.length > 0) {
-    violationsByLayer.set('ACP hrc-viewer SDK scope', hrcViewerSdkViolations)
   }
 
   // Content scan: ACP source must not reference HRC-only feature names.

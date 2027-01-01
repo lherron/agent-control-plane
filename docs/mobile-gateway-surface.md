@@ -817,8 +817,7 @@ Refusals are logged as `mobile.unauthorized`, with the credential class `absent`
 `malformed` or `invalid`, or as `mobile.scope_denied`. Tokens are never logged.
 
 There are no user accounts, per-route roles or token rotation, and Tailscale
-provides the encryption. Keep the acp-viewer dev server off the tailnet: it proxies
-`/v1` from loopback, so a remote browser would count as a local caller.
+provides the encryption.
 
 `GET /v1/mobile/sessions/:hostSessionId/attach-info`
 (`packages/acp-server/src/handlers/mobile-attach-info.ts`) requires a loopback
@@ -865,39 +864,10 @@ session reads, text input works when the session row's
 turn starts or ends, because the dashboard has no live state for it. Image
 input and the diagnostics stream are local only. Refusals use the code `remote_control_unavailable`.
 
-## 2. `packages/gateway-ios` — standalone dev binary (exploratory surface)
-
-`gateway-ios` is a **separate, standalone process** — `bun run packages/gateway-ios/src/main.ts` — that binds its own port
-(`ACP_IOS_GATEWAY_HOST`/`ACP_IOS_GATEWAY_PORT`, default
-`127.0.0.1:18480`). All of its data comes from the HRC control socket
-(`HRC_SOCKET_PATH` / `HRC_CONTROL_SOCKET`). The process does not go through
-`acp-server` or ACP's own HTTP routes. It is not booted by
-`acp server start`/`restart`; nothing in `server-runtime.ts` references it.
-
-Route surface (`packages/gateway-ios/src/routes.ts`):
-
-| Route | Kind | Purpose |
-|---|---|---|
-| `GET /v1/health` | http | Health + HRC capability flags. |
-| `GET /v1/sessions`, `POST /v1/sessions/refresh` | http | Session index list/filter (`mode`, `status`, `q`) and force-refresh; status is derived from the runtime as `active`, `stale` or `inactive`. |
-| `POST /v1/input`, `POST /v1/interrupt` | http | Literal input / interrupt, fence-validated; input to a non-interactive session is `400 session_not_interactive`. |
-| `GET /v1/diagnostics/events` | websocket | Raw HRC lifecycle event stream for a `sessionRef`, filterable by category/eventKind. |
-| `GET /v1/history`, `GET /v1/timeline` | retired | `410 timeline_moved`: history and timeline authority moved to the ACP `/v1/mobile/history` and `/v1/mobile/sessions/:hostSessionId/timeline` routes. |
-
-Optional bearer-token enforcement in front of all routes via
-`ACP_IOS_GATEWAY_TOKEN`. `tests/fixtures/mobile/gateway-ios-smoke.md` records
-the 2026-04-30 live smoke of this binary.
-
-Treat `gateway-ios` as a dev/exploratory harness for the HRC session
-surface, not the shipped mobile backend — the shipped surface for an actual
-iOS app today is `/v1/mobile/*` on `acp-server` (surface 1 above).
-
 ## Which one to use
 
 - Building or debugging the real mobile app integration → `/v1/mobile/*` on
   `:18470` (surface 1).
-- Poking at raw HRC session index and diagnostics data with a lighter
-  standalone surface → `gateway-ios` on `:18480` (surface 2).
 
 ## Vox session access and design Open
 
