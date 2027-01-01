@@ -11,9 +11,15 @@ import {
 import type { StoreCommitBus } from './store-commit-bus.js'
 import type { CommitWaker } from './wrkq-commit-waker.js'
 
-import type { WorkClient } from '@wrkq/client'
+import { type WorkClient, WorkRpcError } from '@wrkq/client'
 import { type AdminStore, createInMemoryAdminStore } from 'acp-admin-store'
-import type { Actor, DeliveryTarget, InputAttempt, Run } from 'acp-core'
+import {
+  type Actor,
+  type DeliveryTarget,
+  type InputAttempt,
+  type Run,
+  writeLogLine,
+} from 'acp-core'
 import { type InterfaceStore, openInterfaceStore } from 'acp-interface-store'
 import type { AcpStateStore } from 'acp-state-store'
 import type { SessionRef } from 'agent-scope'
@@ -363,22 +369,47 @@ export type AuthorizeFn = (
 
 /**
  * Reads the loggia project's `widgets/changes/current` record through ACP's
- * wrkq work client. The kernel refuses `ext.get` for ACP's operator caller
- * (it requires a seat caller), while wrkq serves the record to ACP's own
- * work caller, as it does ACP's other extension reads.
+ * wrkq work client (a project is a container subject in wrkq). The kernel
+ * refuses `ext.get` for ACP's operator caller (it requires a seat caller),
+ * while wrkq serves the record to ACP's own work caller, as it does ACP's
+ * other extension reads. A missing record is silent; any other failure is
+ * logged once per distinct reason, so a broken fast path is visible while
+ * the hub's 30 s fallback keeps changes flowing.
  */
 export function widgetsRecordReader(workClient: WorkClient | undefined): ChangesRecordReader {
-  let projectId: string | null = null
+  let containerId: string | null = null
+  let lastWarnedReason: string | null = null
+  const warn = (reason: string): void => {
+    if (reason === lastWarnedReason) return
+    lastWarnedReason = reason
+    writeLogLine({
+      level: 'warn',
+      component: 'mobile-widgets',
+      event: 'widget.changes_record_unreadable',
+      data: { reason },
+    })
+  }
   return async () => {
     if (!workClient) return null
     try {
-      if (!projectId) {
-        const page = await workClient.wrkq.project.listView({ limit: 500 })
-        projectId = page.items.find((entry) => entry.slug === 'loggia')?.id ?? null
-        if (!projectId) return null
+      if (!containerId) {
+        let project: Awaited<ReturnType<typeof workClient.wrkq.container.show>>
+        try {
+          project = await workClient.wrkq.container.show({ project: 'loggia' })
+        } catch (error) {
+          warn(
+            `loggia project unreadable: ${error instanceof Error ? error.message : String(error)}`
+          )
+          return null
+        }
+        if (project.kind !== 'project') {
+          warn(`loggia container is a ${project.kind}, not a project`)
+          return null
+        }
+        containerId = project.id
       }
       const { ext } = await workClient.wrkq.ext.show({
-        subject: { project: projectId } as never,
+        subject: { container: containerId },
         ns: 'widgets',
         kind: 'changes',
         id: 'current',
@@ -391,8 +422,13 @@ export function widgetsRecordReader(workClient: WorkClient | undefined): Changes
       if (typeof parsed['epoch'] === 'string' && typeof parsed['seq'] === 'number') {
         return { epoch: parsed['epoch'], seq: parsed['seq'] }
       }
+      warn('changes record body has no epoch/seq')
       return null
-    } catch {
+    } catch (error) {
+      if (error instanceof WorkRpcError && /NOT_FOUND/.test(error.domainCode ?? '')) {
+        return null
+      }
+      warn(error instanceof Error ? error.message : String(error))
       return null
     }
   }
@@ -453,10 +489,10 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
     widgetsClient: deps.widgetsClient ?? kernelWidgetsClient,
     widgetHub:
       deps.widgetHub ??
-      new WidgetEventHub(
-        deps.widgetsClient ?? kernelWidgetsClient,
-        widgetsRecordReader(deps.workClient)
-      ),
+      new WidgetEventHub(deps.widgetsClient ?? kernelWidgetsClient, {
+        readRecord: widgetsRecordReader(deps.workClient),
+        ...(deps.commitWaker !== undefined ? { commitWaker: deps.commitWaker } : {}),
+      }),
     pluginPagesHub: deps.pluginPagesHub ?? new PluginPagesHub(),
     foundry: deps.foundry,
   }
