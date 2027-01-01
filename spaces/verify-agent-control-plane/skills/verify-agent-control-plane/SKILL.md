@@ -43,6 +43,8 @@ Read the last upkeep pass with `prae project timeline agent-control-plane --type
 
 Use `clean` for a completed pass with no map changes, `changed` for a completed pass with map changes, and `blocked` when a prerequisite prevents the pass from completing. An explicitly live-only sub-feature stays listed as undriven within its map. For a retired capability, follow the current ownership in the [feature index](features/README.md). The former ACP mail injector is outside the current pass and its evidence belongs to the mail-delivery module owner.
 
+When a drive finds a fault in ACP itself, file it with the steps to reproduce it: `prae task create agent-control-plane/inbox/<slug> --kind bug --title "…" --description -`. Foundry's bug night picks work by that kind. Search the open tasks first, and comment on an existing task instead of filing a second one. Fix a fault in the feature map or a helper script in the pass itself.
+
 For an assigned upkeep pass, record the evidence on the task and post one `verify.upkeep` project fact after verification and delivery:
 
 ```bash
