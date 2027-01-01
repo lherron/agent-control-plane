@@ -4,6 +4,7 @@
  * endpoints into the server lifecycle. Card policy, receipts, and outcomes
  * belong to c2-core.
  */
+import { createHash } from 'node:crypto'
 import {
   type ActionRequest,
   type ActionResponse,
@@ -390,6 +391,13 @@ function createCardActions(
   }
 }
 
+/**
+ * The key a seat is opened under. HRC answers a repeated key with its first run, and the
+ * answer is sent under the requestId, so an open under that id would swallow it.
+ */
+const openKey = (requestId: string) =>
+  createHash('sha256').update(`card-open:${requestId}`).digest('hex')
+
 /** One always-on service per instance config; created on server construction. */
 export function ensureC2Service(deps: {
   c2?: AcpC2Config | undefined
@@ -414,7 +422,7 @@ export function ensureC2Service(deps: {
               code: 'start_failed',
               detail: { stage: 'declaration', reason: 'seat_not_owned' },
             }
-          const result = await threads.open(id, requestId)
+          const result = await threads.open(id, openKey(requestId))
           if (!result.ok) {
             if (result.outcome === 'unknown_outcome')
               throw new Error(String('reason' in result ? result.reason : result.outcome))
