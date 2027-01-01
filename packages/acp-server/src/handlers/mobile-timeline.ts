@@ -349,13 +349,26 @@ export function projectPrimaryEvent(
   }
 }
 
+/** Whether the whole text is a thought wake for this Vesta seat's own thread. */
+function isOwnThreadThought(event: HrcLifecycleEvent, text: string): boolean {
+  const wrapper =
+    /^\[c2\] Lance (?:added a thought to|edited a thought on|added to a thought on) (W-\d+) \(C-\d+\): ([\s\S]+)$/.exec(
+      text
+    )
+  return (
+    event.laneRef === 'main' &&
+    wrapper !== null &&
+    Boolean(wrapper[2]?.trim()) &&
+    /^agent:vesta:project:[^:]+:task:(W-\d+)$/.exec(event.scopeRef)?.[1] === wrapper[1]
+  )
+}
+
 function selectedThoughtText(
   event: HrcLifecycleEvent,
   context: HrcInputPresentationContext,
   payload: unknown
 ): string | undefined {
   if (
-    event.laneRef !== 'main' ||
     context.originKind !== 'human' ||
     context.originActor !== 'agent:lance' ||
     context.dispatchKeyClass !== 'hex64'
@@ -363,17 +376,7 @@ function selectedThoughtText(
     return undefined
 
   const text = messageContent(payload)
-  if (text === undefined) return undefined
-  const wrapper =
-    /^\[c2\] Lance (?:added a thought to|edited a thought on|added to a thought on) (W-\d+) \(C-\d+\): ([\s\S]+)$/.exec(
-      text
-    )
-  if (
-    wrapper === null ||
-    !wrapper[2]?.trim() ||
-    /^agent:vesta:project:[^:]+:task:(W-\d+)$/.exec(event.scopeRef)?.[1] !== wrapper[1]
-  )
-    return undefined
+  if (text === undefined || !isOwnThreadThought(event, text)) return undefined
   return text
 }
 
@@ -419,12 +422,14 @@ export function projectTimelineEvent(
     proof: presentation.proof,
   }
   if (presentation.kind === 'startup') {
+    // HRC starts a stopped seat on the thought itself and records no origin for a startup text.
+    const { text } = presentation
     return {
       ...base,
       blocks: [
         {
           kind: 'markdown',
-          text: `## Startup prompt\n\n${presentation.text}`,
+          text: isOwnThreadThought(event, text) ? text : `## Startup prompt\n\n${text}`,
           payload: { inputPresentation: { ...proof, submissionId: presentation.submissionId } },
         },
       ],

@@ -213,6 +213,36 @@ test('suppresses the proved launch echo independently of the startup placement',
   })
 })
 
+test('shows a thought that started its own stopped Vesta seat without the startup heading', () => {
+  const startup = (text: string, scopeRef = 'agent:vesta:project:c2:task:W-15485') =>
+    projectTimelineEvent({
+      ...event(12, '', '2026-08-30T01:00:01Z'),
+      scopeRef,
+      eventKind: 'broker.submission.milestone',
+      inputPresentation: {
+        kind: 'startup',
+        runId: 'launch-run',
+        invocationId: 'launch-invocation',
+        carrierRunId: 'launch-run',
+        text,
+        turnId: 'launch-turn',
+        submissionId: 'launch-submission',
+        proof: { eventKind: 'submission.executed', seq: 7 },
+      },
+    })?.blocks[0]?.text
+  const thought = '[c2] Lance added a thought to W-15485 (C-44102): Line one.\nLine two.'
+  for (const text of [
+    thought,
+    thought.replace('added a thought to', 'edited a thought on'),
+    thought.replace('added a thought to', 'added to a thought on'),
+  ])
+    expect(startup(text)).toBe(text)
+  const headed = (text: string) => `## Startup prompt\n\n${text}`
+  expect(startup(`Priming.\n\n${thought}`)).toBe(headed(`Priming.\n\n${thought}`))
+  expect(startup(thought, 'agent:vesta:project:c2:task:W-15486')).toBe(headed(thought))
+  expect(startup(thought, 'agent:clod:project:c2:task:W-15485')).toBe(headed(thought))
+})
+
 test('live proof and one-atom history pages use the same startup and thought anchors', () => {
   const identity = {
     ...IDENTITY,
