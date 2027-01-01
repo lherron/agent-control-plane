@@ -26,7 +26,6 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@praesidium/c2-core": "0.15.0",
     "@wrkq/client": "latest",
     "acp-capability-host": "*",
     "acp-core": "*",

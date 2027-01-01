@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test'
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { type C2Acp, SEAT, SEAT_REF, settle, snapshotEntry, withC2Acp } from './c2-acp.js'
+import { type C2Acp, SEAT_REF, repoint, snapshotEntry, withC2Acp } from './c2-acp.js'
 
 const CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 const forge = (sessionRef: string, rowId: string) =>
@@ -20,17 +20,6 @@ async function refusal(acp: C2Acp, id: string): Promise<{ status: number; code: 
   const body = (await response.json()) as { ok?: boolean; code?: unknown }
   expect(body.ok).toBe(false)
   return { status: response.status, code: body.code }
-}
-
-function repoint(acp: C2Acp, path: string): void {
-  acp.fake.put({
-    scopeRef: SEAT,
-    subject: 'seat',
-    kind: 'detail',
-    id: 'ship',
-    body: { v: 1, detailRef: path, at: 'x' },
-    by: 'agent:vesta',
-  })
 }
 
 describe('row explanations', () => {
@@ -54,16 +43,16 @@ describe('row explanations', () => {
       writeFileSync(outside, '<p>no</p>')
       const id = forge(SEAT_REF, 'ship')
       const cases: string[] = [outside]
-      const link = join(acp.roots.scratchC2, 'link.html')
+      const link = join(acp.roots.artifacts, 'link.html')
       symlinkSync(outside, link)
-      cases.push(link, join(acp.roots.scratchC2, '..', '..', 'outside', 'x.html'))
-      const sibling = `${acp.roots.scratchC2}-evil`
+      cases.push(link, join(acp.roots.artifacts, '..', 'outside', 'x.html'))
+      const sibling = `${acp.roots.artifacts}-evil`
       mkdirSync(sibling, { recursive: true })
       writeFileSync(join(sibling, 'y.html'), '<p>no</p>')
       cases.push(join(sibling, 'y.html'))
       for (const path of cases) {
-        repoint(acp, path)
-        await settle(150)
+        repoint(acp.kernel, path)
+        await Bun.sleep(150)
         expect(await refusal(acp, id)).toEqual({ status: 403, code: 'artifact_refused' })
       }
     })
@@ -72,21 +61,22 @@ describe('row explanations', () => {
   test('non-HTML is refused; HTML over 64 KB is too large', async () => {
     await withC2Acp(async (acp) => {
       const id = forge(SEAT_REF, 'ship')
-      const png = join(acp.roots.scratchC2, 'x.png')
+      const png = join(acp.roots.artifacts, 'x.png')
       writeFileSync(png, 'png')
-      repoint(acp, png)
-      await settle(150)
+      repoint(acp.kernel, png)
+      await Bun.sleep(150)
       expect(await refusal(acp, id)).toEqual({ status: 403, code: 'artifact_refused' })
-      const big = join(acp.roots.scratchC2, 'big.html')
+      const big = join(acp.roots.artifacts, 'big.html')
       writeFileSync(big, 'x'.repeat(64 * 1024 + 1))
-      repoint(acp, big)
-      await settle(150)
+      repoint(acp.kernel, big)
+      await Bun.sleep(150)
       expect(await refusal(acp, id)).toEqual({ status: 413, code: 'artifact_too_large' })
     })
   })
 
   test('a row without a detail, an unknown row and a malformed id are refused', async () => {
     await withC2Acp(async (acp) => {
+      await snapshotEntry(acp)
       expect(await refusal(acp, forge(SEAT_REF, 'nope'))).toEqual({
         status: 404,
         code: 'artifact_missing',

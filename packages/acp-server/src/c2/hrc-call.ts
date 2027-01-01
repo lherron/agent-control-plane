@@ -1,8 +1,9 @@
-import type { Refusal } from '@praesidium/c2-core'
 import { HrcDomainError } from 'hrc-core'
 
+type Refusal = { code: string; detail?: unknown }
+
 /** Bun's unix-socket connect failures: nothing reached HRC. */
-export function isUnreachable(error: unknown): boolean {
+function isUnreachable(error: unknown): boolean {
   if (error instanceof HrcDomainError) return false
   const code = (error as { code?: unknown } | null)?.code
   if (
@@ -19,14 +20,8 @@ export function isUnreachable(error: unknown): boolean {
   )
 }
 
-export function refusalOf(error: unknown): Refusal | undefined {
-  if (error instanceof HrcDomainError) return { code: error.code, detail: error.detail }
-  return undefined
-}
-
 export function inputRefusal(error: unknown): Refusal {
-  const refusal = refusalOf(error)
-  if (refusal !== undefined) return refusal
+  if (error instanceof HrcDomainError) return { code: error.code, detail: error.detail }
   if (isUnreachable(error)) return { code: 'not_submitted', detail: { reason: 'hrc_unavailable' } }
   throw error
 }

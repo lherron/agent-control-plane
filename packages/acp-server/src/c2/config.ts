@@ -18,20 +18,7 @@ export type AcpC2Config = {
   pollMs?: number | undefined
 }
 
-/** What the old controller read beside that. Deleted with controller-host.ts (T-18442). */
-export type C2ControllerConfig = AcpC2Config & {
-  vestaSeat: string
-  node?: string | undefined
-  literalInputTimeoutMs?: number | undefined
-  settleMs?: number | undefined
-  reviewAfterMs?: number | undefined
-  graceMs?: number | undefined
-}
-
-export const C2_DEFAULTS = {
-  pollMs: 30_000,
-  literalInputTimeoutMs: 30_000,
-} as const
+export const C2_DEFAULTS = { pollMs: 30_000 } as const
 
 export function defaultArtifactRoots(): string[] {
   const root = join(homedir(), 'praesidium', 'var')

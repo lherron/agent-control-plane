@@ -1,0 +1,681 @@
+{
+  "allowed": {
+    "phase": "check",
+    "requestId": "recorded",
+    "result": {
+      "allowed": true,
+      "ok": true,
+      "openSeatFirst": false,
+      "outcome": "allowed",
+      "replayed": false,
+      "requestId": "recorded",
+      "target": {
+        "generation": 1,
+        "hostSessionId": "hsid-e5d740eb-1644-4e9a-8b4b-67019a82d85c",
+        "sessionRef": "agent:vesta:project:c2:task:demo/lane:main"
+      }
+    },
+    "status": "finished"
+  },
+  "checkedAgain": {
+    "phase": "check",
+    "requestId": "recorded",
+    "result": {
+      "ledger": {
+        "hrcSeq": 51
+      },
+      "ok": true,
+      "outcome": "sent",
+      "receipt": {
+        "door": {
+          "effective": "steer"
+        },
+        "generation": 1,
+        "hostSessionId": "hsid-e5d740eb-1644-4e9a-8b4b-67019a82d85c",
+        "node": "max3",
+        "runId": "run-e85a5a2f-950d-4ff6-b121-53cb3050cfb1",
+        "runtimeId": "rt-d641b5c3-94e4-4e5b-8253-f8bba108411c",
+        "sessionRef": "agent:vesta:project:c2:task:demo/lane:main"
+      },
+      "replayed": true,
+      "requestId": "recorded"
+    },
+    "status": "finished"
+  },
+  "from": "praesidium-kernel a14b7f3 modules/c2, 2027-01-01T19:40:11Z",
+  "mismatch": {
+    "phase": "check",
+    "requestId": "recorded",
+    "result": {
+      "ok": false,
+      "outcome": "request_mismatch",
+      "replayed": true,
+      "requestId": "recorded"
+    },
+    "status": "finished"
+  },
+  "notOpen": {
+    "phase": "check",
+    "requestId": "stale",
+    "result": {
+      "allowed": false,
+      "ok": false,
+      "outcome": "card_not_open",
+      "replayed": false,
+      "requestId": "stale"
+    },
+    "status": "finished"
+  },
+  "openSeatFirst": {
+    "phase": "check",
+    "requestId": "thread",
+    "result": {
+      "allowed": true,
+      "ok": true,
+      "openSeatFirst": true,
+      "outcome": "allowed",
+      "replayed": false,
+      "requestId": "thread",
+      "target": {
+        "generation": 1,
+        "hostSessionId": "hsid-fb9e83a1-15c2-4016-b258-b67e9e4dd0cb",
+        "sessionRef": "agent:vesta:project:c2:task:W-00001/lane:main"
+      }
+    },
+    "status": "finished"
+  },
+  "opened": {
+    "phase": "act",
+    "requestId": "jump",
+    "result": {
+      "ok": true,
+      "open": {
+        "generation": 1,
+        "hostSessionId": "hsid-e5d740eb-1644-4e9a-8b4b-67019a82d85c",
+        "node": "max3",
+        "sessionRef": "agent:vesta:project:c2:task:demo/lane:main"
+      },
+      "outcome": "opened",
+      "replayed": false,
+      "requestId": "jump"
+    },
+    "status": "finished"
+  },
+  "receipt": {
+    "phase": "receipt",
+    "requestId": "recorded",
+    "result": {
+      "ledger": {
+        "hrcSeq": 51
+      },
+      "ok": true,
+      "outcome": "sent",
+      "receipt": {
+        "door": {
+          "effective": "steer"
+        },
+        "generation": 1,
+        "hostSessionId": "hsid-e5d740eb-1644-4e9a-8b4b-67019a82d85c",
+        "node": "max3",
+        "runId": "run-e85a5a2f-950d-4ff6-b121-53cb3050cfb1",
+        "runtimeId": "rt-d641b5c3-94e4-4e5b-8253-f8bba108411c",
+        "sessionRef": "agent:vesta:project:c2:task:demo/lane:main"
+      },
+      "replayed": true,
+      "requestId": "recorded"
+    },
+    "status": "finished"
+  },
+  "receiptMissing": {
+    "phase": "receipt",
+    "requestId": "recorded",
+    "result": {
+      "ok": false,
+      "outcome": "unknown_outcome",
+      "reason": "receipt_missing",
+      "replayed": false,
+      "requestId": "recorded"
+    },
+    "status": "finished"
+  },
+  "sent": {
+    "phase": "act",
+    "requestId": "recorded",
+    "result": {
+      "acted": "[c2] acted agent:vesta:project:c2:task:demo answers recommended=true edited=false run=run-e85a5a2f-950d-4ff6-b121-53cb3050cfb1 answers=ship:Ship* open=0",
+      "ledger": {
+        "hrcSeq": 51
+      },
+      "ok": true,
+      "outcome": "sent",
+      "receipt": {
+        "door": {
+          "effective": "steer"
+        },
+        "generation": 1,
+        "hostSessionId": "hsid-e5d740eb-1644-4e9a-8b4b-67019a82d85c",
+        "node": "max3",
+        "runId": "run-e85a5a2f-950d-4ff6-b121-53cb3050cfb1",
+        "runtimeId": "rt-d641b5c3-94e4-4e5b-8253-f8bba108411c",
+        "sessionRef": "agent:vesta:project:c2:task:demo/lane:main"
+      },
+      "replayed": false,
+      "requestId": "recorded"
+    },
+    "status": "finished"
+  },
+  "stale": {
+    "cursorAt": "2027-01-01T19:40:10.845Z",
+    "node": "max3",
+    "stale": true,
+    "state": "stale"
+  },
+  "started": {
+    "act": {
+      "phase": "act",
+      "requestId": "jump",
+      "status": "running"
+    },
+    "check": {
+      "phase": "check",
+      "requestId": "thread",
+      "status": "running"
+    },
+    "receipt": {
+      "phase": "receipt",
+      "requestId": "recorded",
+      "status": "running"
+    }
+  },
+  "unknown": {
+    "phase": "act",
+    "requestId": "recorded",
+    "status": "unknown"
+  },
+  "view": {
+    "asOf": "2027-01-01T19:40:04.237Z",
+    "capabilities": {
+      "actions": [
+        "answer",
+        "compose",
+        "jump",
+        "delegate",
+        "rotate",
+        "elucidate",
+        "release",
+        "delete",
+        "snooze"
+      ]
+    },
+    "complete": true,
+    "counts": {
+      "openEntries": 1,
+      "openRows": 1,
+      "waiting": 0
+    },
+    "entries": [
+      {
+        "actions": [
+          {
+            "id": "answers",
+            "kind": "answer",
+            "label": "Send answers"
+          },
+          {
+            "id": "compose",
+            "kind": "compose",
+            "label": "Reply"
+          },
+          {
+            "id": "jump",
+            "kind": "jump",
+            "label": "Open seat"
+          },
+          {
+            "id": "delegate",
+            "kind": "delegate",
+            "label": "Delegate",
+            "text": "[c2] delegate agent:vesta:project:c2:task:demo#ship"
+          },
+          {
+            "id": "rotate",
+            "kind": "rotate",
+            "label": "Rotate",
+            "text": "[c2] rotate agent:vesta:project:c2:task:demo (Lance)"
+          }
+        ],
+        "attention": null,
+        "basicCard": null,
+        "expectUpdatedAt": "2027-01-01T19:39:49.879Z",
+        "id": "agent:vesta:project:c2:task:demo",
+        "key": {
+          "id": "open",
+          "kind": "asks",
+          "ns": "hrc",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "subject": "seat"
+        },
+        "record": {
+          "createdAt": "2027-01-01T19:39:49.879Z",
+          "updatedAt": "2027-01-01T19:39:49.879Z",
+          "updatedBy": "agent:rigprobe"
+        },
+        "rows": [
+          {
+            "actions": [
+              {
+                "id": "elucidate:ship",
+                "kind": "elucidate",
+                "label": "Elucidate",
+                "text": "[c2] elucidate agent:vesta:project:c2:task:demo#ship"
+              },
+              {
+                "id": "delete:ship",
+                "kind": "delete",
+                "label": "Delete"
+              }
+            ],
+            "ask": "Ship the disposable fixture?",
+            "detail": {
+              "status": "ready"
+            },
+            "detailRef": "/rig/explain.html",
+            "displayId": "agent:vesta:project:c2:task:demo#ship",
+            "id": "ship",
+            "options": [
+              {
+                "label": "Ship",
+                "text": "Ship"
+              },
+              {
+                "label": "Hold",
+                "text": "Hold until Monday"
+              }
+            ],
+            "other": true,
+            "preselect": "Ship",
+            "recommended": "Ship",
+            "reviewAlternative": null,
+            "state": "open",
+            "task": "T-12239",
+            "why": "It is disposable."
+          }
+        ],
+        "seat": {
+          "agent": "vesta",
+          "generation": 1,
+          "node": "max3",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main"
+        }
+      }
+    ],
+    "feed": [
+      {
+        "answer": {
+          "at": "2026-12-29T18:39:49.000Z",
+          "by": "agent:lance",
+          "edited": false,
+          "recommended": true,
+          "text": "Yes"
+        },
+        "answerable": false,
+        "ask": "Closed?",
+        "close": {
+          "at": "2026-12-29T18:39:49.000Z",
+          "by": "agent:lance",
+          "cause": "answered"
+        },
+        "firstSeenAt": "2026-12-28T19:39:49.000Z",
+        "itemId": "r:ans-old@1",
+        "kind": "row",
+        "rowGoneAt": "2026-12-29T18:39:49.000Z",
+        "rowId": "ans-old",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "C2",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "vesta": false
+        },
+        "state": "closed",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "answerable": false,
+        "ask": "Decided?",
+        "close": {
+          "at": "2026-12-29T18:39:49.000Z",
+          "by": "agent:vesta",
+          "cause": "decided"
+        },
+        "decision": "Shipped by Vesta.",
+        "firstSeenAt": "2026-12-29T18:39:49.000Z",
+        "itemId": "d:dec-old",
+        "kind": "decided",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "VESTA",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:primary",
+          "seat": "primary",
+          "sessionRef": "agent:vesta:project:c2:task:primary/lane:main",
+          "vesta": true
+        },
+        "state": "closed",
+        "target": "agent:vesta:project:c2:task:demo",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "answerable": false,
+        "attentionAt": "2026-12-31T19:39:49.000Z",
+        "close": {
+          "at": "2027-01-01T17:39:49.000Z",
+          "cause": "moved_on"
+        },
+        "excerpt": "Moved on",
+        "firstSeenAt": "2026-12-31T19:39:49.000Z",
+        "itemId": "b:moved-on",
+        "kind": "basic",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "C2",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "vesta": false
+        },
+        "state": "closed",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "answer": {
+          "at": "2027-01-01T17:39:49.000Z",
+          "by": "agent:lance",
+          "edited": false,
+          "recommended": true,
+          "text": "Yes"
+        },
+        "answerable": false,
+        "ask": "Closed?",
+        "close": {
+          "at": "2027-01-01T17:39:49.000Z",
+          "by": "agent:lance",
+          "cause": "answered"
+        },
+        "firstSeenAt": "2026-12-31T19:39:49.000Z",
+        "itemId": "r:ans-recent@1",
+        "kind": "row",
+        "rowGoneAt": "2027-01-01T17:39:49.000Z",
+        "rowId": "ans-recent",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "C2",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "vesta": false
+        },
+        "state": "closed",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "answerable": false,
+        "ask": "Closed?",
+        "close": {
+          "at": "2027-01-01T17:39:49.000Z",
+          "by": "agent:vesta",
+          "cause": "duplicate",
+          "why": "of x"
+        },
+        "firstSeenAt": "2026-12-31T19:39:49.000Z",
+        "itemId": "r:dup-vesta@1",
+        "kind": "row",
+        "rowGoneAt": "2027-01-01T17:39:49.000Z",
+        "rowId": "dup-vesta",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "C2",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "vesta": false
+        },
+        "state": "closed",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "answerable": false,
+        "ask": "Closed?",
+        "close": {
+          "at": "2027-01-01T17:39:49.000Z",
+          "by": "agent:smokey",
+          "cause": "stale",
+          "why": "other"
+        },
+        "firstSeenAt": "2026-12-31T19:39:49.000Z",
+        "itemId": "r:stale-other@1",
+        "kind": "row",
+        "rowGoneAt": "2027-01-01T17:39:49.000Z",
+        "rowId": "stale-other",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "C2",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "vesta": false
+        },
+        "state": "closed",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "answerable": false,
+        "ask": "Closed?",
+        "close": {
+          "at": "2027-01-01T17:39:49.000Z",
+          "by": "agent:vesta",
+          "cause": "stale",
+          "why": "done"
+        },
+        "firstSeenAt": "2026-12-31T19:39:49.000Z",
+        "itemId": "r:stale-vesta@1",
+        "kind": "row",
+        "rowGoneAt": "2027-01-01T17:39:49.000Z",
+        "rowId": "stale-vesta",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "C2",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "vesta": false
+        },
+        "state": "closed",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "answerable": false,
+        "ask": "Closed?",
+        "close": {
+          "at": "2027-01-01T17:39:49.000Z",
+          "cause": "withdrawn"
+        },
+        "firstSeenAt": "2026-12-31T19:39:49.000Z",
+        "itemId": "r:withdrawn-recent@1",
+        "kind": "row",
+        "rowGoneAt": "2027-01-01T17:39:49.000Z",
+        "rowId": "withdrawn-recent",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "C2",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "vesta": false
+        },
+        "state": "closed",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "answerable": false,
+        "ask": "Decided?",
+        "close": {
+          "at": "2027-01-01T17:39:49.000Z",
+          "by": "agent:vesta",
+          "cause": "decided"
+        },
+        "decision": "Shipped by Vesta.",
+        "firstSeenAt": "2027-01-01T17:39:49.000Z",
+        "itemId": "d:dec-recent",
+        "kind": "decided",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "VESTA",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:primary",
+          "seat": "primary",
+          "sessionRef": "agent:vesta:project:c2:task:primary/lane:main",
+          "vesta": true
+        },
+        "state": "closed",
+        "target": "agent:vesta:project:c2:task:demo",
+        "v": 1,
+        "waiting": false
+      },
+      {
+        "actions": [
+          {
+            "id": "answers",
+            "kind": "answer",
+            "label": "Send answers"
+          },
+          {
+            "id": "elucidate:ship",
+            "kind": "elucidate",
+            "label": "Elucidate",
+            "text": "[c2] elucidate agent:vesta:project:c2:task:demo#ship"
+          },
+          {
+            "id": "delete:ship",
+            "kind": "delete",
+            "label": "Delete"
+          },
+          {
+            "id": "compose",
+            "kind": "compose",
+            "label": "Reply"
+          },
+          {
+            "id": "jump",
+            "kind": "jump",
+            "label": "Open seat"
+          },
+          {
+            "id": "delegate",
+            "kind": "delegate",
+            "label": "Delegate",
+            "text": "[c2] delegate agent:vesta:project:c2:task:demo#ship"
+          },
+          {
+            "id": "rotate",
+            "kind": "rotate",
+            "label": "Rotate",
+            "text": "[c2] rotate agent:vesta:project:c2:task:demo (Lance)"
+          }
+        ],
+        "answerable": true,
+        "ask": "Ship the disposable fixture?",
+        "detail": {
+          "status": "ready"
+        },
+        "detailRef": "/rig/explain.html",
+        "firstSeenAt": "2027-01-01T19:40:04.165Z",
+        "itemId": "r:ship@1798832404165",
+        "key": {
+          "id": "open",
+          "kind": "asks",
+          "ns": "hrc",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "subject": "seat"
+        },
+        "kind": "row",
+        "observedLate": true,
+        "options": [
+          {
+            "label": "Ship",
+            "text": "Ship"
+          },
+          {
+            "label": "Hold",
+            "text": "Hold until Monday"
+          }
+        ],
+        "other": true,
+        "recommended": "Ship",
+        "recordIndex": 0,
+        "recordUpdatedAt": "2027-01-01T19:39:49.879Z",
+        "rowId": "ship",
+        "rowState": "open",
+        "seat": {
+          "agent": "vesta",
+          "callSign": "C2",
+          "online": true,
+          "project": "c2",
+          "scopeRef": "agent:vesta:project:c2:task:demo",
+          "seat": "demo",
+          "sessionRef": "agent:vesta:project:c2:task:demo/lane:main",
+          "vesta": false
+        },
+        "state": "open",
+        "task": "T-12239",
+        "v": 1,
+        "waiting": false,
+        "why": "It is disposable.",
+        "withVestaUntil": "2027-01-01T19:55:04.165Z"
+      }
+    ],
+    "home": {
+      "cursorAt": "2027-01-01T19:40:04.179Z",
+      "node": "max3",
+      "stale": false,
+      "state": "live"
+    },
+    "nextChangeAt": "2027-01-01T19:55:04.165Z",
+    "revision": 53,
+    "vesta": {
+      "generation": 1,
+      "online": true,
+      "sessionRef": "agent:vesta:project:c2:task:primary/lane:main"
+    },
+    "wire": 2
+  }
+}

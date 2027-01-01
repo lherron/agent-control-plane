@@ -3,28 +3,146 @@
  * own. Everything that leaves ACP is built here from named fields, so a field the module
  * adds later stays inside until it is named.
  */
-import type {
-  Action,
-  Entry,
-  EntryKey,
-  FeedItem,
-  ItemClose,
-  Option,
-  Review,
-  RowView,
-  ThreadCards,
-  View,
-} from '@praesidium/c2-core'
-
 import { mintArtifactId } from './artifacts.js'
 
-type WireDetail = { status: RowView['detail']['status']; artifact?: string }
-type WireRow = Omit<RowView, 'detail'> & { detail: WireDetail }
-export type WireEntry = Omit<Entry, 'vesta' | 'seat' | 'rows'> & {
-  seat: Omit<Entry['seat'], 'hostSessionId'>
-  rows: WireRow[]
+export type ActionKind =
+  | 'answer'
+  | 'compose'
+  | 'jump'
+  | 'delegate'
+  | 'rotate'
+  | 'elucidate'
+  | 'release'
+  | 'delete'
+  | 'snooze'
+type Action = { id: string; kind: ActionKind; label: string; text?: string }
+/** A seat's record of questions, or for a card with no question, the note that the seat was asked for one. */
+export type EntryKey = { sessionRef: string; subject: 'seat' } & (
+  | { ns: 'hrc'; kind: 'asks'; id: 'open' }
+  | { ns: 'c2'; kind: 'ping'; id: 'asks' }
+)
+type Option = { label: string; text: string }
+type Review = {
+  by: string
+  verdict: 'agree' | 'disagree'
+  why: string
+  recommend?: string
+  at: string
 }
-export type WireItem = Omit<FeedItem, 'detail' | 'detailRef'> & {
+type RowState = 'open' | 'sent' | 'in_flight' | 'uncertain' | 'waits'
+type WireDetail = { status: 'none' | 'pending' | 'ready'; artifact?: string }
+/** What a row and a feed item both say about the question. */
+type Question = {
+  recommended?: string
+  problem?: string
+  why?: string
+  task?: string
+  other?: true
+  dependsOn?: string
+  review?: Review
+}
+type WireRow = Question & {
+  id: string
+  ask: string
+  options: Option[]
+  sent?: { by: string; runId?: string; at: string; text: string }
+  displayId: string
+  state: RowState
+  unavailable?: true
+  preselect: string | null
+  reviewAlternative: string | null
+  waitsOn?: string
+  detail: WireDetail
+  actions: Action[]
+}
+type WireSeat = {
+  scopeRef: string
+  sessionRef: string
+  agent: string
+  project: string
+  seat: string
+  online: boolean
+}
+export type WireEntry = {
+  id: string
+  seat: WireSeat & { node: string; generation: number | null }
+  key: EntryKey
+  expectUpdatedAt: string
+  record: { updatedAt: string; updatedBy: string; createdAt: string } | null
+  attention: {
+    state: string
+    kind: string
+    at: string
+    excerpt?: string | null
+    text?: string | null
+    source: string
+  } | null
+  rows: WireRow[]
+  basicCard: { title: string; body: string; attentionAt: string; snoozedUntil?: string } | null
+  actions: Action[]
+}
+type ItemClose = {
+  cause:
+    | 'answered'
+    | 'stale'
+    | 'duplicate'
+    | 'withdrawn'
+    | 'deleted'
+    | 'carded'
+    | 'moved_on'
+    | 'decided'
+  at: string
+  by?: string
+  why?: string
+  observedLate?: true
+  prior?: ItemClose
+}
+export type WireItem = Question & {
+  v: 1
+  kind: 'row' | 'basic' | 'decided'
+  firstSeenAt: string
+  observedLate?: true
+  state: 'open' | 'closed'
+  close?: ItemClose
+  prior?: ItemClose
+  rowId?: string
+  ask?: string
+  options?: Option[]
+  revisedAt?: string
+  answer?: {
+    text: string
+    option?: string
+    other?: string
+    later?: true
+    by: string
+    at: string
+    recommended: boolean
+    edited: boolean
+    runId?: string
+  }
+  rowGoneAt?: string
+  text?: string
+  excerpt?: string
+  attentionKind?: string
+  attentionAt?: string
+  generation?: number
+  decision?: string
+  itemId: string
+  /** The seat the item is stored on; `target` is the seat a `decided` item names. */
+  seat: WireSeat & { callSign: string; vesta: boolean }
+  target?: string
+  answerable: boolean
+  waiting: boolean
+  withVestaUntil?: string
+  quietUntil?: string
+  snoozedUntil?: string
+  claim?: { outcome: 'delivered' | 'unknown' | 'pending' }
+  key?: EntryKey
+  recordUpdatedAt?: string
+  recordIndex?: number
+  rowState?: RowState
+  unavailable?: true
+  actions?: Action[]
   detail?: WireDetail
   /** Names the thread to open. It grants nothing: the answer is checked again on send. */
   ordinaryThreadAsk?: { threadId: string }
@@ -33,7 +151,7 @@ export type C2WireBody = {
   vesta: { online: boolean; sessionRef?: string; generation?: number }
   entries: WireEntry[]
   feed: WireItem[]
-  counts: View['counts']
+  counts: { openRows: number; openEntries: number; waiting: number }
 }
 
 type Private = { detailRef?: string }
@@ -54,9 +172,10 @@ export type ModuleView = Omit<C2WireBody, 'entries' | 'feed'> & {
   revision: number
   nextChangeAt: string | null
 }
+export type CardsStatus = 'ready' | 'partial' | 'unavailable'
 /** One thread in the answer of `c2.threads`. */
 export type ModuleThread = {
-  status: ThreadCards['status']
+  status: CardsStatus
   entries: ModuleEntry[]
   questions: number
   ready: { sessionRef: string } | null

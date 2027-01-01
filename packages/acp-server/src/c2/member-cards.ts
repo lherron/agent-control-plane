@@ -1,6 +1,3 @@
-import { compareItems } from '@praesidium/c2-core'
-
-import { READY_ROW_ID } from './card-origins.js'
 import {
   type ModuleItem,
   type ModuleThread,
@@ -21,6 +18,8 @@ type MemberCardsBatch = {
 }
 type MemberRead = { view: ModuleView; threads: Record<string, ModuleThread> }
 
+const READY_ROW_ID = 'ready-to-complete'
+
 /** The thread whose Ready to complete row this member item may be. */
 const readyThread = (item: ModuleItem) =>
   item.member && item.rowId === READY_ROW_ID && /^W-\d+$/.test(item.task ?? '')
@@ -35,6 +34,13 @@ export function memberThreadIds(view: ModuleView): string[] {
     ),
   ]
 }
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+/** The feed's order (card contract §13), oldest first; item ids repeat only across seats. */
+const compareItems = (a: WireItem, b: WireItem) =>
+  compare(a.firstSeenAt, b.firstSeenAt) ||
+  compare(a.itemId, b.itemId) ||
+  a.seat.sessionRef.localeCompare(b.seat.sessionRef)
 
 function memberCardsBatch({ view, threads }: MemberRead): MemberCardsBatch {
   const entries = new Map(
@@ -68,9 +74,7 @@ function memberCardsBatch({ view, threads }: MemberRead): MemberCardsBatch {
         ? ('partial' as const)
         : ('unavailable' as const),
     entries: [...entries.values()].filter((entry) => entry.rows.length),
-    feed: feed.sort(
-      (a, b) => compareItems(a, b) || a.seat.sessionRef.localeCompare(b.seat.sessionRef)
-    ),
+    feed: feed.sort(compareItems),
   }
   return { ...body, revision: Bun.hash(JSON.stringify(body)).toString(36) }
 }

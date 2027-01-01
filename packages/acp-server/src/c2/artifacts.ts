@@ -65,7 +65,7 @@ export function serveArtifact(
   const id = decode(rawId)
   if (id === undefined) return refusal(400, 'invalid_artifact_id')
   // The path comes from the current view only: the shown row's c2.detail, or, once its item
-  // collapsed (rev 5 F12), the detailRef the controller copied into a feed item. A changed or
+  // collapsed (rev 5 F12), the detailRef the module copied into a feed item. A changed or
   // vanished explanation invalidates the id; the client refreshes.
   const path = detailPath(id.sessionRef, id.rowId)
   if (path === undefined || !isAbsolute(path)) return refusal(404, 'artifact_missing')

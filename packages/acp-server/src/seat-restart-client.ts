@@ -1,7 +1,6 @@
 import { createConnection } from 'node:net'
 
-import type { ActionRequest, ActionResponse } from '@praesidium/c2-core'
-
+import type { ActionRequest } from './c2/card-request.js'
 import type { ModuleThread, ModuleView } from './c2/card-wire.js'
 import {
   KernelProtocolError,
@@ -262,8 +261,22 @@ export async function callThreadTarget(
 /** The runtime ACP opened for a stopped thread seat. The module sends to no other. */
 export type OpenedSeat = { hostSessionId: string; generation: number; runtimeId: string }
 
-/** What a finished check, act or receipt read says; only a check has the added fields. */
-export type CardResult = ActionResponse & { allowed?: boolean; openSeatFirst?: boolean }
+/** What a finished check, act or receipt read says. Only a check has the last two fields. */
+export type CardResult = {
+  ok: boolean
+  outcome: string
+  requestId: string
+  replayed: boolean
+  reason?: string
+  /** HRC's receipt for the one message that was sent. */
+  receipt?: Record<string, unknown>
+  ledger?: { hrcSeq: number }
+  open?: { node: string; sessionRef: string; hostSessionId: string; generation: number }
+  /** The runtime the message started, for a seat that had none. */
+  started?: { hostSessionId: string; runtimeId: string }
+  allowed?: boolean
+  openSeatFirst?: boolean
+}
 
 /** `unknown`: the module is not running this and holds no result, as after its restart. */
 export type CardJob =

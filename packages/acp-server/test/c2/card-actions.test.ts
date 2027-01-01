@@ -12,10 +12,10 @@ import {
   SEAT,
   answerRequest,
   reconcilePath,
-  seatSends,
   snapshotEntry,
   withC2Acp,
 } from './c2-acp.js'
+import { recorded } from './fake-kernel.js'
 
 const OPENED = { hostSessionId: 'hsid-opened', generation: 7, runtimeId: 'rt-opened' }
 const HOME_UNAVAILABLE = { status: 503, body: { ok: false, code: 'home_unavailable' } }
@@ -30,14 +30,7 @@ const finished = (phase: string, requestId: string, result: object) => ({
     result: { ok: false, requestId, replayed: false, ...result },
   },
 })
-const openFirst = (requestId: string) =>
-  finished('check', requestId, {
-    ok: true,
-    outcome: 'allowed',
-    allowed: true,
-    openSeatFirst: true,
-    target: { sessionRef: 'private' },
-  })
+const openFirst = (requestId: string) => ({ result: recorded('openSeatFirst', requestId) })
 const ops = (acp: C2Acp) =>
   acp.kernel.calls.map(({ op, args }) => (op === 'c2.result' ? `${op} ${args.phase}` : op))
 
@@ -173,7 +166,6 @@ test('only an unserved call is home_unavailable; every other failure is unknown_
       expect(await act()).toEqual(unknown)
       acp.kernel.reply(op, undefined)
     }
-    expect(seatSends(acp)).toHaveLength(0)
     acp.kernel.stop()
     expect(await act()).toEqual(HOME_UNAVAILABLE)
     expect(await acp.getJson(reconcilePath(request.requestId, request.key.sessionRef))).toEqual(

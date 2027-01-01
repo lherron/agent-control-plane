@@ -1,9 +1,10 @@
-import type { ActionRequest, ThreadCards } from '@praesidium/c2-core'
+import { formatSessionRef, parseSessionRef } from 'agent-scope'
 
 import { callCardThreads, callCardView } from '../seat-restart-client.js'
 import { serveArtifact } from './artifacts.js'
-import { canonicalCardOrigin } from './card-origins.js'
+import type { ActionRequest } from './card-request.js'
 import {
+  type CardsStatus,
   type ModuleEntry,
   type ModuleThread,
   type WireEntry,
@@ -15,7 +16,14 @@ import { createMemberCardsPager, memberThreadIds } from './member-cards.js'
 import { createSnapshotCache } from './snapshot-cache.js'
 import type { Thread } from './thread-records.js'
 
-export const C2_PHONE_PRINCIPAL = 'agent:lance'
+/** The one spelling of a seat's session that the module files its results under. */
+export function canonicalCardOrigin(ref: string): string {
+  try {
+    return formatSessionRef(parseSessionRef(ref.replace('/lane:lane:', '/lane:')))
+  } catch {
+    return ref
+  }
+}
 
 export type C2HttpResult = { status: number; body: unknown }
 
@@ -33,7 +41,7 @@ const DISPLAY_MS = { detail: 800, drawer: 3_000 }
 /** The part of that kept for reading again once an action has reached the module. */
 const READ_AGAIN_MS = 100
 
-type ThreadCardsResult = { wire: 2; status: ThreadCards['status']; entries: WireEntry[] }
+type ThreadCardsResult = { wire: 2; status: CardsStatus; entries: WireEntry[] }
 
 function attach(
   config: AcpC2Config,

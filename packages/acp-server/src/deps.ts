@@ -103,19 +103,12 @@ export type AcpHrcClient = Pick<
   | 'sendInFlightInput'
   | 'startRuntime'
   | 'summonSeat'
-  // T-13271: Lance's c2 answers steer (card contract rev 5.2).
   | 'steer'
   | 'tailEvents'
   | 'watch'
   | 'watchBoundedEvents'
   | 'watchMessages'
-  // T-12207: the C2 host (seat attention and the four annotation routes).
   | 'getSessionAttention'
-  | 'listSessionAnnotations'
-  | 'readSessionAnnotationPresence'
-  | 'putSessionAnnotation'
-  | 'deleteSessionAnnotation'
-  | 'actOnSessionAnnotation'
 > & {
   readNodeLoad?: AcpHrcSdkClient['readNodeLoad']
   /**
@@ -147,14 +140,11 @@ export type AcpHrcClient = Pick<
     principalRef: string
   ) => Promise<import('./hrc-client.js').SessionWorkState>
   listSessionsPage?: HrcClient['listSessionsPage']
-  readMemberContinuities?: HrcClient['readMemberContinuities']
   /** T-10418: home-routed continuity read behind remote timeline/history lookup. */
   getSessionByContinuity?: HrcClient['getSessionByContinuity']
   getSessionFacets?: HrcClient['getSessionFacets']
   listFederationPeerHealth?: HrcClient['listFederationPeerHealth']
   listFederatedRuntimes?: HrcClient['listFederatedRuntimes']
-  /** T-12715: HRC seat handoffs, for the c2 rotated line (`AcpHrcSdkClient`). */
-  listSeatHandoffs?: AcpHrcSdkClient['listSeatHandoffs']
   /** The mobile session page's per-page batch reads (`AcpHrcSdkClient`). */
   readSessionsByHostSessionIds?: AcpHrcSdkClient['readSessionsByHostSessionIds']
   readRuntimesByHostSessionIds?: AcpHrcSdkClient['readRuntimesByHostSessionIds']

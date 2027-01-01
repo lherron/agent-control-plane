@@ -4,12 +4,6 @@
  * the one send are the module's.
  */
 import { createHash } from 'node:crypto'
-import {
-  type ActionRequest,
-  type ActionResponse,
-  validateRequest,
-  wireResponse,
-} from '@praesidium/c2-core'
 import { writeLogLine } from 'acp-core'
 
 import type { AcpHrcClient, ResolvedAcpServerDeps } from '../deps.js'
@@ -24,9 +18,14 @@ import {
   notServed,
 } from '../seat-restart-client.js'
 
-import { mintArtifactId } from './artifacts.js'
-import { canonicalCardOrigin, splitSessionRef } from './card-origins.js'
-import { type C2HttpResult, type CardActions, existingC2Service, registerCards } from './cards.js'
+import { type ActionRequest, requestFault } from './card-request.js'
+import {
+  type C2HttpResult,
+  type CardActions,
+  canonicalCardOrigin,
+  existingC2Service,
+  registerCards,
+} from './cards.js'
 import { seatRecord } from './thread-bindings.js'
 import { dedicatedThreadId } from './thread-hrc.js'
 import { LANCE } from './thread-records.js'
@@ -95,11 +94,11 @@ async function finished(
   return job.result
 }
 
-function unknownOutcome(requestId: string, replayed: boolean): ActionResponse {
+function unknownOutcome(requestId: string, replayed: boolean): CardResult {
   return { ok: false, outcome: 'unknown_outcome', requestId, replayed }
 }
 
-/** Every field of an answer that may reach the phone (card contract §12.4, and `started`). */
+/** Every field of an answer that may reach the phone: the module's fields that card contract §12.4 names, and `started`. */
 const ANSWER_FIELDS = [
   'ok',
   'outcome',
@@ -109,14 +108,12 @@ const ANSWER_FIELDS = [
   'receipt',
   'ledger',
   'open',
-  'entry',
   'started',
 ] as const
 
-function answer(result: ActionResponse, status: number): C2HttpResult {
+function answer(result: CardResult, status: number): C2HttpResult {
   const fields = ANSWER_FIELDS.filter((field) => result[field] !== undefined)
-  const response = Object.fromEntries(fields.map((field) => [field, result[field]]))
-  return { status, body: wireResponse(response as ActionResponse, mintArtifactId) }
+  return { status, body: Object.fromEntries(fields.map((field) => [field, result[field]])) }
 }
 
 export function createCardActions(
@@ -144,7 +141,7 @@ export function createCardActions(
     if (check.openSeatFirst) {
       if (!openThreadSeat) throw new Error('thread_service_unavailable')
       const open = await within(
-        openThreadSeat(splitSessionRef(sessionRef).scopeRef, openKey(requestId), deadline),
+        openThreadSeat(sessionRef.replace(/\/lane:[^/]*$/, ''), openKey(requestId), deadline),
         deadline
       )
       if ('refused' in open) {
@@ -165,7 +162,7 @@ export function createCardActions(
 
   return {
     async act(raw) {
-      const invalid = validateRequest(raw)
+      const invalid = requestFault(raw)
       if (invalid !== null)
         return { status: 400, body: { ok: false, code: 'invalid_request', reason: invalid } }
       const { key, ...rest } = raw as ActionRequest
