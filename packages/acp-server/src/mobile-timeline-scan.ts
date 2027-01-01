@@ -1,4 +1,5 @@
 import type { MobileTimelineAtomInput, MobileTimelineProjectionRecord } from 'acp-state-store'
+import { isEmptiedToolRow, withoutExpiredToolContent } from 'acp-state-store'
 import type { HrcLifecycleEvent } from 'hrc-core'
 import type { CollaborationMessage } from 'wrkq-lib'
 
@@ -82,13 +83,13 @@ export function stampHrcAtom(
 ): MobileTimelineAtomInput | undefined {
   return projected === undefined
     ? undefined
-    : {
+    : withoutExpiredToolContent({
         ...projected,
         atomId: `hrc:${incarnation}:${event.hrcSeq}`,
         sourceKind: 'hrc',
         sourceSeq: event.hrcSeq,
         sourceTs: event.ts,
-      }
+      })
 }
 
 export function stampWrkqAtom(
@@ -241,6 +242,7 @@ function selectNewest(
   budget: ScanBudget
 ): Selection {
   const atoms: MobileTimelineAtomInput[] = []
+  let served = 0
   let hrcConsumed = 0
   let wrkqConsumed = 0
   let hrcLowestConsumedSeq: number | undefined
@@ -259,7 +261,7 @@ function selectNewest(
     if (atomBytes > limits.maxBytes) {
       throw new MobileTimelineItemOversizeError('timeline atom is oversize')
     }
-    if (row.atom !== undefined && atoms.length >= limits.target) break
+    if (row.atom !== undefined && served >= limits.target) break
     if (
       budget.records + 1 > limits.maxAtoms ||
       budget.bytes + row.rawBytes + atomBytes > limits.maxBytes
@@ -269,7 +271,10 @@ function selectNewest(
     }
     budget.records += 1
     budget.bytes += row.rawBytes + atomBytes
-    if (row.atom !== undefined) atoms.push(row.atom)
+    if (row.atom !== undefined) {
+      atoms.push(row.atom)
+      if (!isEmptiedToolRow(row.atom)) served += 1
+    }
     if (row.source === 'hrc') {
       hrcConsumed += 1
       hrcLowestConsumedSeq = row.seq

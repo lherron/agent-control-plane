@@ -7,7 +7,9 @@ export { InputQueueRepo } from './repos/input-queue-repo.js'
 export { RunRepo, deriveRunId } from './repos/run-repo.js'
 export { SessionAdmissionSequenceRepo } from './repos/session-admission-sequence-repo.js'
 export {
+  isEmptiedToolRow,
   isOpenableTimeline,
+  withoutExpiredToolContent,
   MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION,
   MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION,
   MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,

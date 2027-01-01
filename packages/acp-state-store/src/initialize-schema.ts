@@ -1,3 +1,4 @@
+import { TOOL_ROWS_SQL } from './repos/mobile-timeline-projection-repo.js'
 import type { SqliteDatabase } from './sqlite.js'
 
 export function initializeSchema(sqlite: SqliteDatabase): void {
@@ -437,6 +438,9 @@ export function initializeSchema(sqlite: SqliteDatabase): void {
 
     CREATE INDEX IF NOT EXISTS mobile_timeline_atoms_ordinal_idx
       ON mobile_timeline_atoms (projection_epoch, timeline_ordinal);
+
+    CREATE INDEX IF NOT EXISTS mobile_timeline_atoms_tool_age_idx
+      ON mobile_timeline_atoms (source_ts) WHERE ${TOOL_ROWS_SQL};
 
     CREATE TABLE IF NOT EXISTS mobile_timeline_page_receipts (
       projection_epoch TEXT NOT NULL,

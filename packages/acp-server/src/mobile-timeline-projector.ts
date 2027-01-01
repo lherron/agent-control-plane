@@ -9,6 +9,7 @@ import type {
 import {
   MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION,
   MobileTimelineProjectionCorruptError,
+  isEmptiedToolRow,
   isOpenableTimeline,
 } from 'acp-state-store'
 import type { HrcLifecycleEvent } from 'hrc-core'
@@ -217,14 +218,16 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       hrcExhaustedBefore: false,
       wrkqExhaustedBefore: false,
     }
+    let served = 0
     let batch = endAtLifetimeStart(ended?.sources ?? sources, identity)
     while (true) {
-      const selection = await selectOlder(deps, identity, batch, config, atoms.length, budget)
+      const selection = await selectOlder(deps, identity, batch, config, served, budget)
       atoms.unshift(...selection.atoms)
+      served = atoms.filter((atom) => !isEmptiedToolRow(atom)).length
       frontier = { ...frontier, ...reverseProgress(batch, selection, frontier) }
       if (
-        !refill ||
-        atoms.length >= config.target ||
+        (!refill && served === atoms.length) ||
+        served >= config.target ||
         (frontier.hrcExhaustedBefore && frontier.wrkqExhaustedBefore) ||
         selection.ceilingReached ||
         budget.records >= config.maxAtoms ||
@@ -252,6 +255,74 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       replaced.projection.originTimelineOrdinal,
       resetReason
     )
+  }
+
+  /** Reads older rows into the epoch until `list` returns a full page or a limit ends the request. */
+  async function fillFromOlder(
+    identity: MobileTimelineProjectorIdentity,
+    bound: BoundProjection,
+    config: ScanLimits,
+    list: (projectionEpoch: string) => MobileTimelineAtomRecord[]
+  ): Promise<{ projection: MobileTimelineProjectionRecord; atoms: MobileTimelineAtomRecord[] }> {
+    let projection: MobileTimelineProjectionRecord = bound
+    let atoms = list(projection.projectionEpoch)
+    const budget: ScanBudget = { records: 0, bytes: 0 }
+    while (
+      atoms.length < config.target &&
+      (!projection.hrcExhaustedBefore || !projection.wrkqExhaustedBefore) &&
+      budget.records < config.maxAtoms &&
+      budget.bytes < config.maxBytes
+    ) {
+      const readLimit = Math.min(config.target, config.maxAtoms - budget.records)
+      const sources = await readOlderSources(
+        deps,
+        identity,
+        { ...projection, contractVersion: bound.contractVersion },
+        readLimit
+      )
+      const selection = await selectOlder(deps, identity, sources, config, atoms.length, budget)
+      const prepended = deps.store.prependAtoms({
+        projectionEpoch: projection.projectionEpoch,
+        atoms: selection.atoms,
+        ...reverseProgress(sources, selection, projection),
+      })
+      projection = prepended.projection
+      atoms = list(projection.projectionEpoch)
+      if (selection.ceilingReached) break
+      // No raw row was consumable this round; another identical read would only
+      // repeat it, so the request ends bounded rather than looping.
+      if (selection.hrcConsumed === 0 && selection.wrkqConsumed === 0) break
+    }
+    return { projection, atoms }
+  }
+
+  /**
+   * The newest rows to open on. Emptied tool rows can leave a cached timeline with
+   * too few to fill the screen, so those timelines read on into older rows.
+   */
+  async function newestPage(
+    identity: MobileTimelineProjectorIdentity,
+    bound: BoundProjection,
+    config: ScanLimits
+  ): Promise<MobileTimelinePage> {
+    const newest = (epoch: string) => deps.store.listNewest(epoch, config.target)
+    let projection: MobileTimelineProjectionRecord = bound
+    let atoms = newest(bound.projectionEpoch)
+    if (atoms.length < config.target && hasEmptiedRows(bound, atoms.length)) {
+      try {
+        ;({ projection, atoms } = await fillFromOlder(identity, bound, config, newest))
+      } catch (error) {
+        // An open never replaces the timeline just to fill the screen.
+        if (!(error instanceof MobileTimelineInputPresentationGapError)) throw error
+      }
+    }
+    return response(projection, atoms, projection.originTimelineOrdinal)
+  }
+
+  /** Ordinals have no gaps, so an epoch longer than all its served rows holds emptied ones. */
+  function hasEmptiedRows(projection: MobileTimelineProjectionRecord, served: number): boolean {
+    const { minTimelineOrdinal: min, maxTimelineOrdinal: max } = projection
+    return min !== null && max !== null && BigInt(max) - BigInt(min) + 1n > BigInt(served)
   }
 
   async function openUnlocked(
@@ -332,10 +403,10 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       messageNewestSeq: sources.wrkqHead,
     })
     if (appended.inserted.length > 0) wakeLiveListeners(identity)
-    return response(
-      appended.projection,
-      deps.store.listNewest(active.projectionEpoch, config.target),
-      appended.projection.originTimelineOrdinal
+    return newestPage(
+      identity,
+      { ...appended.projection, contractVersion: active.contractVersion },
+      config
     )
   }
 
@@ -439,36 +510,10 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
       )
     }
     await checkHistoryHrcView(deps, identity, active)
-    let projection: MobileTimelineProjectionRecord = active
     const boundary = cursor.beforeTimelineOrdinal
-    let atoms = deps.store.listBefore(projection.projectionEpoch, boundary, config.target)
-    const budget: ScanBudget = { records: 0, bytes: 0 }
-    while (
-      atoms.length < config.target &&
-      (!projection.hrcExhaustedBefore || !projection.wrkqExhaustedBefore) &&
-      budget.records < config.maxAtoms &&
-      budget.bytes < config.maxBytes
-    ) {
-      const readLimit = Math.min(config.target, config.maxAtoms - budget.records)
-      const sources = await readOlderSources(
-        deps,
-        identity,
-        { ...projection, contractVersion: active.contractVersion },
-        readLimit
-      )
-      const selection = await selectOlder(deps, identity, sources, config, atoms.length, budget)
-      const prepended = deps.store.prependAtoms({
-        projectionEpoch: projection.projectionEpoch,
-        atoms: selection.atoms,
-        ...reverseProgress(sources, selection, projection),
-      })
-      projection = prepended.projection
-      atoms = deps.store.listBefore(projection.projectionEpoch, boundary, config.target)
-      if (selection.ceilingReached) break
-      // No raw row was consumable this round; another identical read would only
-      // repeat it, so the request ends bounded rather than looping.
-      if (selection.hrcConsumed === 0 && selection.wrkqConsumed === 0) break
-    }
+    const { projection, atoms } = await fillFromOlder(identity, active, config, (epoch) =>
+      deps.store.listBefore(epoch, boundary, config.target)
+    )
 
     const page = response(projection, atoms, boundary)
     deps.store.putPageReceipt({
@@ -630,7 +675,7 @@ export function createMobileTimelineProjector(deps: ProjectorDeps) {
         }
         const last = page.atoms.at(-1)
         if (last === undefined) return
-        yield* page.atoms
+        yield* page.atoms.filter((atom) => !isEmptiedToolRow(atom))
         if (last.timelineOrdinal === page.throughOrdinal) return
         after = last.timelineOrdinal
         upper = page.throughOrdinal ?? undefined

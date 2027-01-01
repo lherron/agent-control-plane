@@ -89,6 +89,62 @@ export function isOpenableTimeline<
   )
 }
 
+/** Lance, 2026-12-31: delete tool calls and their output after 30 days, keep prompts and replies. */
+const TOOL_CONTENT_MS = 30 * 24 * 60 * 60 * 1000
+const EMPTIED_TOOL_FRAME = 'emptied-tool'
+/** The rows the 30-day rule covers. The index on `source_ts` has the same condition. */
+export const TOOL_ROWS_SQL = `source_kind = 'hrc' AND logical_frame_id GLOB 'tool:*'`
+
+function toolContentCutoff(now: number): string {
+  return new Date(now - TOOL_CONTENT_MS).toISOString()
+}
+
+/** Whether only the place of a tool row is left. Such a row is never served. */
+export function isEmptiedToolRow(atom: Pick<MobileTimelineAtomInput, 'logicalFrameId'>): boolean {
+  return atom.logicalFrameId === EMPTIED_TOOL_FRAME
+}
+
+/**
+ * The same row with no trace of the call or its output. It keeps the row's place,
+ * so ordinals stay contiguous and cursors stay valid. `input_ack` is a frame kind
+ * every phone build reads and draws nothing for, so an ACP without this rule can
+ * still serve the row.
+ */
+function emptyToolRow(atom: MobileTimelineAtomInput): MobileTimelineAtomInput {
+  const frame = (atom.payload['frame'] ?? {}) as Record<string, unknown>
+  return {
+    ...atom,
+    logicalFrameId: EMPTIED_TOOL_FRAME,
+    prefixState: 'unknown',
+    payload: {
+      frame: {
+        frameId: frame['frameId'],
+        frameSeq: 0,
+        lastHrcSeq: atom.sourceSeq,
+        sessionRef: frame['sessionRef'],
+        mode: frame['mode'],
+        frameKind: 'input_ack',
+        sourceEvents: [],
+        blocks: [],
+        actions: [],
+        ts: atom.sourceTs,
+      },
+    },
+  }
+}
+
+/** Applies the 30-day rule to a row on its way into the cache, so HRC cannot refill it. */
+export function withoutExpiredToolContent(
+  atom: MobileTimelineAtomInput,
+  now = Date.now()
+): MobileTimelineAtomInput {
+  return atom.sourceKind === 'hrc' &&
+    atom.logicalFrameId.startsWith('tool:') &&
+    atom.sourceTs < toolContentCutoff(now)
+    ? emptyToolRow(atom)
+    : atom
+}
+
 export type MobileTimelinePageReceiptKey = {
   projectionEpoch: string
   requestDigest: string
@@ -182,8 +238,19 @@ const PROJECTION_COLUMNS = `*, CAST(origin_timeline_ordinal AS TEXT) AS origin_t
                               CAST(min_timeline_ordinal AS TEXT) AS min_timeline_ordinal,
                               CAST(max_timeline_ordinal AS TEXT) AS max_timeline_ordinal`
 
+/**
+ * The phone joins neighbouring replies of one run and drops repeated text. A reply
+ * that followed a tool row therefore gets its own frame id once that row is emptied.
+ */
+const SERVED_FRAME_ID = `CASE WHEN logical_frame_id GLOB 'assistant:*' AND EXISTS (
+    SELECT 1 FROM mobile_timeline_atoms AS previous
+     WHERE previous.projection_epoch = mobile_timeline_atoms.projection_epoch
+       AND previous.timeline_ordinal = mobile_timeline_atoms.timeline_ordinal - 1
+       AND previous.logical_frame_id = '${EMPTIED_TOOL_FRAME}'
+  ) THEN logical_frame_id || ':' || timeline_ordinal ELSE logical_frame_id END`
+
 const ATOM_COLUMNS = `projection_epoch, atom_id, CAST(timeline_ordinal AS TEXT) AS timeline_ordinal,
-                      logical_frame_id, operation, source_kind, source_seq, source_ts,
+                      ${SERVED_FRAME_ID} AS logical_frame_id, operation, source_kind, source_seq, source_ts,
                       payload_json, prefix_state`
 
 function ordinal(value: string): bigint {
@@ -500,6 +567,7 @@ export class MobileTimelineProjectionRepo {
     )
   }
 
+  /** The newest rows that still have content. */
   listNewest(projectionEpoch: string, limit: number): MobileTimelineAtomRecord[] {
     if (limit <= 0) return []
     const rows = this.context.sqlite
@@ -508,6 +576,7 @@ export class MobileTimelineProjectionRepo {
            SELECT ${ATOM_COLUMNS}
              FROM mobile_timeline_atoms
             WHERE projection_epoch = ?
+              AND mobile_timeline_atoms.logical_frame_id <> '${EMPTIED_TOOL_FRAME}'
             ORDER BY mobile_timeline_atoms.timeline_ordinal DESC LIMIT ?
          ) ORDER BY CAST(timeline_ordinal AS INTEGER) ASC`
       )
@@ -515,6 +584,7 @@ export class MobileTimelineProjectionRepo {
     return rows.map(atomFromRow)
   }
 
+  /** The nearest rows before an ordinal that still have content. */
   listBefore(
     projectionEpoch: string,
     beforeOrdinal: string,
@@ -528,6 +598,7 @@ export class MobileTimelineProjectionRepo {
            SELECT ${ATOM_COLUMNS}
              FROM mobile_timeline_atoms
             WHERE projection_epoch = ? AND timeline_ordinal < ?
+              AND mobile_timeline_atoms.logical_frame_id <> '${EMPTIED_TOOL_FRAME}'
             ORDER BY mobile_timeline_atoms.timeline_ordinal DESC LIMIT ?
          ) ORDER BY CAST(timeline_ordinal AS INTEGER) ASC`
       )
@@ -749,6 +820,55 @@ export class MobileTimelineProjectionRepo {
     })()
   }
 
+  /**
+   * Empties one batch of tool rows that passed 30 days, oldest first. Page receipts
+   * of those timelines go too, so an older page is read again without the rows.
+   */
+  emptyExpiredToolRows(
+    limit: { maxRows: number; maxBytes: number },
+    now = Date.now()
+  ): { rows: number; finished: boolean } {
+    return this.context.sqlite.transaction(() => {
+      const candidates = this.context.sqlite
+        .prepare(
+          `SELECT rowid, octet_length(payload_json) AS bytes
+             FROM mobile_timeline_atoms
+            WHERE ${TOOL_ROWS_SQL} AND source_ts < ? ORDER BY source_ts LIMIT ?`
+        )
+        .all(toolContentCutoff(now), limit.maxRows) as Array<{ rowid: number; bytes: number }>
+      const read = this.context.sqlite.prepare(
+        `SELECT ${ATOM_COLUMNS} FROM mobile_timeline_atoms WHERE rowid = ?`
+      )
+      const write = this.context.sqlite.prepare(
+        `UPDATE mobile_timeline_atoms
+            SET logical_frame_id = ?, prefix_state = ?, payload_json = ? WHERE rowid = ?`
+      )
+      const epochs = new Set<string>()
+      let rows = 0
+      let bytes = 0
+      for (const candidate of candidates) {
+        bytes += candidate.bytes
+        if (rows > 0 && bytes > limit.maxBytes) break
+        const atom = atomFromRow(read.get(candidate.rowid) as AtomRow)
+        const emptied = emptyToolRow(atom)
+        write.run(
+          emptied.logicalFrameId,
+          emptied.prefixState,
+          JSON.stringify(emptied.payload),
+          candidate.rowid
+        )
+        epochs.add(atom.projectionEpoch)
+        rows += 1
+      }
+      for (const epoch of epochs) {
+        this.context.sqlite
+          .prepare('DELETE FROM mobile_timeline_page_receipts WHERE projection_epoch = ?')
+          .run(epoch)
+      }
+      return { rows, finished: rows === candidates.length && rows < limit.maxRows }
+    })()
+  }
+
   private assertContiguousOrdinals(projection: MobileTimelineProjectionRecord): void {
     const row = this.context.sqlite
       .prepare(
@@ -820,6 +940,9 @@ export class MobileTimelineProjectionRepo {
           }
         | undefined
       if (row === undefined) return true
+      // Its tool content may have expired on either side since the row was stored.
+      const emptied = isEmptiedToolRow({ logicalFrameId: row.logical_frame_id })
+      if (emptied || isEmptiedToolRow(item)) return false
       const same =
         row.logical_frame_id === item.logicalFrameId &&
         row.operation === item.operation &&

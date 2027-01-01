@@ -7,12 +7,16 @@ const BATCH_ROWS = 20
 const BATCH_BYTES = 512 * 1024
 const PAUSE_MS = 100
 
-type CleanupStore = Pick<MobileTimelineProjectionRepo, 'listUnopenableEpochs' | 'deleteUnopenable'>
+type CleanupStore = Pick<
+  MobileTimelineProjectionRepo,
+  'listUnopenableEpochs' | 'deleteUnopenable' | 'emptyExpiredToolRows'
+>
 
 /**
- * Deletes cached timelines that no route can open: replaced epochs and discarded
- * row formats. Each batch is one short write, and the pause between batches lets
- * waiting requests run. SQLite reuses the freed pages for new rows.
+ * Deletes what the timeline cache no longer keeps: timelines no route can open, and
+ * the content of tool rows older than 30 days. Each batch is one short write, and
+ * the pause between batches lets waiting requests run. SQLite reuses the freed
+ * pages for new rows.
  */
 export function startMobileTimelineCleanup(
   store: CleanupStore,
@@ -35,33 +39,61 @@ export function startMobileTimelineCleanup(
 
   async function sweep(): Promise<void> {
     const started = performance.now()
+    const limit = { maxRows: batchRows, maxBytes: BATCH_BYTES }
     let rows = 0
     let epochs = 0
+    let toolRows = 0
     let slowestBatchMs = 0
+
+    /** Runs `batch` until it is finished. False when ACP is stopping. */
+    async function drain(
+      batch: () => { rows: number; finished: boolean },
+      count: (rows: number) => void
+    ): Promise<boolean> {
+      while (true) {
+        await pause()
+        if (stopped) return false
+        const batchStarted = performance.now()
+        const result = batch()
+        slowestBatchMs = Math.max(slowestBatchMs, performance.now() - batchStarted)
+        count(result.rows)
+        if (result.finished) return true
+      }
+    }
+
     try {
       for (const epoch of store.listUnopenableEpochs()) {
-        let finished = false
-        while (!finished) {
-          await pause()
-          if (stopped) return
-          const batchStarted = performance.now()
-          const batch = store.deleteUnopenable(epoch, { maxRows: batchRows, maxBytes: BATCH_BYTES })
-          slowestBatchMs = Math.max(slowestBatchMs, performance.now() - batchStarted)
-          rows += batch.rows
-          finished = batch.finished
-        }
+        const finished = await drain(
+          () => store.deleteUnopenable(epoch, limit),
+          (count) => {
+            rows += count
+          }
+        )
+        if (!finished) return
         epochs += 1
       }
+      const finished = await drain(
+        () => store.emptyExpiredToolRows(limit),
+        (count) => {
+          toolRows += count
+        }
+      )
+      if (!finished) return
     } catch (error) {
       writeLogLine({
         level: 'error',
         component: 'mobile-timeline',
         event: 'timeline_cleanup.failed',
-        data: { rows, epochs, message: error instanceof Error ? error.message : String(error) },
+        data: {
+          rows,
+          epochs,
+          toolRows,
+          message: error instanceof Error ? error.message : String(error),
+        },
       })
       return
     }
-    if (epochs === 0) return
+    if (epochs === 0 && toolRows === 0) return
     writeLogLine({
       level: 'info',
       component: 'mobile-timeline',
@@ -69,6 +101,7 @@ export function startMobileTimelineCleanup(
       data: {
         rows,
         epochs,
+        toolRows,
         slowestBatchMs: Math.round(slowestBatchMs),
         durationMs: Math.round(performance.now() - started),
       },

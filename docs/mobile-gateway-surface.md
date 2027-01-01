@@ -165,6 +165,9 @@ their payload and a newer sequence than their time. The timeline orders by
 sequence, so it leaves them out of snapshots, history and live updates.
 `prae seat find` and `prae seat history` return them.
 
+Tool calls and their output older than 30 days are left out of snapshots, history
+and live updates, so `timelineOrdinal` can skip numbers. Prompts and replies stay.
+
 ### Session timeline images
 
 A tool-result block in `atom.payload.frame.blocks` can include

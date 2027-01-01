@@ -152,12 +152,16 @@ database, located via `ACP_WRKQ_DB`/`WRKQ_DB` (or the legacy
 `@wrkq/client` process, not a local ACP SQLite file.
 
 `acp-state.db` also caches each session's phone timeline. At startup and then
-hourly, ACP deletes the cached timelines no route can open: replaced ones and
-discarded row formats. It works in small batches and logs
-`timeline_cleanup.completed`. SQLite reuses the freed space, but the file does
-not shrink until someone runs `VACUUM` with ACP stopped. Openable timelines are
-never deleted: HRC prunes its events, so the cache can hold the only copy of
-old history the phone can read.
+hourly, ACP cleans it in small batches and logs `timeline_cleanup.completed`:
+
+- It deletes timelines no route can open: replaced ones and discarded row formats.
+- It deletes the content of tool calls and their output once the row is 30 days old
+  (Lance, 2026-12-31). An empty row keeps the place, so cursors stay valid, and
+  routes skip it. Older tool rows read from HRC are stored empty too.
+
+Prompts, replies and every other row stay. HRC prunes its events, so the cache can
+hold the only copy of old history the phone can read. SQLite reuses the freed
+space, but the file does not shrink until someone runs `VACUUM` with ACP stopped.
 
 ## Validating a change before calling it done
 
