@@ -5,10 +5,13 @@
  * floating declaration. TypeScript resolves from the nearest node_modules, so
  * that stale copy can shadow the root even after manifests and bun.lock agree.
  * Only nested copies whose installed version differs from the root resolution
- * are removed. Matching copies and ungoverned dependencies are left alone.
+ * are removed. Under bun's isolated linker there is no root copy, so the pinned
+ * version stands in for it, and a stale store entry goes whole: an install
+ * leaves old ones behind, and the deployment coherence check refuses them.
+ * Matching copies and ungoverned dependencies are left alone.
  */
 import { readFile, readdir, rm } from 'node:fs/promises'
-import { join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 
 function parseRoot(argv: string[]): string {
   const flag = argv.indexOf('--root')
@@ -47,12 +50,24 @@ async function readVersion(packageDir: string): Promise<string | undefined> {
   }
 }
 
-async function governedDependencies(): Promise<string[]> {
+async function governedDependencies(): Promise<[dependency: string, pinned: string][]> {
   const manifest = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8')) as PackageJson
   return Object.entries(asRecord(manifest.overrides))
-    .filter(([, specifier]) => typeof specifier === 'string' && exactVersion.test(specifier))
-    .map(([dependency]) => dependency)
-    .sort()
+    .filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === 'string' && exactVersion.test(entry[1])
+    )
+    .sort(([left], [right]) => left.localeCompare(right))
+}
+
+/** The whole `.bun/<name>@<version>` store entry when the copy is that entry's own package. */
+function removalTarget(copy: string, dependency: string): string {
+  const nodeModules = copy.slice(0, -(dependency.length + 1))
+  const entry = dirname(nodeModules)
+  return basename(dirname(entry)) === '.bun' &&
+    basename(entry).startsWith(`${dependency.replaceAll('/', '+')}@`)
+    ? entry
+    : copy
 }
 
 async function nestedCopies(dependency: string): Promise<string[]> {
@@ -92,24 +107,21 @@ const checkOnly = process.argv.includes('--check')
 const dependencies = await governedDependencies()
 let staleCount = 0
 
-for (const dependency of dependencies) {
-  const rootVersion = await readVersion(join(repoRoot, 'node_modules', dependency))
+for (const [dependency, pinned] of dependencies) {
+  const rootVersion = (await readVersion(join(repoRoot, 'node_modules', dependency))) ?? pinned
   for (const copy of await nestedCopies(dependency)) {
     const version = await readVersion(copy)
     const where = relative(repoRoot, copy)
 
-    if (rootVersion === undefined) {
-      console.warn(`[doctor] ${where}@${version}: no root resolution to compare against; kept`)
-      continue
-    }
-    if (version === rootVersion) {
+    // An earlier removal can have taken this copy with its store entry.
+    if (version === undefined || version === rootVersion) {
       continue
     }
 
     staleCount += 1
     console.log(`[doctor] ${where}@${version} shadows root ${dependency}@${rootVersion}`)
     if (!checkOnly) {
-      await rm(copy, { recursive: true, force: true })
+      await rm(removalTarget(copy, dependency), { recursive: true, force: true })
     }
   }
 }
