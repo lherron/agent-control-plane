@@ -64,7 +64,6 @@ export function renderServerHelp(): string {
     '  --no-discord              Start only the ACP HTTP server',
     '  --wrkq-db <locator>       Local path or rpc:// locator; defaults to ACP_WRKQ_DB or WRKQ_DB',
     '  --wrkq-db-path <path>     Legacy path-only input; defaults to ACP_WRKQ_DB_PATH or WRKQ_DB_PATH',
-    '  --coord-db-path <path>    Defaults to ACP_COORD_DB_PATH',
     '  --interface-db-path <path> Defaults to ACP_INTERFACE_DB_PATH',
     '  --host <host>             Comma-separated bind host list; defaults to ACP_HOST or 127.0.0.1',
     '  --port <port>             Defaults to ACP_PORT or 18470',

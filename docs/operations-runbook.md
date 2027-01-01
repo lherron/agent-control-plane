@@ -70,8 +70,7 @@ the shipped plist).
 
 Most runtime config is plain environment variables baked into the launchd
 plist's `EnvironmentVariables` dict (`ACP_HOST`, `ACP_PORT`,
-`ACP_STATE_DB_PATH`, `ACP_INTERFACE_DB_PATH`, `ACP_COORD_DB_PATH`,
-`ACP_RUNTIME_DIR`, `ACP_LOG_PATH`,
+`ACP_STATE_DB_PATH`, `ACP_INTERFACE_DB_PATH`, `ACP_RUNTIME_DIR`, `ACP_LOG_PATH`,
 `ACP_REAL_HRC_LAUNCHER`, `HRC_RUNTIME_DIR`, `HRC_STATE_DIR`, `ASP_AGENTS_ROOT`,
 `ASP_HOME`, `ASP_PROJECT`, job-flow-exec allowlist vars, etc.). These are
 runtime contracts — do not rename them casually. `acp server restart`

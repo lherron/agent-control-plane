@@ -6,10 +6,6 @@
 	<dict>
 		<key>ACP_ADMIN_DB_PATH</key>
 		<string></string>
-		<key>ACP_CONVERSATION_DB_PATH</key>
-		<string></string>
-		<key>ACP_COORD_DB_PATH</key>
-		<string>/Users/lherron/praesidium/var/db/acp-coordination.db</string>
 		<key>ACP_DISCORD_TOKEN_KV</key>
 		<string>cfg/dev/_global/discord/blaster_token</string>
 		<key>ACP_GATEWAY_ID</key>

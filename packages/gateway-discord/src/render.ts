@@ -1,5 +1,6 @@
 import { MAX_LINE_CHARS, formatNoticeLine, formatToolLine } from 'agent-action-render'
 
+import { MEDIA_MIME_EXT } from './config.js'
 import { padMarkdownTables } from './markdown.js'
 import type { RenderAction, RenderBlock, RenderFrame } from './types.js'
 
@@ -446,14 +447,7 @@ export function buildProgressBubble(
  * Get file extension from MIME type.
  */
 function getExtensionForMimeType(mimeType: string): string {
-  const mimeToExt: Record<string, string> = {
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/gif': 'gif',
-    'image/webp': 'webp',
-    'image/svg+xml': 'svg',
-  }
-  return mimeToExt[mimeType] || 'bin'
+  return MEDIA_MIME_EXT[mimeType] ?? 'bin'
 }
 
 /**
