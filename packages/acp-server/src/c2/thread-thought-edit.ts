@@ -1,4 +1,4 @@
-/** Lance's edit of a saved thought: new text, more photos, and the line that tells Vesta what changed. */
+/** Lance's edit of a saved thought: new text and more photos. */
 import { type WorkClient, WorkRpcError, type WrkqComment } from '@wrkq/client'
 import { MOBILE_IMAGE_INPUT, type MobileImageInputStore } from '../mobile-image-input-store.js'
 import { splitFeedbackContext, withFeedbackContext } from './app-feedback-target.js'
@@ -24,29 +24,10 @@ type ThoughtEdit = {
   uploadIds: string[]
   store: MobileImageInputStore | undefined
 }
-type ThoughtWake = { text: string; images: string[] }
 /** Saved before the owner write, so a retry sends the same change whatever the thought says now. */
 type EditPlan = {
   fingerprint: string
   patch: { body: string; meta?: Record<string, unknown> }
-  wake: ThoughtWake
-}
-
-/** The text Lance typed after what was already there, or undefined when he changed it. */
-function appendedText(before: string, after: string): string | undefined {
-  const base = before.trimEnd()
-  if (!base || !after.startsWith(base)) return undefined
-  const added = after.slice(base.length)
-  // "cat" to "category" is a changed word, not an addition.
-  if (/[\p{L}\p{N}]$/u.test(base) && /^[\p{L}\p{N}]/u.test(added)) return undefined
-  return added.trim() || undefined
-}
-
-function wakeText(thread: Thread, commentId: string, before: string, after: string): string {
-  const added = appendedText(before, after)
-  return added
-    ? `[c2] Lance added to a thought on ${thread.id} (${commentId}): ${added}`
-    : `[c2] Lance edited a thought on ${thread.id} (${commentId}): ${after || (before && '[text removed]')}`
 }
 
 async function ownThought(work: WorkClient, thread: Thread, id: string) {
@@ -78,7 +59,7 @@ export async function editThought(
     outcome: 'conflict' as const,
     reason: 'thought_changed' as const,
     comment: await thoughtDto(work, thread, comment),
-    wake: undefined,
+    changed: false,
   })
 
   const key = `acp/thread/${thread.id}/thought-edit/${requestId}`
@@ -102,7 +83,7 @@ export async function editThought(
       return {
         ok: true as const,
         comment: await thoughtDto(work, thread, current),
-        wake: undefined,
+        changed: false,
       }
 
     let added: ThoughtImageMetadata['images'] = []
@@ -136,10 +117,6 @@ export async function editThought(
           },
         }),
       },
-      wake: {
-        text: wakeText(thread, commentId, words, after),
-        images: added.map(({ id }) => id),
-      },
     }
     journal.reserve(key, thread.id, Date.now(), JSON.stringify(plan))
   }
@@ -155,7 +132,7 @@ export async function editThought(
     return {
       ok: true as const,
       comment: await thoughtDto(work, thread, comment),
-      wake: plan.wake,
+      changed: true,
     }
   } catch (error) {
     if (

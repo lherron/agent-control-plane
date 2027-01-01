@@ -334,8 +334,7 @@ export function deferVestaWake(
   data: {
     threadId: string
     requestId: string
-    operation: 'thought' | 'thought-edit' | 'close'
-    commentId?: string
+    operation: 'close'
   },
   wake: () => Promise<VestaWakeResult>
 ) {
@@ -425,55 +424,6 @@ async function steerVesta(
     return { ok: false, reason: typeof why === 'string' ? why : receipt.code }
   }
   return receipt.runId ? { ok: true, runId: receipt.runId } : unconfirmedVestaWake
-}
-
-/** A committed mobile thought admits one steer to the exact thread Vesta seat. */
-export async function wakeVestaForThought(
-  ctx: ThreadContext,
-  work: WorkClient,
-  id: string,
-  requestId: string,
-  comment: { id: string; body: string; refs: { id: string }[] }
-): Promise<VestaWakeResult> {
-  return steerThought(
-    ctx,
-    work,
-    id,
-    `vesta-thought:${id}:${requestId}`,
-    `[c2] Lance added a thought to ${id} (${comment.id}): ${comment.body}`,
-    comment.refs.map((ref) => ref.id)
-  )
-}
-
-/** A committed edit admits one steer that says what changed. */
-export async function wakeVestaForThoughtEdit(
-  ctx: ThreadContext,
-  work: WorkClient,
-  id: string,
-  requestId: string,
-  { text, images }: { text: string; images: string[] }
-): Promise<VestaWakeResult> {
-  return steerThought(ctx, work, id, `vesta-thought-edit:${id}:${requestId}`, text, images)
-}
-
-function steerThought(
-  ctx: ThreadContext,
-  work: WorkClient,
-  id: string,
-  key: string,
-  text: string,
-  images: string[]
-): Promise<VestaWakeResult> {
-  const attachments = images.length
-    ? `\nImage attachments (fetch with prae task attachment get <id> --output-file <path>): ${images.join(', ')}`
-    : ''
-  return sequenceThread(ctx.hrc ?? work, id, () =>
-    wakeVestaOnce(ctx, id, key, async (submitKey) => {
-      const opened = await openVestaNavigable(ctx, work, id, key)
-      if (!opened.ok) return { ok: false, reason: opened.reason }
-      return steerVesta(ctx, opened.session, `${text}${attachments}`, submitKey)
-    })
-  )
 }
 
 /** Called inside the close sequence, after wrkq commits the closed state. */

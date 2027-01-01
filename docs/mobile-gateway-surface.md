@@ -553,9 +553,11 @@ cleanup after restart. `thread.close.response` logs close, binding and handoff
 timings. `thread.close.cleanup` logs discovery, archive, binding changes,
 closure notes and the outcome. Mobile thought saves and
 W-thread closes return `vestaWake: {status:"pending",ok:false,reason:"pending"}`
-with the committed result. ACP schedules Vesta admission after returning
-the response. Replaying the same request preserves the one-wake key.
-`thread.vesta_wake` logs the admission outcome and duration.
+with the committed result. For a thought, the kernel's `threads` module
+wakes Vesta from the saved comment, and ACP only returns the field. For a
+close, ACP schedules Vesta admission after returning the response, replaying
+the same request preserves the one-wake key, and `thread.vesta_wake` logs the
+admission outcome and duration.
 Closing an acceptance fixture wakes no Vesta seat and returns no `vestaWake`.
 To test the wake itself on a fixture, close it with `wakeVesta: true`.
 `thread.thought.save` logs the attachment preparation and write time,

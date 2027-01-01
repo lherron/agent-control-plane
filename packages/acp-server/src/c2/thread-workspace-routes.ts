@@ -13,7 +13,7 @@ import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
 import { EXCHANGE_ID } from './thread-exchange-ledger.js'
 import { pinWorkspaceSource } from './thread-extensions.js'
 import { readThreadNoteImage, threadCreateUploadScope } from './thread-note-images.js'
-import { deferVestaWake, pendingVestaWake } from './thread-open.js'
+import { pendingVestaWake } from './thread-open.js'
 import {
   ThreadRequestError,
   knownRefusal,
@@ -332,18 +332,8 @@ export const handleWorkspaceThought: RouteHandler = async (context) => {
       )
     )
     if (!mobile) return Response.json(result)
-    const response = Response.json({ ...result, vestaWake: pendingVestaWake })
-    deferVestaWake(
-      { operation: 'thought', threadId: thread.id, requestId: key, commentId: result.comment.id },
-      () =>
-        service.wakeVestaForThought(
-          work,
-          thread.id,
-          feedback ? `app-feedback/${feedback.projectId}/${key}` : key,
-          result.comment
-        )
-    )
-    return response
+    // The kernel's threads module wakes Vesta from the saved comment; phones still expect this field.
+    return Response.json({ ...result, vestaWake: pendingVestaWake })
   } catch (error) {
     const response = workspaceRefusal(error, 'thought')
     status = response.status
@@ -387,7 +377,7 @@ export const handleWorkspaceThoughtEdit: RouteHandler = async (context) => {
     const work = await service.client()
     const thread = await readThread(work, threadId)
     threadId = thread.id
-    const { wake, ...result } = await sequenceThread(
+    const { changed, ...result } = await sequenceThread(
       deps.hrcClient ?? deps,
       `thought-save:${threadId}`,
       () =>
@@ -399,13 +389,9 @@ export const handleWorkspaceThoughtEdit: RouteHandler = async (context) => {
           store: deps.mobileImageInputStore,
         })
     )
-    response = Response.json(wake ? { ...result, vestaWake: pendingVestaWake } : result, {
+    response = Response.json(changed ? { ...result, vestaWake: pendingVestaWake } : result, {
       status: result.ok ? 200 : 409,
     })
-    if (wake)
-      deferVestaWake({ operation: 'thought-edit', threadId, requestId: key, commentId }, () =>
-        service.wakeVestaForThoughtEdit(work, threadId, key, wake)
-      )
   } catch (error) {
     response = workspaceRefusal(error, 'thought-edit')
   }

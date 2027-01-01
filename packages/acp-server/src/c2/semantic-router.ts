@@ -8,7 +8,6 @@ import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import { SeatRestartRefusal, routeAnswers } from '../seat-restart-client.js'
 import { renderImageMessage } from './message-images.js'
 import { threadCreateUploadScope } from './thread-note-images.js'
-import { deferVestaWake } from './thread-open.js'
 import { ThreadRequestError, readThread, unlessMissing } from './thread-records.js'
 import { sequenceThread } from './thread-sequence.js'
 import { parseThoughtImageUploads } from './thread-thought-images.js'
@@ -324,10 +323,6 @@ async function deliver(input: Input, raw: Fields) {
           threadCreateUploadScope(requestId)
         )
       }
-    )
-    deferVestaWake(
-      { operation: 'thought', threadId, requestId: key, commentId: result.comment.id },
-      () => threads.wakeVestaForThought(work, threadId, key, result.comment)
     )
     return done({ outcome: 'delivered', threadId, commentId: result.comment.id })
   }

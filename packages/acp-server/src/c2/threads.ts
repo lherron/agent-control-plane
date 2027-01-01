@@ -7,14 +7,7 @@ import { creationOptions, threadOptions } from './thread-composer.js'
 import { type ThreadsDeps, threadContext } from './thread-context.js'
 import { createMobileThread, createThread } from './thread-create.js'
 import { editThread } from './thread-edit.js'
-import {
-  openMobileThread,
-  openThread,
-  openVestaThread,
-  steerProposal,
-  wakeVestaForThought,
-  wakeVestaForThoughtEdit,
-} from './thread-open.js'
+import { openMobileThread, openThread, openVestaThread, steerProposal } from './thread-open.js'
 import {
   activeThreadPage,
   completedThreads,
@@ -35,10 +28,6 @@ export function createThreads(deps: ThreadsDeps) {
     client: ctx.client,
     read: (id: string) => readThreadView(ctx, id),
     steerProposal: (...args: Rest<typeof steerProposal>) => steerProposal(ctx, ...args),
-    wakeVestaForThought: (...args: Rest<typeof wakeVestaForThought>) =>
-      wakeVestaForThought(ctx, ...args),
-    wakeVestaForThoughtEdit: (...args: Rest<typeof wakeVestaForThoughtEdit>) =>
-      wakeVestaForThoughtEdit(ctx, ...args),
     editThought: (...args: Rest<typeof editThought>) => editThought(ctx, ...args),
     workspace: (...args: Rest<typeof threadWorkspace>) => threadWorkspace(ctx, ...args),
     active: (...args: Rest<typeof activeThreadPage>) => activeThreadPage(ctx, ...args),
