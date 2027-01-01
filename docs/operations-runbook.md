@@ -145,8 +145,6 @@ Default paths, each overridable by its own `ACP_*_DB_PATH` env var:
 /Users/lherron/praesidium/var/db/acp-state.db
 /Users/lherron/praesidium/var/db/acp-admin.db
 /Users/lherron/praesidium/var/db/acp-interface.db
-/Users/lherron/praesidium/var/db/acp-coordination.db
-/Users/lherron/praesidium/var/db/acp-conversation.db
 ```
 
 The task/workflow store is **not** among these — wrkq/wrkf own their own

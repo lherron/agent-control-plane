@@ -13,7 +13,6 @@ import type { CommitWaker } from './wrkq-commit-waker.js'
 
 import type { WorkClient } from '@wrkq/client'
 import { type AdminStore, createInMemoryAdminStore } from 'acp-admin-store'
-import type { ConversationStore } from 'acp-conversation'
 import type { Actor, DeliveryTarget, InputAttempt, Run } from 'acp-core'
 import { type InterfaceStore, openInterfaceStore } from 'acp-interface-store'
 import type { AcpStateStore } from 'acp-state-store'
@@ -251,7 +250,6 @@ export interface AcpServerDeps {
   commitBus?: StoreCommitBus | undefined
   defaultActor?: Actor | undefined
   adminStore?: AdminStore | undefined
-  conversationStore?: ConversationStore | undefined
   interfaceStore?: InterfaceStore | undefined
   stateStore?: AcpStateStore | undefined
   sessionResolver?: SessionResolver | undefined
@@ -431,4 +429,4 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
 
 export type { MobileAuthStore }
 
-export type { InputAttemptStore, RunStore, InputAttempt, Run, AdminStore, ConversationStore }
+export type { InputAttemptStore, RunStore, InputAttempt, Run, AdminStore }

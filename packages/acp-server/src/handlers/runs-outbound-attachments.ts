@@ -2,9 +2,6 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { writeLogLine } from 'acp-core'
-
-import { normalizeSessionRef } from 'agent-scope'
 
 import {
   DEFAULT_INTERFACE_MEDIA_STATE_DIR,
@@ -514,36 +511,6 @@ export const handlePostRunOutboundMessage: RouteHandler = async ({
     bodyText: text,
     createdAt,
   })
-
-  if (deps.conversationStore !== undefined) {
-    try {
-      const thread = deps.conversationStore.createOrGetThread({
-        gatewayId: source.gatewayId,
-        conversationRef: source.conversationRef,
-        ...(source.threadRef !== undefined ? { threadRef: source.threadRef } : {}),
-        sessionRef: normalizeSessionRef({ scopeRef: run.scopeRef, laneRef: run.laneRef }),
-        audience: 'human',
-      })
-      const turnId = deps.conversationStore.createTurn({
-        threadId: thread.threadId,
-        role: 'assistant',
-        body: text,
-        renderState: 'pending',
-        links: { runId: run.runId },
-        actor: run.actor,
-        sentAt: createdAt,
-      })
-      deps.conversationStore.attachLinks(turnId, { deliveryRequestId })
-    } catch (error) {
-      writeLogLine({
-        level: 'error',
-        component: 'outbound-attachments',
-        event: 'conversation.turn_create_failed',
-        data: { deliveryRequestId },
-        err: error,
-      })
-    }
-  }
 
   return json(
     {

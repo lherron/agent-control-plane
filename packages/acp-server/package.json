@@ -30,7 +30,6 @@
     "@wrkq/client": "latest",
     "acp-capability-host": "*",
     "acp-admin-store": "*",
-    "acp-conversation": "*",
     "acp-core": "*",
     "acp-interface-store": "*",
     "acp-state-store": "*",

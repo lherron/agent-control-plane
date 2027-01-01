@@ -2,7 +2,6 @@ import type { AttachmentRef, InputIntent, InterfaceMessageAttachment } from 'acp
 import { type SessionRef, normalizeSessionRef, parseScopeRef } from 'agent-scope'
 
 import { createInterfaceResponseCapture } from '../delivery/interface-response-capture.js'
-import { toCompletedVisibleAssistantMessage } from '../delivery/visible-assistant-messages.js'
 import { AcpHttpError, badRequest, json } from '../http.js'
 import { InputAdmissionService } from '../input-admission/input-admission-service.js'
 import { resolveLaunchIntent } from '../launch-role-scoped.js'
@@ -206,7 +205,6 @@ export const handleCreateInterfaceMessage: RouteHandler = async (context) => {
   }
 
   const sessionRef = toSessionRef(binding.scopeRef, binding.laneRef)
-  const actor = context.actor ?? deps.defaultActor
   const inputActor = { kind: 'human' as const, id: source.authorRef }
   const timestamp = new Date().toISOString()
   const parsedScope = parseScopeRef(sessionRef.scopeRef)
@@ -234,8 +232,6 @@ export const handleCreateInterfaceMessage: RouteHandler = async (context) => {
     authorRef: source.authorRef,
     receivedAt: timestamp,
   })
-
-  let conversationThreadId: string | undefined
 
   const admissionResult = await new InputAdmissionService(deps).admit({
     sessionRef,
@@ -265,28 +261,6 @@ export const handleCreateInterfaceMessage: RouteHandler = async (context) => {
     )
   }
   const admittedRunId = createdAttempt.runId
-
-  // Conversation hook: create human turn after input attempt creation
-  if (createdAttempt.created && deps.conversationStore !== undefined) {
-    const thread = deps.conversationStore.createOrGetThread({
-      gatewayId: source.gatewayId,
-      conversationRef: source.conversationRef,
-      ...(source.threadRef !== undefined ? { threadRef: source.threadRef } : {}),
-      sessionRef,
-      audience: 'human',
-    })
-    conversationThreadId = thread.threadId
-
-    deps.conversationStore.createTurn({
-      threadId: thread.threadId,
-      role: 'human',
-      body: content,
-      renderState: 'delivered',
-      links: { inputAttemptId: createdAttempt.inputAttempt.inputAttemptId },
-      actor: { kind: 'human', id: source.authorRef },
-      sentAt: timestamp,
-    })
-  }
 
   let launched: Awaited<ReturnType<NonNullable<typeof deps.launchRoleScopedRun>>> | undefined
 
@@ -325,37 +299,6 @@ export const handleCreateInterfaceMessage: RouteHandler = async (context) => {
       waitForCompletion: false,
       onEvent: async (event) => {
         await responseCapture.handler(event)
-
-        const deliveryRequestId = responseCapture.lastDeliveryRequestId
-        if (deliveryRequestId === undefined || deps.conversationStore === undefined) {
-          return
-        }
-
-        const visible = toCompletedVisibleAssistantMessage(event)
-        if (visible === undefined) {
-          return
-        }
-
-        const threadId =
-          conversationThreadId ??
-          deps.conversationStore.createOrGetThread({
-            gatewayId: source.gatewayId,
-            conversationRef: source.conversationRef,
-            ...(source.threadRef !== undefined ? { threadRef: source.threadRef } : {}),
-            sessionRef,
-            audience: 'human',
-          }).threadId
-        const turnId = deps.conversationStore.createTurn({
-          threadId,
-          role: 'assistant',
-          body: visible.text,
-          renderState: 'pending',
-          links: { runId: admittedRunId },
-          actor,
-          sentAt: new Date().toISOString(),
-        })
-
-        deps.conversationStore.attachLinks(turnId, { deliveryRequestId })
       },
     })
   }

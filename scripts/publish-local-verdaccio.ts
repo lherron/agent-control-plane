@@ -9,7 +9,6 @@ const REGISTRY = process.env.VERDACCIO_REGISTRY ?? 'http://mini:4873/'
 const PACKAGES = [
   'packages/acp-admin-store',
   'packages/acp-cli',
-  'packages/acp-conversation',
   'packages/acp-core',
   'packages/hrc-viewer',
   'packages/acp-interface-store',

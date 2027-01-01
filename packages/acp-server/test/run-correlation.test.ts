@@ -221,7 +221,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 1_000 },
           })
@@ -270,7 +269,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 1_000, dispatchStaleTimeoutMs: 1 },
           })
@@ -345,7 +343,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 1_000, dispatchStaleTimeoutMs: 1 },
           })
@@ -429,7 +426,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 1_000, dispatchStaleTimeoutMs: 1 },
           })
@@ -516,7 +512,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 1_000, dispatchStaleTimeoutMs: 1 },
           })
@@ -610,7 +605,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 60_000, dispatchStaleTimeoutMs: 60_000 },
           })
@@ -739,7 +733,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 1_000 },
           })
@@ -827,7 +820,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 1_000 },
           })
@@ -934,7 +926,6 @@ describe('ACP run correlation', () => {
           const dispatcher = createInterfaceRunDispatcher({
             runStore: fixture.runStore,
             interfaceStore: fixture.interfaceStore,
-            conversationStore: fixture.conversationStore,
             hrc: hrc.routes,
             config: { intervalMs: 1, staleTimeoutMs: 1_000 },
           })

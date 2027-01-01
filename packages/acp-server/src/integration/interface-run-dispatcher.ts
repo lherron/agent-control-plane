@@ -6,7 +6,7 @@ import type { StoreCommitBus } from '../store-commit-bus.js'
 import { createStoreScanLoop } from './store-scan-loop.js'
 
 import { toCompletedVisibleAssistantMessage } from '../delivery/visible-assistant-messages.js'
-import type { AcpHrcClient, ConversationStore } from '../deps.js'
+import type { AcpHrcClient } from '../deps.js'
 import type { RunStore, StoredRun } from '../domain/run-store.js'
 import {
   type SemanticMessageCorrelation,
@@ -47,7 +47,6 @@ export type InterfaceRunDispatcherInput = {
   commitBus?: StoreCommitBus | undefined
   runStore: RunStore
   interfaceStore: InterfaceStore
-  conversationStore?: ConversationStore | undefined
   hrcClient?: Pick<AcpHrcClient, 'waitMessage'> | undefined
   /** HRC's read routes (T-13243): ACP never opens HRC's store. */
   hrc: HrcRouteReader
@@ -103,7 +102,7 @@ export function isUnroutableRun(run: StoredRun): boolean {
 export function createInterfaceRunDispatcher(
   input: InterfaceRunDispatcherInput
 ): InterfaceRunDispatcher {
-  const { runStore, interfaceStore, conversationStore, hrcClient, hrc, config } = input
+  const { runStore, interfaceStore, hrcClient, hrc, config } = input
 
   let nextDelayMs = 60_000
 
@@ -372,39 +371,6 @@ export function createInterfaceRunDispatcher(
             // Already delivered — just mark completed below
           } else {
             throw error
-          }
-        }
-
-        // Create assistant conversation turn if conversation store is available
-        if (conversationStore !== undefined) {
-          try {
-            const thread = conversationStore.createOrGetThread({
-              gatewayId: source.gatewayId,
-              conversationRef: source.conversationRef,
-              ...(source.threadRef !== undefined ? { threadRef: source.threadRef } : {}),
-              sessionRef: normalizeSessionRef({ scopeRef: run.scopeRef, laneRef: run.laneRef }),
-              audience: 'human',
-            })
-
-            const turnId = conversationStore.createTurn({
-              threadId: thread.threadId,
-              role: 'assistant',
-              body: visible.text,
-              renderState: 'pending',
-              links: { runId: run.runId },
-              actor: run.actor,
-              sentAt: createdAt,
-            })
-
-            conversationStore.attachLinks(turnId, { deliveryRequestId })
-          } catch (error) {
-            writeLogLine({
-              level: 'error',
-              component: 'interface-run-dispatcher',
-              event: 'interface_run.conversation_turn_failed',
-              data: { runId: run.runId },
-              err: error,
-            })
           }
         }
       }

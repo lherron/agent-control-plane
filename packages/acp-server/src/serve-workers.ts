@@ -23,7 +23,7 @@ export function startServeWorkers(input: {
   commitBus: StoreCommitBus
 }) {
   const { resolvedDeps, stateStore, commitBus } = input
-  const { interfaceStore, conversationStore } = resolvedDeps
+  const { interfaceStore } = resolvedDeps
 
   const interfaceDispatcherIntervalMs = Number(
     process.env['ACP_INTERFACE_DISPATCHER_INTERVAL_MS'] || DEFAULT_INTERFACE_DISPATCHER_INTERVAL_MS
@@ -44,7 +44,6 @@ export function startServeWorkers(input: {
           commitBus,
           runStore: resolvedDeps.runStore,
           interfaceStore,
-          conversationStore,
           hrcClient: resolvedDeps.hrcClient,
           hrc: hrcRoutes,
           config: {

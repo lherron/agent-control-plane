@@ -1112,25 +1112,6 @@
         "normalizeScopeInput"
       ]
     },
-    "acp-conversation": {
-      "bin": {},
-      "exportKeys": [
-        "."
-      ],
-      "rootExportSource": "./src/index.ts",
-      "rootTypes": [
-        "ConversationAudience",
-        "ConversationStore",
-        "ConversationThread",
-        "ConversationTurnLinks",
-        "OpenSqliteConversationStoreOptions",
-        "StoredConversationTurn"
-      ],
-      "rootValues": [
-        "createInMemoryConversationStore",
-        "openSqliteConversationStore"
-      ]
-    },
     "acp-core": {
       "bin": {},
       "exportKeys": [

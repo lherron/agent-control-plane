@@ -36,13 +36,6 @@ export const handleAckGatewayDelivery: RouteHandler = async ({ params, deps }) =
     }
   )
 
-  if (deps.conversationStore !== undefined) {
-    const turn = deps.conversationStore.findTurnByLink('linksDeliveryRequestId', deliveryRequestId)
-    if (turn !== undefined) {
-      deps.conversationStore.updateRenderState(turn.turnId, 'delivered')
-    }
-  }
-
   return json({
     delivery: toApiDeliveryRequest(updatedDelivery),
   })

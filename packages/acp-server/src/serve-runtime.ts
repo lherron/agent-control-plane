@@ -2,7 +2,6 @@ import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { openSqliteAdminStore } from 'acp-admin-store'
 import { startAcpCapabilityHost } from 'acp-capability-host'
-import { openSqliteConversationStore } from 'acp-conversation'
 import { writeLogLine } from 'acp-core'
 import { openInterfaceStore } from 'acp-interface-store'
 import { openAcpStateStore } from 'acp-state-store'
@@ -65,9 +64,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   if (options.adminDbPath !== undefined) {
     await mkdir(dirname(options.adminDbPath), { recursive: true })
   }
-  if (options.conversationDbPath !== undefined) {
-    await mkdir(dirname(options.conversationDbPath), { recursive: true })
-  }
 
   const commitBus = new StoreCommitBus()
   const interfaceStore = openInterfaceStore({
@@ -102,10 +98,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
             if (tables.has('system_events') || tables.has('*')) commitBus.notify('system-events')
           },
         })
-      : undefined
-  const conversationStore =
-    options.conversationDbPath !== undefined
-      ? openSqliteConversationStore({ dbPath: options.conversationDbPath })
       : undefined
   const launcherDeps = resolveLauncherDeps(process.env, process.cwd(), {
     inputAttemptStore: stateStore.inputAttempts,
@@ -177,7 +169,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     fitkit,
     commitBus,
     ...(adminStore !== undefined ? { adminStore } : {}),
-    ...(conversationStore !== undefined ? { conversationStore } : {}),
     agentInspectionAuthority,
     interfaceStore,
     stateStore,
@@ -294,7 +285,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       // The wrkq store adapter holds no resources of its own; the underlying
       // WorkClient is closed by wrkqLifecycle.close() below.
       adminStore?.close()
-      conversationStore?.close()
       interfaceStore.close()
       stateStore.close()
       resolvedDeps.mobileImageInputStore?.close()

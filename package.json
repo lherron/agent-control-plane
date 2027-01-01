@@ -24,7 +24,7 @@
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "test": "bash -c 'bun test scripts/*.test.ts tests/conformance/acp-workflow && for pkg in \"acp-core\" \"hrc-viewer\" \"wrkq-lib\" \"acp-admin-store\" \"acp-conversation\" \"acp-interface-store\" \"acp-state-store\" \"acp-ops-projection\" \"acp-ops-reducer\" \"gateway-discord\" \"gateway-ios\" \"acp-capability-host\" \"acp-server\" \"acp-cli\" \"wlearn\" \"acp-viewer\" \"acp-e2e\"; do bun run --filter \"$pkg\" test || exit $?; done'",
+    "test": "bash -c 'bun test scripts/*.test.ts tests/conformance/acp-workflow && for pkg in \"acp-core\" \"hrc-viewer\" \"wrkq-lib\" \"acp-admin-store\" \"acp-interface-store\" \"acp-state-store\" \"acp-ops-projection\" \"acp-ops-reducer\" \"gateway-discord\" \"gateway-ios\" \"acp-capability-host\" \"acp-server\" \"acp-cli\" \"wlearn\" \"acp-viewer\" \"acp-e2e\"; do bun run --filter \"$pkg\" test || exit $?; done'",
     "test:fast": "bun run test",
     "test:acceptance": "bun run --filter 'acp-e2e' test:acceptance",
     "clean": "lockf -k .build.lock sh -c 'rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo'",

@@ -31,7 +31,6 @@ export interface AcpServerCliOptions {
   interfaceDbPath: string
   stateDbPath: string
   adminDbPath?: string | undefined
-  conversationDbPath?: string | undefined
   host: string
   port: number
   actor: string
@@ -81,9 +80,6 @@ export function parseCliArgs(args: readonly string[]): ParsedCliArgs {
         break
       case '--admin-db-path':
         options.adminDbPath = requireValue(arg)
-        break
-      case '--conversation-db-path':
-        options.conversationDbPath = requireValue(arg)
         break
       case '--interface-db-path':
         options.interfaceDbPath = requireValue(arg)
@@ -154,12 +150,6 @@ export function resolveCliOptions(
     interfaceDbPath,
     'acp-admin.db'
   )
-  const conversationDbPath = resolveOptionalSiblingDbPath(
-    parsed.options.conversationDbPath ?? env['ACP_CONVERSATION_DB_PATH'],
-    interfaceDbPath,
-    'acp-conversation.db'
-  )
-
   return {
     help: parsed.help,
     options: {
@@ -167,7 +157,6 @@ export function resolveCliOptions(
       interfaceDbPath,
       stateDbPath: parsed.options.stateDbPath ?? env['ACP_STATE_DB_PATH'] ?? DEFAULT_STATE_DB_PATH,
       ...(adminDbPath !== undefined ? { adminDbPath } : {}),
-      ...(conversationDbPath !== undefined ? { conversationDbPath } : {}),
       host: normalizeBindHostValue(parsed.options.host ?? env['ACP_HOST'] ?? DEFAULT_HOST),
       port: parsed.options.port ?? (Number.isFinite(envPort) ? envPort : DEFAULT_PORT),
       actor: parsed.options.actor ?? env['ACP_ACTOR'] ?? env['WRKQ_ACTOR'] ?? DEFAULT_ACTOR,
@@ -234,9 +223,6 @@ export function formatStartupConfig(options: AcpServerCliOptions): Record<string
     interfaceDb: options.interfaceDbPath,
     stateDb: options.stateDbPath,
     ...(options.adminDbPath !== undefined ? { adminDb: options.adminDbPath } : {}),
-    ...(options.conversationDbPath !== undefined
-      ? { conversationDb: options.conversationDbPath }
-      : {}),
   }
 }
 
@@ -245,7 +231,7 @@ export function renderHelp(): string {
     'acp-server — Bun.serve wrapper around packages/acp-server',
     '',
     'Usage:',
-    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--conversation-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
+    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
     '',
     'Environment:',
     '  ACP_WRKQ_DB       Canonical local path or rpc:// locator; defaults to WRKQ_DB',
@@ -255,7 +241,6 @@ export function renderHelp(): string {
     `  ACP_INTERFACE_DB_PATH Defaults to ${DEFAULT_INTERFACE_DB_PATH}`,
     `  ACP_STATE_DB_PATH Defaults to ${DEFAULT_STATE_DB_PATH}`,
     '  ACP_ADMIN_DB_PATH Opens optional admin store when set; blank uses sibling acp-admin.db',
-    '  ACP_CONVERSATION_DB_PATH Opens optional conversation store when set; blank uses sibling acp-conversation.db',
     `  ACP_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS Defaults to ${DEFAULT_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS}`,
     `  ACP_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS}`,
     `  ACP_INPUT_QUEUE_LEASE_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_LEASE_TIMEOUT_MS}`,
