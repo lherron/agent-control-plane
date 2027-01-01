@@ -3,7 +3,6 @@ import { type WorkClient, WorkRpcError, type WrkqAttachment } from '@wrkq/client
 import {
   MOBILE_IMAGE_INPUT,
   type MobileImageInputStore,
-  type MobileImageType,
   THOUGHT_UPLOAD_SCOPE_PREFIX,
   type ThoughtImagePlan,
 } from '../mobile-image-input-store.js'
@@ -239,8 +238,12 @@ async function refitStaged(
       const candidate = [...attachments.values()].find(
         (item) => item.filename === `thought-${sha256(key)}-${index + 1}.${ext}`
       )
-      if (!candidate) continue
-      const contentType = candidate.mimeType as MobileImageType
+      if (
+        !candidate?.checksum ||
+        (candidate.mimeType !== 'image/png' && candidate.mimeType !== 'image/jpeg')
+      )
+        continue
+      const contentType = candidate.mimeType
       const bytes = await readAttachmentBytes(work, thread, {
         id: candidate.id,
         contentType,
