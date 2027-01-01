@@ -15,8 +15,8 @@ export {
   MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
   MobileTimelineOrdinalExhaustedError,
   MobileTimelineProjectionCorruptError,
-  MobileTimelineProjectionRepo,
-} from './repos/mobile-timeline-projection-repo.js'
+} from './repos/mobile-timeline-contract.js'
+export { MobileTimelineProjectionRepo } from './repos/mobile-timeline-projection-repo.js'
 export {
   WIDGET_MAX_HTML_BYTES,
   WIDGET_MAX_STATE_BYTES,
@@ -70,7 +70,7 @@ export type {
   MobileTimelinePrefixState,
   MobileTimelineProjectionIdentity,
   MobileTimelineProjectionRecord,
-} from './repos/mobile-timeline-projection-repo.js'
+} from './repos/mobile-timeline-contract.js'
 export { TransitionOutboxRepo } from './repos/transition-outbox-repo.js'
 export { WorkflowRuntimeRepo } from './repos/workflow-runtime-repo.js'
 export { InputAttemptConflictError, RunCorrelationConflictError } from './types.js'

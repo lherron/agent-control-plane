@@ -1,4 +1,4 @@
-import { TOOL_ROWS_SQL } from './repos/mobile-timeline-projection-repo.js'
+import { TOOL_ROWS_SQL } from './repos/mobile-timeline-contract.js'
 import type { SqliteDatabase } from './sqlite.js'
 
 export function initializeSchema(sqlite: SqliteDatabase): void {

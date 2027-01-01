@@ -8,7 +8,7 @@ import { openInterfaceStore } from 'acp-interface-store'
 import { resolveAcpServerDeps } from '../../src/deps.js'
 import { closeMobileWebSocket, handleMobileWebSocketMessage } from '../../src/handlers/mobile.js'
 import { createAcpServer } from '../../src/index.js'
-import type { ArrisLiveInstance } from '../../src/plugin-pages/arris-adapter.js'
+import type { ArrisLiveInstance } from '../../src/plugin-pages/arris-kernel.js'
 import { PluginPagesHub } from '../../src/plugin-pages/hub.js'
 import { type PluginFixture, createPluginFixture } from './fixtures.js'
 

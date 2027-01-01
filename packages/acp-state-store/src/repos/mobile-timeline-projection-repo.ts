@@ -1,345 +1,46 @@
 import type { RepoContext } from './shared.js'
 import { shortId } from './shared.js'
 
-const MIN_SIGNED_64 = -(1n << 63n)
-const MAX_SIGNED_64 = (1n << 63n) - 1n
-
-/**
- * T-07728 source-frontier contract. v1 rows carried admitted-atom positions in
- * place of reverse frontiers and are retired by migration rather than read.
- * v4 bounds standalone collaboration atoms to the exact generation lifetime.
- * v7–v9 retire tool results that predate image references.
- */
-export const MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION = 7
-/** The same epoch coordinates, with HRC's input-presentation view bound to the epoch. */
-export const MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION = 8
-/** Classic HRC rows after input presentation reported a coverage gap. */
-export const MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION = 9
-
-/**
- * Every row format a timeline can still be opened in. The cleanup deletes the
- * rows of every other format, so taking a version out of this list loses history
- * that HRC has already pruned, and reverting the change does not bring it back.
- */
-const OPENABLE_CONTRACT_VERSIONS = [
+import {
+  EMPTIED_TOOL_FRAME,
   MOBILE_TIMELINE_PROJECTION_CONTRACT_VERSION,
-  MOBILE_TIMELINE_INPUT_PRESENTATION_CONTRACT_VERSION,
-  MOBILE_TIMELINE_FALLBACK_CONTRACT_VERSION,
-] as const
+  type MobileTimelineAtomInput,
+  type MobileTimelineAtomRecord,
+  type MobileTimelineOpenableContractVersion,
+  type MobileTimelinePageReceipt,
+  type MobileTimelinePageReceiptKey,
+  MobileTimelineProjectionCorruptError,
+  type MobileTimelineProjectionIdentity,
+  type MobileTimelineProjectionRecord,
+  TOOL_ROWS_SQL,
+  checkedAdd,
+  emptyToolRow,
+  isEmptiedToolRow,
+  isOpenableTimeline,
+  ordinal,
+  toolContentCutoff,
+} from './mobile-timeline-contract.js'
+import {
+  ATOM_COLUMNS,
+  type AtomRow,
+  PROJECTION_COLUMNS,
+  type ProjectionRow,
+  type ReceiptRow,
+  atomFromRow,
+  projectionFromRow,
+  receiptFromRow,
+} from './mobile-timeline-rows.js'
 
-export type MobileTimelineOpenableContractVersion = (typeof OPENABLE_CONTRACT_VERSIONS)[number]
+type Candidate = { rowid: number; bytes: number }
 
-export type MobileTimelineProjectionIdentity = {
-  sessionRef: string
-  hostSessionId: string
-  generation: number
-}
-
-export type MobileTimelinePrefixState = 'unknown' | 'complete'
-
-export type MobileTimelineAtomInput = {
-  atomId: string
-  logicalFrameId: string
-  operation: 'append' | 'replace'
-  sourceKind: 'hrc' | 'wrkq'
-  sourceSeq: number
-  sourceTs: string
-  payload: Readonly<Record<string, unknown>>
-  prefixState: MobileTimelinePrefixState
-}
-
-export type MobileTimelineAtomRecord = MobileTimelineAtomInput & {
-  projectionEpoch: string
-  timelineOrdinal: string
-}
-
-export type MobileTimelineProjectionRecord = MobileTimelineProjectionIdentity & {
-  projectionEpoch: string
-  contractVersion: number
-  hrcLedgerIncarnationId: string
-  wrkqLedgerIncarnationId: string
-  /** Exclusive reverse scan frontier: the next older read is `< hrcBeforeSeq`. */
-  hrcBeforeSeq: number
-  hrcNewestSeq: number
-  /** Exclusive reverse scan frontier: the next older read is `< messageBeforeSeq`. */
-  messageBeforeSeq: number
-  messageNewestSeq: number
-  hrcExhaustedBefore: boolean
-  wrkqExhaustedBefore: boolean
-  /** Immutable epoch coordinate origin; exists whether or not any atom does. */
-  originTimelineOrdinal: string
-  minTimelineOrdinal: string | null
-  maxTimelineOrdinal: string | null
-  active: boolean
-  resetReason?: string | undefined
-  createdAt: string
-  updatedAt: string
-}
-
-/**
- * Whether a route can serve this epoch's rows. The projector and the cleanup both
- * ask this, so a row is deleted only when no open, page or live read can return it.
- */
-export function isOpenableTimeline<
-  T extends Pick<MobileTimelineProjectionRecord, 'active' | 'contractVersion'>,
->(projection: T): projection is T & { contractVersion: MobileTimelineOpenableContractVersion } {
-  return (
-    projection.active &&
-    (OPENABLE_CONTRACT_VERSIONS as readonly number[]).includes(projection.contractVersion)
-  )
-}
-
-/** Lance, 2026-12-31: delete tool calls and their output after 30 days, keep prompts and replies. */
-const TOOL_CONTENT_MS = 30 * 24 * 60 * 60 * 1000
-const EMPTIED_TOOL_FRAME = 'emptied-tool'
-/** The rows the 30-day rule covers. The index on `source_ts` has the same condition. */
-export const TOOL_ROWS_SQL = `source_kind = 'hrc' AND logical_frame_id GLOB 'tool:*'`
-
-function toolContentCutoff(now: number): string {
-  return new Date(now - TOOL_CONTENT_MS).toISOString()
-}
-
-/** Whether only the place of a tool row is left. Such a row is never served. */
-export function isEmptiedToolRow(atom: Pick<MobileTimelineAtomInput, 'logicalFrameId'>): boolean {
-  return atom.logicalFrameId === EMPTIED_TOOL_FRAME
-}
-
-/**
- * The same row with no trace of the call or its output. It keeps the row's place,
- * so ordinals stay contiguous and cursors stay valid. `input_ack` is a frame kind
- * every phone build reads and draws nothing for, so an ACP without this rule can
- * still serve the row.
- */
-function emptyToolRow(atom: MobileTimelineAtomInput): MobileTimelineAtomInput {
-  const frame = (atom.payload['frame'] ?? {}) as Record<string, unknown>
-  return {
-    ...atom,
-    logicalFrameId: EMPTIED_TOOL_FRAME,
-    prefixState: 'unknown',
-    payload: {
-      frame: {
-        frameId: frame['frameId'],
-        frameSeq: 0,
-        lastHrcSeq: atom.sourceSeq,
-        sessionRef: frame['sessionRef'],
-        mode: frame['mode'],
-        frameKind: 'input_ack',
-        sourceEvents: [],
-        blocks: [],
-        actions: [],
-        ts: atom.sourceTs,
-      },
-    },
+// Always process at least one row, even if it alone exceeds the byte budget.
+function boundedBatch(candidates: Candidate[], maxBytes: number) {
+  let bytes = 0
+  for (const [index, candidate] of candidates.entries()) {
+    bytes += candidate.bytes
+    if (index > 0 && bytes > maxBytes) return candidates.slice(0, index)
   }
-}
-
-/** Applies the 30-day rule to a row on its way into the cache, so HRC cannot refill it. */
-export function withoutExpiredToolContent(
-  atom: MobileTimelineAtomInput,
-  now = Date.now()
-): MobileTimelineAtomInput {
-  return atom.sourceKind === 'hrc' &&
-    atom.logicalFrameId.startsWith('tool:') &&
-    atom.sourceTs < toolContentCutoff(now)
-    ? emptyToolRow(atom)
-    : atom
-}
-
-export type MobileTimelinePageReceiptKey = {
-  projectionEpoch: string
-  requestDigest: string
-  requestedLimit: number
-  responseContractVersion: number
-}
-
-export type MobileTimelinePageReceipt = MobileTimelinePageReceiptKey & {
-  boundaryTimelineOrdinal: string
-  atomIds: string[]
-  timelineOrdinals: string[]
-  olderCursor: string | null
-  hasMoreBefore: boolean
-  highWaterHrcSeq: number
-  highWaterMessageSeq: number
-  resetReason: string | null
-  createdAt: string
-}
-
-export class MobileTimelineOrdinalExhaustedError extends Error {
-  readonly code = 'projection_reset'
-
-  constructor() {
-    super('mobile timeline ordinal exhausted the signed 64-bit range')
-    this.name = 'MobileTimelineOrdinalExhaustedError'
-  }
-}
-
-export class MobileTimelineProjectionCorruptError extends Error {
-  readonly code = 'projection_reset'
-
-  constructor(message: string) {
-    super(message)
-    this.name = 'MobileTimelineProjectionCorruptError'
-  }
-}
-
-type ProjectionRow = {
-  projection_epoch: string
-  session_ref: string
-  host_session_id: string
-  generation: number
-  contract_version: number
-  hrc_ledger_incarnation_id: string
-  wrkq_ledger_incarnation_id: string
-  hrc_before_seq: number
-  hrc_newest_seq: number
-  message_before_seq: number
-  message_newest_seq: number
-  hrc_exhausted_before: number
-  wrkq_exhausted_before: number
-  origin_timeline_ordinal: string
-  min_timeline_ordinal: string | null
-  max_timeline_ordinal: string | null
-  active: number
-  reset_reason: string | null
-  created_at: string
-  updated_at: string
-}
-
-type AtomRow = {
-  projection_epoch: string
-  atom_id: string
-  timeline_ordinal: string
-  logical_frame_id: string
-  operation: 'append' | 'replace'
-  source_kind: 'hrc' | 'wrkq'
-  source_seq: number
-  source_ts: string
-  payload_json: string
-  prefix_state: MobileTimelinePrefixState
-}
-
-type ReceiptRow = {
-  projection_epoch: string
-  request_digest: string
-  requested_limit: number
-  response_contract_version: number
-  boundary_timeline_ordinal: string
-  atom_ids_json: string
-  timeline_ordinals_json: string
-  older_cursor: string | null
-  has_more_before: number
-  high_water_hrc_seq: number
-  high_water_message_seq: number
-  reset_reason: string | null
-  created_at: string
-}
-
-const PROJECTION_COLUMNS = `*, CAST(origin_timeline_ordinal AS TEXT) AS origin_timeline_ordinal,
-                              CAST(min_timeline_ordinal AS TEXT) AS min_timeline_ordinal,
-                              CAST(max_timeline_ordinal AS TEXT) AS max_timeline_ordinal`
-
-/**
- * The phone joins neighbouring replies of one run and drops repeated text. A reply
- * that followed a tool row therefore gets its own frame id once that row is emptied.
- */
-const SERVED_FRAME_ID = `CASE WHEN logical_frame_id GLOB 'assistant:*' AND EXISTS (
-    SELECT 1 FROM mobile_timeline_atoms AS previous
-     WHERE previous.projection_epoch = mobile_timeline_atoms.projection_epoch
-       AND previous.timeline_ordinal = mobile_timeline_atoms.timeline_ordinal - 1
-       AND previous.logical_frame_id = '${EMPTIED_TOOL_FRAME}'
-  ) THEN logical_frame_id || ':' || timeline_ordinal ELSE logical_frame_id END`
-
-const ATOM_COLUMNS = `projection_epoch, atom_id, CAST(timeline_ordinal AS TEXT) AS timeline_ordinal,
-                      ${SERVED_FRAME_ID} AS logical_frame_id, operation, source_kind, source_seq, source_ts,
-                      payload_json, prefix_state`
-
-function ordinal(value: string): bigint {
-  if (!/^-?(0|[1-9]\d*)$/.test(value)) {
-    throw new MobileTimelineProjectionCorruptError(`invalid timeline ordinal: ${value}`)
-  }
-  const parsed = BigInt(value)
-  if (parsed < MIN_SIGNED_64 || parsed > MAX_SIGNED_64) {
-    throw new MobileTimelineOrdinalExhaustedError()
-  }
-  return parsed
-}
-
-function checkedAdd(value: bigint, delta: bigint): bigint {
-  const next = value + delta
-  if (next < MIN_SIGNED_64 || next > MAX_SIGNED_64) {
-    throw new MobileTimelineOrdinalExhaustedError()
-  }
-  return next
-}
-
-function projectionFromRow(row: ProjectionRow): MobileTimelineProjectionRecord {
-  return {
-    projectionEpoch: row.projection_epoch,
-    sessionRef: row.session_ref,
-    hostSessionId: row.host_session_id,
-    generation: row.generation,
-    contractVersion: row.contract_version,
-    hrcLedgerIncarnationId: row.hrc_ledger_incarnation_id,
-    wrkqLedgerIncarnationId: row.wrkq_ledger_incarnation_id,
-    hrcBeforeSeq: row.hrc_before_seq,
-    hrcNewestSeq: row.hrc_newest_seq,
-    messageBeforeSeq: row.message_before_seq,
-    messageNewestSeq: row.message_newest_seq,
-    hrcExhaustedBefore: row.hrc_exhausted_before === 1,
-    wrkqExhaustedBefore: row.wrkq_exhausted_before === 1,
-    originTimelineOrdinal: row.origin_timeline_ordinal,
-    minTimelineOrdinal: row.min_timeline_ordinal,
-    maxTimelineOrdinal: row.max_timeline_ordinal,
-    active: row.active === 1,
-    ...(row.reset_reason !== null ? { resetReason: row.reset_reason } : {}),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  }
-}
-
-function atomFromRow(row: AtomRow): MobileTimelineAtomRecord {
-  const payload = JSON.parse(row.payload_json) as unknown
-  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
-    throw new MobileTimelineProjectionCorruptError(`atom ${row.atom_id} payload is not an object`)
-  }
-  return {
-    projectionEpoch: row.projection_epoch,
-    atomId: row.atom_id,
-    timelineOrdinal: row.timeline_ordinal,
-    logicalFrameId: row.logical_frame_id,
-    operation: row.operation,
-    sourceKind: row.source_kind,
-    sourceSeq: row.source_seq,
-    sourceTs: row.source_ts,
-    payload: payload as Readonly<Record<string, unknown>>,
-    prefixState: row.prefix_state,
-  }
-}
-
-function stringList(value: string, label: string): string[] {
-  const parsed = JSON.parse(value) as unknown
-  if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) {
-    throw new MobileTimelineProjectionCorruptError(`page receipt ${label} is not a string list`)
-  }
-  return parsed as string[]
-}
-
-function receiptFromRow(row: ReceiptRow): MobileTimelinePageReceipt {
-  return {
-    projectionEpoch: row.projection_epoch,
-    requestDigest: row.request_digest,
-    requestedLimit: row.requested_limit,
-    responseContractVersion: row.response_contract_version,
-    boundaryTimelineOrdinal: row.boundary_timeline_ordinal,
-    atomIds: stringList(row.atom_ids_json, 'atom ids'),
-    timelineOrdinals: stringList(row.timeline_ordinals_json, 'timeline ordinals'),
-    olderCursor: row.older_cursor,
-    hasMoreBefore: row.has_more_before === 1,
-    highWaterHrcSeq: row.high_water_hrc_seq,
-    highWaterMessageSeq: row.high_water_message_seq,
-    resetReason: row.reset_reason,
-    createdAt: row.created_at,
-  }
+  return candidates
 }
 
 export class MobileTimelineProjectionRepo {
@@ -357,10 +58,7 @@ export class MobileTimelineProjectionRepo {
       .get(identity.sessionRef, identity.hostSessionId, identity.generation) as
       | ProjectionRow
       | undefined
-    if (row === undefined) return undefined
-    const projection = projectionFromRow(row)
-    this.assertContiguousOrdinals(projection)
-    return projection
+    return this.checkedProjection(row)
   }
 
   getEpoch(projectionEpoch: string): MobileTimelineProjectionRecord | undefined {
@@ -370,10 +68,7 @@ export class MobileTimelineProjectionRepo {
            FROM mobile_timeline_projection_epochs WHERE projection_epoch = ?`
       )
       .get(projectionEpoch) as ProjectionRow | undefined
-    if (row === undefined) return undefined
-    const projection = projectionFromRow(row)
-    this.assertContiguousOrdinals(projection)
-    return projection
+    return this.checkedProjection(row)
   }
 
   replaceEpoch(input: {
@@ -482,19 +177,22 @@ export class MobileTimelineProjectionRepo {
           ? projection.maxTimelineOrdinal
           : checkedAdd(start, BigInt(fresh.length - 1)).toString()
       const min = projection.minTimelineOrdinal ?? (fresh.length === 0 ? null : start.toString())
-      this.updateBounds(input.projectionEpoch, {
-        min,
-        max,
-        hrcNewestSeq: input.hrcNewestSeq,
-        messageNewestSeq: input.messageNewestSeq,
-      })
-      return {
-        projection: this.requireEpoch(input.projectionEpoch),
-        inserted: this.atomsByIds(
-          input.projectionEpoch,
-          fresh.map((item) => item.atomId)
-        ),
-      }
+      this.context.sqlite
+        .prepare(
+          `UPDATE mobile_timeline_projection_epochs
+            SET hrc_newest_seq = ?, message_newest_seq = ?,
+                min_timeline_ordinal = ?, max_timeline_ordinal = ?, updated_at = ?
+          WHERE projection_epoch = ? AND active = 1`
+        )
+        .run(
+          input.hrcNewestSeq,
+          input.messageNewestSeq,
+          min === null ? null : BigInt(min),
+          max === null ? null : BigInt(max),
+          new Date().toISOString(),
+          input.projectionEpoch
+        )
+      return this.readInsertion(input.projectionEpoch, fresh)
     })()
   }
 
@@ -542,13 +240,7 @@ export class MobileTimelineProjectionRepo {
           new Date().toISOString(),
           input.projectionEpoch
         )
-      return {
-        projection: this.requireEpoch(input.projectionEpoch),
-        inserted: this.atomsByIds(
-          input.projectionEpoch,
-          fresh.map((item) => item.atomId)
-        ),
-      }
+      return this.readInsertion(input.projectionEpoch, fresh)
     })()
   }
 
@@ -570,18 +262,7 @@ export class MobileTimelineProjectionRepo {
   /** The newest rows that still have content. */
   listNewest(projectionEpoch: string, limit: number): MobileTimelineAtomRecord[] {
     if (limit <= 0) return []
-    const rows = this.context.sqlite
-      .prepare(
-        `SELECT * FROM (
-           SELECT ${ATOM_COLUMNS}
-             FROM mobile_timeline_atoms
-            WHERE projection_epoch = ?
-              AND mobile_timeline_atoms.logical_frame_id <> '${EMPTIED_TOOL_FRAME}'
-            ORDER BY mobile_timeline_atoms.timeline_ordinal DESC LIMIT ?
-         ) ORDER BY CAST(timeline_ordinal AS INTEGER) ASC`
-      )
-      .all(projectionEpoch, limit) as AtomRow[]
-    return rows.map(atomFromRow)
+    return this.visiblePage(projectionEpoch, limit)
   }
 
   /** The nearest rows before an ordinal that still have content. */
@@ -591,18 +272,25 @@ export class MobileTimelineProjectionRepo {
     limit: number
   ): MobileTimelineAtomRecord[] {
     if (limit <= 0) return []
-    const before = ordinal(beforeOrdinal)
+    return this.visiblePage(projectionEpoch, limit, [ordinal(beforeOrdinal)])
+  }
+
+  private visiblePage(
+    projectionEpoch: string,
+    limit: number,
+    bound: [] | [bigint] = []
+  ): MobileTimelineAtomRecord[] {
     const rows = this.context.sqlite
       .prepare(
         `SELECT * FROM (
            SELECT ${ATOM_COLUMNS}
              FROM mobile_timeline_atoms
-            WHERE projection_epoch = ? AND timeline_ordinal < ?
+            WHERE projection_epoch = ? ${bound.length ? 'AND timeline_ordinal < ?' : ''}
               AND mobile_timeline_atoms.logical_frame_id <> '${EMPTIED_TOOL_FRAME}'
             ORDER BY mobile_timeline_atoms.timeline_ordinal DESC LIMIT ?
          ) ORDER BY CAST(timeline_ordinal AS INTEGER) ASC`
       )
-      .all(projectionEpoch, before, limit) as AtomRow[]
+      .all(projectionEpoch, ...bound, limit) as AtomRow[]
     return rows.map(atomFromRow)
   }
 
@@ -798,17 +486,14 @@ export class MobileTimelineProjectionRepo {
           `SELECT rowid, octet_length(payload_json) AS bytes
              FROM mobile_timeline_atoms WHERE projection_epoch = ? LIMIT ?`
         )
-        .all(projectionEpoch, limit.maxRows) as Array<{ rowid: number; bytes: number }>
+        .all(projectionEpoch, limit.maxRows) as Candidate[]
       const remove = this.context.sqlite.prepare(
         'DELETE FROM mobile_timeline_atoms WHERE rowid = ?'
       )
-      let rows = 0
-      let bytes = 0
-      for (const candidate of candidates) {
-        bytes += candidate.bytes
-        if (rows > 0 && bytes > limit.maxBytes) break
+      const batch = boundedBatch(candidates, limit.maxBytes)
+      const rows = batch.length
+      for (const candidate of batch) {
         remove.run(candidate.rowid)
-        rows += 1
       }
       if (rows < candidates.length || rows === limit.maxRows) return { rows, finished: false }
       for (const table of ['mobile_timeline_page_receipts', 'mobile_timeline_projection_epochs']) {
@@ -835,7 +520,7 @@ export class MobileTimelineProjectionRepo {
              FROM mobile_timeline_atoms
             WHERE ${TOOL_ROWS_SQL} AND source_ts < ? ORDER BY source_ts LIMIT ?`
         )
-        .all(toolContentCutoff(now), limit.maxRows) as Array<{ rowid: number; bytes: number }>
+        .all(toolContentCutoff(now), limit.maxRows) as Candidate[]
       const read = this.context.sqlite.prepare(
         `SELECT ${ATOM_COLUMNS} FROM mobile_timeline_atoms WHERE rowid = ?`
       )
@@ -843,18 +528,15 @@ export class MobileTimelineProjectionRepo {
         'DELETE FROM mobile_timeline_atoms WHERE rowid = ?'
       )
       const epochs = new Set<string>()
-      let rows = 0
-      let bytes = 0
-      for (const candidate of candidates) {
-        bytes += candidate.bytes
-        if (rows > 0 && bytes > limit.maxBytes) break
+      const batch = boundedBatch(candidates, limit.maxBytes)
+      const rows = batch.length
+      for (const candidate of batch) {
         const atom = atomFromRow(read.get(candidate.rowid) as AtomRow)
         // Written again at the end of the table: shrunk in place, it would leave its
         // page mostly empty, and SQLite fills no such page with new rows.
         remove.run(candidate.rowid)
         this.insertAtom(atom.projectionEpoch, ordinal(atom.timelineOrdinal), emptyToolRow(atom))
         epochs.add(atom.projectionEpoch)
-        rows += 1
       }
       for (const epoch of epochs) {
         this.context.sqlite
@@ -863,6 +545,15 @@ export class MobileTimelineProjectionRepo {
       }
       return { rows, finished: rows === candidates.length && rows < limit.maxRows }
     })()
+  }
+
+  private checkedProjection(
+    row: ProjectionRow | undefined
+  ): MobileTimelineProjectionRecord | undefined {
+    if (row === undefined) return undefined
+    const projection = projectionFromRow(row)
+    this.assertContiguousOrdinals(projection)
+    return projection
   }
 
   private assertContiguousOrdinals(projection: MobileTimelineProjectionRecord): void {
@@ -913,6 +604,16 @@ export class MobileTimelineProjectionRepo {
     return projection
   }
 
+  private readInsertion(epoch: string, fresh: MobileTimelineAtomInput[]) {
+    return {
+      projection: this.requireEpoch(epoch),
+      inserted: this.atomsByIds(
+        epoch,
+        fresh.map((item) => item.atomId)
+      ),
+    }
+  }
+
   private freshAtoms(epoch: string, atoms: MobileTimelineAtomInput[]): MobileTimelineAtomInput[] {
     const seen = new Set<string>()
     return atoms.filter((item) => {
@@ -925,15 +626,7 @@ export class MobileTimelineProjectionRepo {
              FROM mobile_timeline_atoms WHERE projection_epoch = ? AND atom_id = ?`
         )
         .get(epoch, item.atomId) as
-        | {
-            logical_frame_id: string
-            operation: string
-            source_kind: string
-            source_seq: number
-            source_ts: string
-            payload_json: string
-            prefix_state: string
-          }
+        | Omit<AtomRow, 'projection_epoch' | 'atom_id' | 'timeline_ordinal'>
         | undefined
       if (row === undefined) return true
       // Its tool content may have expired on either side since the row was stored.
@@ -975,32 +668,6 @@ export class MobileTimelineProjectionRepo {
         atom.sourceTs,
         JSON.stringify(atom.payload),
         atom.prefixState
-      )
-  }
-
-  private updateBounds(
-    epoch: string,
-    input: {
-      min: string | null
-      max: string | null
-      hrcNewestSeq: number
-      messageNewestSeq: number
-    }
-  ): void {
-    this.context.sqlite
-      .prepare(
-        `UPDATE mobile_timeline_projection_epochs
-            SET hrc_newest_seq = ?, message_newest_seq = ?,
-                min_timeline_ordinal = ?, max_timeline_ordinal = ?, updated_at = ?
-          WHERE projection_epoch = ? AND active = 1`
-      )
-      .run(
-        input.hrcNewestSeq,
-        input.messageNewestSeq,
-        input.min === null ? null : BigInt(input.min),
-        input.max === null ? null : BigInt(input.max),
-        new Date().toISOString(),
-        epoch
       )
   }
 
