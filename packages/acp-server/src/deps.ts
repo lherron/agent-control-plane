@@ -208,6 +208,7 @@ export type AcpHrcClient = Pick<
   | 'deleteSessionAnnotation'
   | 'actOnSessionAnnotation'
 > & {
+  readNodeLoad?: AcpHrcSdkClient['readNodeLoad']
   /**
    * T-12177 (hrc-runtime.federated-input-interrupt): `node` forwards the
    * interrupt to the runtime's home node; `inputId` skips it unless the

@@ -55,6 +55,17 @@ export type SessionWork =
 export type SessionWorkState = { work: SessionWork; workEtag: number }
 export type SessionWorkWrite = { scopeRef: string; work: SessionWork; ifMatch: number }
 
+/** `GET /v1/node/load` (hrc-runtime T-18445): `load` is null when the node is off or its HRC predates it. */
+export type HrcNodeLoad = {
+  nodeId: string
+  reachable: boolean
+  load: {
+    measure: 'loadAverage1m' | 'processorQueueLength'
+    value: number
+    cores: number
+  } | null
+}
+
 type Params = Record<string, string | number | boolean | readonly string[] | undefined>
 
 function query(params: Params): string {
@@ -116,6 +127,10 @@ export class AcpHrcSdkClient extends HrcClient implements HrcRouteReader {
       throw new Error('HRC did not return an exact queue run lookup.')
     }
     return runs[0]
+  }
+
+  readNodeLoad(node: string): Promise<HrcNodeLoad> {
+    return this.getJson(`/v1/node/load${query({ node })}`)
   }
 
   /** Thread routes use HRC's independently fenced continuity work register. */

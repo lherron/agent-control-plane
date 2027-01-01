@@ -141,8 +141,8 @@ to a normal read.
 the 1, 5 and 15 minute load averages, and `cores` for the machine running ACP.
 With `?machine=mini` or `?machine=alphawin` it returns `machine` and `reachable`.
 A successful sample adds `cores` and `value` (one-minute load on mini, processor
-queue length on Windows). A reachable peer may have no sample. Each SSH probe
-has a 4.5 second deadline and shares only outstanding work for that peer.
+queue length on Windows). A reachable peer may have no sample. Peer readings come from HRC's
+`GET /v1/node/load?node=svc|alphawin`.
 The response is `no-store` and HRC Mobile reads it every five seconds while its menu is open.
 
 ### Session timeline coverage
