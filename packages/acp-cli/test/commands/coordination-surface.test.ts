@@ -1,86 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
 import { runDeliveryCommand } from '../../src/commands/delivery.js'
-import { runMessageCommand } from '../../src/commands/message.js'
 import { runRenderCommand } from '../../src/commands/render.js'
 import { runTailCommand } from '../../src/commands/tail.js'
 import { createFetchQueue } from '../cli-test-helpers.js'
 
 describe('coordination and observability CLI commands', () => {
-  test('message send posts one coordination message', async () => {
-    const queue = createFetchQueue([
-      {
-        body: { messageId: 'msg_123', coordinationEventId: 'evt_123' },
-        assert(request) {
-          expect(new URL(request.url).pathname).toBe('/v1/coordination/messages')
-          expect(request.body).toMatchObject({
-            projectId: 'agent-spaces',
-            from: { kind: 'agent', agentId: 'larry' },
-            to: { kind: 'agent', agentId: 'clod' },
-            body: 'ready',
-          })
-        },
-      },
-    ])
-
-    const output = await runMessageCommand(
-      [
-        'send',
-        '--project',
-        'agent-spaces',
-        '--from-agent',
-        'larry',
-        '--to-agent',
-        'clod',
-        '--text',
-        'ready',
-      ],
-      { fetchImpl: queue.fetchImpl }
-    )
-
-    expect(output.format).toBe('json')
-    expect(output).toMatchObject({ body: { messageId: 'msg_123' } })
-  })
-
-  test('message broadcast fans out to multiple recipients', async () => {
-    const queue = createFetchQueue([
-      {
-        body: { messageId: 'msg_1' },
-        assert(request) {
-          expect(request.body).toMatchObject({ to: { kind: 'agent', agentId: 'clod' } })
-        },
-      },
-      {
-        body: { messageId: 'msg_2' },
-        assert(request) {
-          expect(request.body).toMatchObject({ to: { kind: 'agent', agentId: 'rex' } })
-        },
-      },
-    ])
-
-    const output = await runMessageCommand(
-      [
-        'broadcast',
-        '--project',
-        'agent-spaces',
-        '--from-agent',
-        'larry',
-        '--to-agent',
-        'clod',
-        '--to-agent',
-        'rex',
-        '--text',
-        'deploying',
-      ],
-      { fetchImpl: queue.fetchImpl }
-    )
-
-    expect(output.format).toBe('json')
-    expect(output).toMatchObject({
-      body: { results: [{ messageId: 'msg_1' }, { messageId: 'msg_2' }] },
-    })
-  })
-
   test('delivery commands hit the expected routes', async () => {
     const queue = createFetchQueue([
       {

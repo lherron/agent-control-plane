@@ -25,7 +25,6 @@ import { handleCreateAdminProject, handleListAdminProjects } from '../handlers/a
 import { handleAppendSystemEvent, handleListSystemEvents } from '../handlers/admin-system-events.js'
 import { handleCatalogAgentInspection } from '../handlers/agent-inspection.js'
 import { handleCreateAgentPulpitMessage } from '../handlers/agent-pulpit-messages.js'
-import { handleCreateCoordinationMessage } from '../handlers/coordination-messages.js'
 import { handleListFailedDeliveries } from '../handlers/delivery-list-failed.js'
 import { handleGetDeploymentCoherence } from '../handlers/deployment-coherence.js'
 import {
@@ -186,11 +185,6 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
       handleReconcileAdminContributions
     ),
     [exactRouteKey('GET', '/v1/admin/deployment-coherence')]: handleGetDeploymentCoherence,
-    [exactRouteKey('POST', '/v1/coordination/messages')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/coordination/messages',
-      handleCreateCoordinationMessage
-    ),
     [exactRouteKey('GET', '/v1/gateway/deliveries')]: handleListFailedDeliveries,
     [exactRouteKey('GET', '/v1/plugins/events/tail')]: handlePluginEventsTail,
     [exactRouteKey('POST', '/v1/plugins/events/resolve-cursor')]: handleResolvePluginEventCursor,

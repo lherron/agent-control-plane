@@ -18,7 +18,6 @@ import type { Actor, DeliveryTarget, InputAttempt, Run } from 'acp-core'
 import { type InterfaceStore, openInterfaceStore } from 'acp-interface-store'
 import type { AcpStateStore } from 'acp-state-store'
 import type { SessionRef } from 'agent-scope'
-import type { CoordinationStore } from 'coordination-substrate'
 import type {
   HrcActiveRunContributionRequest,
   HrcActiveRunContributionResponse,
@@ -250,7 +249,6 @@ export interface AcpServerDeps {
   seatHandoffCall?: SeatHandoffCall | undefined
   workstreamSeats?: typeof callWorkstreamSeats | undefined
   commitBus?: StoreCommitBus | undefined
-  coordStore: CoordinationStore
   defaultActor?: Actor | undefined
   adminStore?: AdminStore | undefined
   conversationStore?: ConversationStore | undefined

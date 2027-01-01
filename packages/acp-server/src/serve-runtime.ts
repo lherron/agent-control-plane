@@ -6,7 +6,6 @@ import { openSqliteConversationStore } from 'acp-conversation'
 import { writeLogLine } from 'acp-core'
 import { openInterfaceStore } from 'acp-interface-store'
 import { openAcpStateStore } from 'acp-state-store'
-import { openCoordinationStore } from 'coordination-substrate'
 import { createAspcService } from 'spaces-aspc'
 import { createCollaborationLedger } from 'wrkq-lib'
 import { createAccessLogger } from './access-log.js'
@@ -61,7 +60,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   const acpBaseUrl = resolveAcpBaseUrl(options)
   process.env['ACP_BASE_URL'] = acpBaseUrl
 
-  await mkdir(dirname(options.coordDbPath), { recursive: true })
   await mkdir(dirname(options.interfaceDbPath), { recursive: true })
   await mkdir(dirname(options.stateDbPath), { recursive: true })
   if (options.adminDbPath !== undefined) {
@@ -72,9 +70,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   }
 
   const commitBus = new StoreCommitBus()
-  const coordStore = openCoordinationStore(options.coordDbPath, (tables) => {
-    if (tables.has('wake_requests') || tables.has('*')) commitBus.notify('coordination')
-  })
   const interfaceStore = openInterfaceStore({
     dbPath: options.interfaceDbPath,
     onCommit: (tables) => {
@@ -180,7 +175,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   )
   const serverDeps = {
     fitkit,
-    coordStore,
     commitBus,
     ...(adminStore !== undefined ? { adminStore } : {}),
     ...(conversationStore !== undefined ? { conversationStore } : {}),
@@ -260,7 +254,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       }),
     options.port
   )
-  const { wakeDispatcher, interfaceRunDispatcher, inputQueueDispatcher } = startServeWorkers({
+  const { interfaceRunDispatcher, inputQueueDispatcher } = startServeWorkers({
     resolvedDeps,
     stateStore,
     commitBus,
@@ -286,9 +280,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       closed = true
       stopViewedPictures?.()
       await acpServer.close?.()
-      if (wakeDispatcher !== undefined) {
-        await wakeDispatcher.stop()
-      }
       if (interfaceRunDispatcher !== undefined) {
         await interfaceRunDispatcher.stop()
       }
@@ -302,7 +293,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       await fitkit.stop()
       // The wrkq store adapter holds no resources of its own; the underlying
       // WorkClient is closed by wrkqLifecycle.close() below.
-      coordStore.close()
       adminStore?.close()
       conversationStore?.close()
       interfaceStore.close()

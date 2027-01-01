@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createAcpServer } from '../../acp-server/src/index.js'
-import { openCoordinationStore } from '../../coordination-substrate/src/index.js'
 
 import { main } from '../src/cli.js'
 
@@ -106,9 +105,6 @@ type WiredServer = {
 
 function createWiredServer(): WiredServer {
   const coordDir = mkdtempSync(join(tmpdir(), 'acp-cli-'))
-  const coordDbPath = join(coordDir, 'coordination.db')
-  const coordStore = openCoordinationStore(coordDbPath)
-
   // The interface store is DECLARED, not inherited. `createAcpServer` with no
   // `interfaceStore` used to fall back to the operator's production
   // acp-interface.db, and this test wrote its fixture bindings straight into
@@ -117,7 +113,7 @@ function createWiredServer(): WiredServer {
   // naming a temp DB here is the contract rather than tidiness.
   const previousInterfaceDbPath = process.env['ACP_INTERFACE_DB_PATH']
   process.env['ACP_INTERFACE_DB_PATH'] = join(coordDir, 'interface.db')
-  const server = createAcpServer({ coordStore })
+  const server = createAcpServer({})
 
   cleanup = () => {
     if (previousInterfaceDbPath === undefined) {
@@ -125,7 +121,6 @@ function createWiredServer(): WiredServer {
     } else {
       process.env['ACP_INTERFACE_DB_PATH'] = previousInterfaceDbPath
     }
-    coordStore.close()
     rmSync(coordDir, { recursive: true, force: true })
   }
 

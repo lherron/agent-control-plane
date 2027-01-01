@@ -75,7 +75,6 @@ const acpPackages = [
   'hrc-viewer',
   'gateway-discord',
   'gateway-ios',
-  'coordination-substrate',
   'wrkq-lib',
   'wlearn',
 ]
@@ -84,19 +83,12 @@ const layers: Layer[] = [
   {
     name: 'ASP',
     roots: [...aspPackages.map((name) => `packages/${name}`), 'integration-tests'],
-    forbidden: ['hrc-', 'acp-', 'gateway-', 'coordination-substrate', 'wrkq-lib', 'wlearn'],
+    forbidden: ['hrc-', 'acp-', 'gateway-', 'wrkq-lib', 'wlearn'],
   },
   {
     name: 'HRC',
     roots: hrcPackages.map((name) => `packages/${name}`),
-    forbidden: [
-      'acp-',
-      'gateway-discord',
-      'gateway-ios',
-      'coordination-substrate',
-      'wrkq-lib',
-      'wlearn',
-    ],
+    forbidden: ['acp-', 'gateway-discord', 'gateway-ios', 'wrkq-lib', 'wlearn'],
   },
   // ACP is allowed to import HRC packages by name. What ACP must NOT do is
   // reach into HRC implementation internals via a subpath like 'hrc-server/src/...'.

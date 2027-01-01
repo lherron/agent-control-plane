@@ -1,9 +1,4 @@
-export type StoreCommitTopic =
-  | 'deliveries'
-  | 'system-events'
-  | 'coordination'
-  | 'runs'
-  | 'admissions'
+export type StoreCommitTopic = 'deliveries' | 'system-events' | 'runs' | 'admissions'
 export const STORE_COMMIT_BACKSTOP_MS = 60_000
 
 /** A process-local wake hint. Durable state always comes from a fresh store scan. */

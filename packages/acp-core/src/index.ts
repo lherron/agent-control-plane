@@ -194,17 +194,6 @@ export type {
   TransitionLogStore,
 } from './store/task-store.js'
 
-export { messageParticipantKinds } from './coordination-messages.js'
-export type {
-  CoordinationMessageInput,
-  CoordinationMessageOptions,
-  MessageParticipant,
-  MessageParticipantAgent,
-  MessageParticipantHuman,
-  MessageParticipantSessionRef,
-  MessageParticipantSystem,
-} from './coordination-messages.js'
-
 export {
   adaptWrkqWebhookEvent,
   canonicalAcpEventId,

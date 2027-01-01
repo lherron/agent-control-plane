@@ -35,7 +35,6 @@ export async function seedAgentProfiles(
   try {
     const acpServer = createAcpServer({
       adminStore,
-      coordStore: {} as never,
       interfaceStore: {} as never,
     })
     const client = createHttpClient({

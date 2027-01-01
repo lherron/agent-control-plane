@@ -280,8 +280,6 @@ export async function createTimelineStack(): Promise<TimelineStack> {
           ACP_SERVER_ENTRY,
           '--wrkq-db',
           wrkqDbPath,
-          '--coord-db-path',
-          join(acpDir, 'coordination.db'),
           '--interface-db-path',
           join(acpDir, 'interface.db'),
           '--state-db-path',

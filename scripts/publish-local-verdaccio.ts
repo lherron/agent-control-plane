@@ -17,7 +17,6 @@ const PACKAGES = [
   'packages/acp-ops-reducer',
   'packages/acp-server',
   'packages/acp-state-store',
-  'packages/coordination-substrate',
   'packages/gateway-discord',
   'packages/gateway-ios',
   'packages/wlearn',

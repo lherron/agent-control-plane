@@ -1,7 +1,6 @@
 import { dirname, join } from 'node:path'
 import { DEFAULT_INTERFACE_DB_PATH, DEFAULT_STATE_DB_PATH } from './deps.js'
 import { acpStateDir } from './state-dir.js'
-const DEFAULT_COORD_DB_PATH = '/Users/lherron/praesidium/var/db/acp-coordination.db'
 const DEFAULT_PORT = 18470
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_ACTOR = 'acp-server'
@@ -29,7 +28,6 @@ export function readPositiveIntegerEnv(name: string): number | undefined {
 
 export interface AcpServerCliOptions {
   wrkqDbLocator: string
-  coordDbPath: string
   interfaceDbPath: string
   stateDbPath: string
   adminDbPath?: string | undefined
@@ -77,9 +75,6 @@ export function parseCliArgs(args: readonly string[]): ParsedCliArgs {
         break
       case '--wrkq-db-path':
         wrkqDbPath = requireValue(arg)
-        break
-      case '--coord-db-path':
-        options.coordDbPath = requireValue(arg)
         break
       case '--host':
         options.host = requireValue(arg)
@@ -169,7 +164,6 @@ export function resolveCliOptions(
     help: parsed.help,
     options: {
       wrkqDbLocator: wrkqDbLocator ?? '',
-      coordDbPath: parsed.options.coordDbPath ?? env['ACP_COORD_DB_PATH'] ?? DEFAULT_COORD_DB_PATH,
       interfaceDbPath,
       stateDbPath: parsed.options.stateDbPath ?? env['ACP_STATE_DB_PATH'] ?? DEFAULT_STATE_DB_PATH,
       ...(adminDbPath !== undefined ? { adminDbPath } : {}),
@@ -237,7 +231,6 @@ export function formatStartupConfig(options: AcpServerCliOptions): Record<string
   return {
     endpoints: formatBindUrls(options),
     wrkqLocator: options.wrkqDbLocator,
-    coordDb: options.coordDbPath,
     interfaceDb: options.interfaceDbPath,
     stateDb: options.stateDbPath,
     ...(options.adminDbPath !== undefined ? { adminDb: options.adminDbPath } : {}),
@@ -252,14 +245,13 @@ export function renderHelp(): string {
     'acp-server — Bun.serve wrapper around packages/acp-server',
     '',
     'Usage:',
-    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--coord-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--conversation-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
+    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--conversation-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
     '',
     'Environment:',
     '  ACP_WRKQ_DB       Canonical local path or rpc:// locator; defaults to WRKQ_DB',
     '  WRKQ_DB           Canonical local path or rpc:// locator',
     '  ACP_WRKQ_DB_PATH  Legacy path-only input; defaults to WRKQ_DB_PATH',
     '  WRKQ_DB_PATH      Legacy path-only input',
-    `  ACP_COORD_DB_PATH Defaults to ${DEFAULT_COORD_DB_PATH}`,
     `  ACP_INTERFACE_DB_PATH Defaults to ${DEFAULT_INTERFACE_DB_PATH}`,
     `  ACP_STATE_DB_PATH Defaults to ${DEFAULT_STATE_DB_PATH}`,
     '  ACP_ADMIN_DB_PATH Opens optional admin store when set; blank uses sibling acp-admin.db',

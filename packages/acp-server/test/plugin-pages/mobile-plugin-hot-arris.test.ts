@@ -4,7 +4,6 @@ import { type Server, type Socket, createServer } from 'node:net'
 import { join } from 'node:path'
 
 import { openInterfaceStore } from 'acp-interface-store'
-import { type CoordinationStore, openCoordinationStore } from 'coordination-substrate'
 
 import { resolveAcpServerDeps } from '../../src/deps.js'
 import { closeMobileWebSocket, handleMobileWebSocketMessage } from '../../src/handlers/mobile.js'
@@ -240,14 +239,12 @@ async function startMockArrisKernel(socketPath: string): Promise<{
 
 let fx: PluginFixture
 let hub: PluginPagesHub
-let coordStore: CoordinationStore
 let kernelsDir: string
 let kernel: Awaited<ReturnType<typeof startMockArrisKernel>> | undefined
 
 beforeEach(() => {
   fx = createPluginFixture()
   hub = new PluginPagesHub()
-  coordStore = openCoordinationStore(':memory:')
   kernelsDir = join(fx.dir, 'kernels')
   mkdirSync(kernelsDir, { recursive: true })
   fx.options.arrisKernelsDir = kernelsDir
@@ -282,7 +279,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   hub.close()
-  coordStore.close()
   if (kernel) {
     await kernel.close()
     kernel = undefined
@@ -293,7 +289,6 @@ afterEach(async () => {
 describe('Item 12: hot reload, error capture, status, and Arris adapter', () => {
   test('plugin.watch opt-in broadcasts pageUpdated and catalogChanged; non-opted socket stays quiet', async () => {
     const deps = resolveAcpServerDeps({
-      coordStore,
       interfaceStore: openInterfaceStore({ dbPath: ':memory:' }),
       pluginPages: fx.options,
       pluginPagesHub: hub,
@@ -354,7 +349,6 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
 
   test('JS error capture fences on revision, clears on bundle update, and reports active mounts in status', async () => {
     const deps = resolveAcpServerDeps({
-      coordStore,
       interfaceStore: openInterfaceStore({ dbPath: ':memory:' }),
       pluginPages: fx.options,
       pluginPagesHub: hub,
@@ -478,7 +472,6 @@ describe('Item 12: hot reload, error capture, status, and Arris adapter', () => 
     }
 
     const deps = resolveAcpServerDeps({
-      coordStore,
       interfaceStore: openInterfaceStore({ dbPath: ':memory:' }),
       pluginPages: fx.options,
       pluginPagesHub: hub,

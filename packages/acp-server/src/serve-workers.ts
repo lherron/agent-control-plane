@@ -1,13 +1,10 @@
 import type { AcpStateStore } from 'acp-state-store'
-import { normalizeSessionRef } from 'agent-scope'
 import type { ResolvedAcpServerDeps } from './deps.js'
 import { resolveHrcRoutes } from './hrc-client.js'
-import { InputAdmissionService } from './input-admission/input-admission-service.js'
 import { createInputQueueDispatcher } from './integration/input-queue-dispatcher.js'
 import { createInterfaceRunDispatcher } from './integration/interface-run-dispatcher.js'
 import { createStaleOrphanReaper } from './integration/stale-orphan-reaper.js'
 import { inputQueueDelayMs } from './integration/store-scan-deadlines.js'
-import { createWakeDispatcher } from './integration/wake-dispatcher.js'
 import {
   DEFAULT_INPUT_QUEUE_LEASE_TIMEOUT_MS,
   DEFAULT_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS,
@@ -26,49 +23,7 @@ export function startServeWorkers(input: {
   commitBus: StoreCommitBus
 }) {
   const { resolvedDeps, stateStore, commitBus } = input
-  const { coordStore, interfaceStore, conversationStore } = resolvedDeps
-
-  const wakeDispatcher =
-    resolvedDeps.launchRoleScopedRun !== undefined && resolvedDeps.runtimeResolver !== undefined
-      ? createWakeDispatcher({
-          commitBus,
-          coordStore,
-          inputAttemptStore: resolvedDeps.inputAttemptStore,
-          runStore: resolvedDeps.runStore,
-          adminStore: resolvedDeps.adminStore,
-          runtimeResolver: resolvedDeps.runtimeResolver,
-          ...(resolvedDeps.agentRootResolver !== undefined
-            ? { agentRootResolver: resolvedDeps.agentRootResolver }
-            : {}),
-          launchRoleScopedRun: resolvedDeps.launchRoleScopedRun,
-          admitInput: async (input) => {
-            const admitted = await new InputAdmissionService(resolvedDeps).admit({
-              sessionRef: normalizeSessionRef(input.sessionRef),
-              ...(input.taskId !== undefined ? { taskId: input.taskId } : {}),
-              ...(input.idempotencyKey !== undefined
-                ? { idempotencyKey: input.idempotencyKey }
-                : {}),
-              content: input.content,
-              actor: input.actor,
-              dispatch: true,
-            })
-            if (admitted.run === undefined) {
-              throw new Error(
-                `wake admission did not create a run: ${admitted.inputAttempt.inputAttemptId}`
-              )
-            }
-            return {
-              inputAttemptId: admitted.inputAttempt.inputAttemptId,
-              runId: admitted.run.runId,
-              created: admitted.created,
-            }
-          },
-        })
-      : undefined
-
-  if (wakeDispatcher !== undefined) {
-    wakeDispatcher.start({ intervalMs: 2_000 })
-  }
+  const { interfaceStore, conversationStore } = resolvedDeps
 
   const interfaceDispatcherIntervalMs = Number(
     process.env['ACP_INTERFACE_DISPATCHER_INTERVAL_MS'] || DEFAULT_INTERFACE_DISPATCHER_INTERVAL_MS
@@ -156,5 +111,5 @@ export function startServeWorkers(input: {
     inputQueueDispatcher.start()
   }
 
-  return { wakeDispatcher, interfaceRunDispatcher, inputQueueDispatcher }
+  return { interfaceRunDispatcher, inputQueueDispatcher }
 }

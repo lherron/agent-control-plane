@@ -1,6 +1,6 @@
 # acp-server
 
-ACP HTTP server for admin state, interfaces, inputs, coordination messages,
+ACP HTTP server for admin state, interfaces, inputs,
 runtime/session resolution, deliveries, mobile/dashboard views, and
 wrkf-backed workflow task facades.
 
@@ -18,7 +18,6 @@ Environment variables:
   `rpc://` endpoint. `ACP_WRKQ_DB` has precedence.
 - `ACP_WRKQ_DB_PATH` or `WRKQ_DB_PATH` — legacy path-only compatibility inputs;
   `rpc://` locators are rejected.
-- `ACP_COORD_DB_PATH` — defaults to `/Users/lherron/praesidium/var/db/acp-coordination.db`
 - `ACP_INTERFACE_DB_PATH` — defaults to `/Users/lherron/praesidium/var/db/acp-interface.db`
 - `ACP_STATE_DB_PATH` — defaults to `/Users/lherron/praesidium/var/db/acp-state.db`
 - `ACP_ADMIN_DB_PATH`, `ACP_CONVERSATION_DB_PATH` — optional DB overrides

@@ -7,7 +7,6 @@ import { type InterfaceStore, openInterfaceStore } from 'acp-interface-store'
 import { type AcpServer, type AcpServerDeps, createAcpServer } from 'acp-server'
 import { type AcpStateStore, openAcpStateStore } from 'acp-state-store'
 import type { SessionRef } from 'agent-scope'
-import { type CoordinationStore, openCoordinationStore } from 'coordination-substrate'
 
 import { WRKQ_TEST_SEED } from './wrkq-test-seed.js'
 
@@ -41,7 +40,6 @@ type SeedStackOptions = {
 
 export type SeedStack = {
   cli: CliAdapter
-  coordStore: CoordinationStore
   interfaceStore: InterfaceStore
   stateStore: AcpStateStore
   seed: typeof WRKQ_TEST_SEED
@@ -160,15 +158,12 @@ function defaultRuntimeResolver(): NonNullable<AcpServerDeps['runtimeResolver']>
 
 export function createSeedStack(options: SeedStackOptions = {}): SeedStack {
   const coordDirectory = mkdtempSync(join(tmpdir(), 'acp-e2e-'))
-  const coordDbPath = join(coordDirectory, 'coordination.db')
   const interfaceDbPath = join(coordDirectory, 'interface.db')
   const stateDbPath = join(coordDirectory, 'state.db')
-  const coordStore = openCoordinationStore(coordDbPath)
   const interfaceStore = openInterfaceStore({ dbPath: interfaceDbPath })
   const stateStore = openAcpStateStore({ dbPath: stateDbPath })
 
   const serverDeps: AcpServerDeps = {
-    coordStore,
     interfaceStore,
     stateStore,
     ...(options.launchRoleScopedRun !== undefined
@@ -209,13 +204,11 @@ export function createSeedStack(options: SeedStackOptions = {}): SeedStack {
 
   return {
     cli,
-    coordStore,
     interfaceStore,
     stateStore,
     seed: WRKQ_TEST_SEED,
     server,
     cleanup() {
-      coordStore.close()
       interfaceStore.close()
       stateStore.close()
       rmSync(coordDirectory, { recursive: true, force: true })

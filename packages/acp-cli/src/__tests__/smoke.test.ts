@@ -134,58 +134,6 @@ function createFetchQueue(expectations: FetchExpectation[]) {
 }
 
 describe('acp CLI smoke fixtures', () => {
-  test('message broadcast sends one request per repeated recipient flag', async () => {
-    const fetchQueue = createFetchQueue([
-      {
-        body: { messageId: 'msg-1' },
-        assert(request) {
-          expect(request.method).toBe('POST')
-          expect(new URL(request.url).pathname).toBe('/v1/coordination/messages')
-          expect(request.body).toMatchObject({
-            projectId: 'agent-spaces',
-            from: { kind: 'agent', agentId: 'smokey' },
-            to: { kind: 'agent', agentId: 'larry' },
-            body: 'ready',
-          })
-        },
-      },
-      {
-        body: { messageId: 'msg-2' },
-        assert(request) {
-          expect(request.body).toMatchObject({
-            to: { kind: 'agent', agentId: 'cody' },
-            body: 'ready',
-          })
-        },
-      },
-    ])
-
-    const result = await runCli(
-      [
-        'message',
-        'broadcast',
-        '--project',
-        'agent-spaces',
-        '--from-agent',
-        'smokey',
-        '--to-agent',
-        'larry',
-        '--to-agent',
-        'cody',
-        '--text',
-        'ready',
-        '--json',
-      ],
-      { fetchImpl: fetchQueue.fetchImpl }
-    )
-
-    expect(result.exitCode).toBe(0)
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      results: [{ messageId: 'msg-1' }, { messageId: 'msg-2' }],
-    })
-    expect(fetchQueue.calls).toHaveLength(2)
-  })
-
   test('send --scope-ref without a task POSTs /v1/inputs with the task:primary scope and the text', async () => {
     const fetchQueue = createFetchQueue([
       {

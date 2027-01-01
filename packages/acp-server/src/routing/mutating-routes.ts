@@ -57,10 +57,6 @@ export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
     operation: 'inputs.create',
     resource: { kind: 'input-attempt' },
   },
-  'POST /v1/coordination/messages': {
-    operation: 'coordination.messages.create',
-    resource: ({ body }) => ({ kind: 'project', id: readBodyString(body, 'projectId') }),
-  },
   'POST /v1/gateway/deliveries/:deliveryRequestId/ack': {
     operation: 'gateway.deliveries.ack',
     resource: ({ params }) => ({ kind: 'delivery-request', id: params['deliveryRequestId'] }),

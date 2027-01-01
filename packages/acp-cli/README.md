@@ -1,6 +1,6 @@
 # acp-cli
 
-Installed operator CLI for ACP admin, runtime, coordination, task, job,
+Installed operator CLI for ACP admin, runtime, task, job,
 delivery, and conversation inspection through `acp-server`.
 
 Start or verify the server first:
@@ -28,7 +28,6 @@ families include:
 - `acp run show|cancel`
 - `acp run attachment add|list|clear`
 - `acp send`, `acp tail`, `acp render`
-- `acp message send|broadcast`
 - `acp delivery retry|list-failed`
 - `acp server ...`
 
@@ -157,9 +156,6 @@ acp c2 scope show | --json --table --vesta-seat
 acp c2 scope set | --allow --json --table --vesta-seat
 acp c2 thread | -
 acp c2 thread rebind | --actor --if-match --json --seat --server --table
-acp message | -
-acp message send | --actor --coordination-only --dispatch --from-agent --from-human --from-lane-ref --from-session --from-system --json --project --server --table --text --to-agent --to-human --to-lane-ref --to-session --to-system --wake
-acp message broadcast | --actor --coordination-only --dispatch --from-agent --from-human --from-lane-ref --from-session --from-system --json --project --server --table --text --to-agent --to-human --to-lane-ref --to-session --to-system --wake
 acp delivery | -
 acp delivery retry | --actor --delivery --json --project --requeued-by --server --table
 acp delivery list-failed | --actor --gateway --json --limit --project --server --since --table

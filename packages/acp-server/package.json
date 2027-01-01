@@ -36,7 +36,6 @@
     "acp-state-store": "*",
     "agent-scope": "0.1.1-dev.20261203120020",
     "ajv": "8.20.0",
-    "coordination-substrate": "*",
     "hrc-core": "0.5.13-dev.20261228064517",
     "hrc-sdk": "0.5.13-dev.20261228064517",
     "parse5-sax-parser": "7.0.0",

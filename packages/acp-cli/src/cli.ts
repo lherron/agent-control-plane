@@ -14,7 +14,6 @@ import { runAgentCommand } from './commands/agent.js'
 import { runC2Command } from './commands/c2.js'
 import { runDeliveryCommand } from './commands/delivery.js'
 import { runMembershipCommand } from './commands/membership.js'
-import { runMessageCommand } from './commands/message.js'
 import { runMobileCommand } from './commands/mobile.js'
 import { runProjectCommand } from './commands/project.js'
 import { runRenderCommand } from './commands/render.js'
@@ -427,28 +426,7 @@ function addMobileCommands(program: Command, deps: CommandDependencies): void {
   ).action(runLeaf(deps, ['auth', 'disable'], runMobileCommand))
 }
 
-function addCoordinationCommands(program: Command, deps: CommandDependencies): void {
-  const message = program.command('message').description('send coordination messages')
-  for (const name of ['send', 'broadcast']) {
-    tabular(message.command(name).description(`${name} coordination message`))
-      .requiredOption('--project <projectId>')
-      .requiredOption('--text <text>')
-      .option('--from-agent <agentId>')
-      .option('--from-human <humanId>')
-      .option('--from-session <scopeRef>')
-      .option('--from-lane-ref <laneRef>')
-      .option('--from-system')
-      .option('--to-agent <agentId>', 'recipient agent (repeatable)', repeatable(), [])
-      .option('--to-human <humanId>', 'recipient human (repeatable)', repeatable(), [])
-      .option('--to-session <scopeRef>', 'recipient session (repeatable)', repeatable(), [])
-      .option('--to-lane-ref <laneRef>')
-      .option('--to-system')
-      .option('--wake')
-      .option('--dispatch')
-      .option('--coordination-only')
-      .action(runLeaf(deps, [name], runMessageCommand))
-  }
-
+function addDeliveryCommands(program: Command, deps: CommandDependencies): void {
   const delivery = program.command('delivery').description('retry or list failed deliveries')
   tabular(delivery.command('retry').description('retry one failed delivery'))
     .requiredOption('--delivery <deliveryRequestId>')
@@ -483,7 +461,7 @@ export function buildProgram(
   addRuntimeCommands(program, deps)
   addMobileCommands(program, deps)
   addC2Commands(program, deps)
-  addCoordinationCommands(program, deps)
+  addDeliveryCommands(program, deps)
 
   program
     .command('server')

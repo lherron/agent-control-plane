@@ -4,8 +4,6 @@ import { join } from 'node:path'
 import { type InterfaceStore, openInterfaceStore } from 'acp-interface-store'
 import { type AcpStateStore, openAcpStateStore } from 'acp-state-store'
 
-import { type CoordinationStore, openCoordinationStore } from 'coordination-substrate'
-
 import { WRKQ_TEST_SEED } from '../../../acp-core/test/fixtures/wrkq-test-seed.js'
 import {
   type AcpServer,
@@ -32,7 +30,6 @@ export type WiredServerFixture = {
   handler(request: Request): Promise<Response>
   request(options: RequestOptions): Promise<Response>
   json<T>(response: Response): Promise<T>
-  coordStore: CoordinationStore
   interfaceStore: InterfaceStore
   stateStore: AcpStateStore
   runStore: InMemoryRunStore
@@ -42,19 +39,16 @@ export type WiredServerFixture = {
 
 export async function withWiredServer<T>(
   run: (fixture: WiredServerFixture) => Promise<T> | T,
-  overrides: Partial<Omit<AcpServerDeps, 'coordStore'>> = {}
+  overrides: Partial<AcpServerDeps> = {}
 ): Promise<T> {
   const coordDirectory = mkdtempSync(join(tmpdir(), 'acp-server-'))
-  const coordDbPath = join(coordDirectory, 'coordination.db')
   const interfaceDbPath = join(coordDirectory, 'acp-interface.db')
   const stateDbPath = join(coordDirectory, 'acp-state.db')
-  const coordStore = openCoordinationStore(coordDbPath)
   const interfaceStore = openInterfaceStore({ dbPath: interfaceDbPath })
   const stateStore = openAcpStateStore({ dbPath: stateDbPath })
   const runStore = new InMemoryRunStore()
   const inputAttemptStore = new InMemoryInputAttemptStore()
   const deps: AcpServerDeps = {
-    coordStore,
     interfaceStore,
     stateStore,
     runStore,
@@ -85,7 +79,6 @@ export async function withWiredServer<T>(
     async json<T>(response: Response): Promise<T> {
       return (await response.json()) as T
     },
-    coordStore,
     interfaceStore,
     stateStore,
     runStore,
@@ -98,7 +91,6 @@ export async function withWiredServer<T>(
   } finally {
     await server.close?.()
     stateStore.close()
-    coordStore.close()
     interfaceStore.close()
     rmSync(coordDirectory, { recursive: true, force: true })
   }

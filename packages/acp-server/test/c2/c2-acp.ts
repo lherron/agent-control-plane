@@ -230,7 +230,7 @@ export async function withC2Acp<T>(
     literalInputTimeoutMs: 250,
     ...options.config,
   }
-  const overrides: Partial<Omit<AcpServerDeps, 'coordStore'>> = {
+  const overrides: Partial<AcpServerDeps> = {
     hrcClient,
     c2,
     ...(options.mobileAuthStore !== undefined ? { mobileAuthStore: options.mobileAuthStore } : {}),

@@ -13,7 +13,6 @@ import { join } from 'node:path'
 
 import { createAcpServer } from '../../acp-server/src/index.js'
 import { createMobileAuthStore } from '../../acp-server/src/mobile-auth/store.js'
-import { openCoordinationStore } from '../../coordination-substrate/src/index.js'
 
 import { runMobileCommand } from '../src/commands/mobile.js'
 
@@ -31,10 +30,8 @@ async function withCli<T>(
   const dir = mkdtempSync(join(tmpdir(), 'acp-mobile-cli-'))
   const previousInterfaceDbPath = process.env['ACP_INTERFACE_DB_PATH']
   process.env['ACP_INTERFACE_DB_PATH'] = join(dir, 'interface.db')
-  const coordStore = openCoordinationStore(join(dir, 'coordination.db'))
   const store = createMobileAuthStore({ path: join(dir, 'mobile-auth.json') })
   const server = createAcpServer({
-    coordStore,
     mobileAuthStore: store,
   })
 
@@ -62,7 +59,6 @@ async function withCli<T>(
       },
     })
   } finally {
-    coordStore.close()
     rmSync(dir, { recursive: true, force: true })
     if (previousInterfaceDbPath === undefined) {
       Reflect.deleteProperty(process.env, 'ACP_INTERFACE_DB_PATH')

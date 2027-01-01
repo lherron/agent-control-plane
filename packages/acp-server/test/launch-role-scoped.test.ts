@@ -7,7 +7,6 @@ describe('resolveLaunchIntent env injection', () => {
   test('supplied launch env lands in intent.launch.env alongside the prompt', async () => {
     await withWiredServer(async (fixture) => {
       const deps = resolveAcpServerDeps({
-        coordStore: fixture.coordStore,
         interfaceStore: fixture.interfaceStore,
         inputAttemptStore: fixture.inputAttemptStore,
         runStore: fixture.runStore,
@@ -42,7 +41,6 @@ describe('resolveLaunchIntent env injection', () => {
   test('omits launch.env when no env option is supplied', async () => {
     await withWiredServer(async (fixture) => {
       const deps = resolveAcpServerDeps({
-        coordStore: fixture.coordStore,
         interfaceStore: fixture.interfaceStore,
         inputAttemptStore: fixture.inputAttemptStore,
         runStore: fixture.runStore,
