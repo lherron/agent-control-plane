@@ -571,20 +571,22 @@ the committed open state.
 Close accepts an optional `outcome` string. Omitted and whitespace-only
 outcomes are recorded as empty. A committed close returns HTTP 200 and
 `closed:true` and `cleanup: {status:"pending",ok:false,reason:"pending"}`.
-ACP records deferred seat cleanup before responding and recovers unfinished
-cleanup after restart. `thread.close.response` logs close, binding and handoff
-timings. `thread.close.cleanup` logs discovery, archive, binding changes,
-closure notes and the outcome. Mobile thought saves and
+Mobile thought saves and
 W-thread closes return `vestaWake: {status:"pending",ok:false,reason:"pending"}`
-with the committed result. For a thought, the kernel's `threads` module
-wakes Vesta from the saved comment, and ACP only returns the field. For a
-close, ACP schedules Vesta admission after returning the response, replaying
-the same request preserves the one-wake key, and `thread.vesta_wake` logs the
-admission outcome and duration.
+with the committed result. The kernel's `threads` module wakes Vesta and retires
+the seats after the answer; ACP only returns the fields.
+
+The same module carries out create, open, close, reopen and edit. ACP sends it the
+request ID and waits for the answer, up to 55 seconds on phone routes. `thread.request`
+logs the operation, outcome and duration. A `503` with `unknown_outcome` means the
+request may be done: send the identical request again. While the kernel is down the
+reason is `thread_service_unavailable` (create, open) or `owner_unavailable` (the
+workspace writes), and nothing was done. A used request ID with other values is a
+409 `request_id_conflict`.
 Closing an acceptance fixture wakes no Vesta seat and returns no `vestaWake`.
 To test the wake itself on a fixture, close it with `wakeVesta: true`.
 `thread.thought.save` logs the attachment preparation and write time,
-the comment commit time, and the total save time. Both lines use the
+the comment commit time, and the total save time, with the
 write's replay key as `requestId`. To correlate an HTTP attempt, send
 that same ID in the optional `X-Request-Id` header. It accepts 1–128
 letters, digits, underscores or hyphens.

@@ -13,7 +13,6 @@ import { existingC2Service } from './cards.js'
 import { listThreadArtifacts, readThreadArtifact } from './thread-artifacts.js'
 import { pinWorkspaceSource } from './thread-extensions.js'
 import { readThreadNoteImage, threadCreateUploadScope } from './thread-note-images.js'
-import { pendingVestaWake } from './thread-open.js'
 import {
   ThreadRequestError,
   knownRefusal,
@@ -21,6 +20,7 @@ import {
   readThread,
   reason,
 } from './thread-records.js'
+import { ThreadsUnavailable } from './thread-requests.js'
 import { sequenceThread } from './thread-sequence.js'
 import {
   type ThoughtSaveTimings,
@@ -29,7 +29,7 @@ import {
   thoughtUploadScope,
 } from './thread-thought-images.js'
 import { workspaceActivity } from './thread-workspace-activity.js'
-import { addWorkspaceThought } from './thread-workspace-rows.js'
+import { addWorkspaceThought, pendingVestaWake } from './thread-workspace-rows.js'
 import { openWorkspaceSource, parseWorkspaceSource } from './thread-workspace-sources.js'
 import { workspaceTask } from './thread-workspace-task.js'
 import { readWorkspaceTimeline, workspaceDone } from './thread-workspace-timeline.js'
@@ -128,6 +128,8 @@ function workspaceRefusal(error: unknown, operation: Operation): Response {
   } else if (knownRefusal(error)) {
     status = 400
     code = reason(error)
+  } else if (error instanceof ThreadsUnavailable) {
+    // Nothing was done. The phone keeps the request and may send it again.
   } else if (['thought', 'thought-edit', 'pin', 'edit', 'close', 'reopen'].includes(operation)) {
     code = 'unknown_outcome'
   }
@@ -149,7 +151,8 @@ export function workspaceRoute(
     const id = params['id'] ?? ''
     try {
       if (!/^[TW]-\d{5,}$/.test(id)) throw new ThreadRequestError('thread_not_found', 404)
-      const service = createThreads(deps)
+      const mobile = url.pathname.startsWith('/v1/mobile/')
+      const service = createThreads(deps, mobile ? 'mobile' : 'desktop')
       if (operation === 'detail')
         return Response.json(
           await service.workspace(
@@ -331,7 +334,6 @@ export const handleWorkspaceThought: RouteHandler = async (context) => {
       )
     )
     if (!mobile) return Response.json(result)
-    // The kernel's threads module wakes Vesta from the saved comment; phones still expect this field.
     return Response.json({ ...result, vestaWake: pendingVestaWake })
   } catch (error) {
     const response = workspaceRefusal(error, 'thought')

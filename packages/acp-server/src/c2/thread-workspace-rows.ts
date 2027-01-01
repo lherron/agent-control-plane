@@ -16,6 +16,9 @@ import {
 } from './thread-thought-images.js'
 import { normalizeAt } from './thread-timeline.js'
 
+/** The kernel's threads module wakes Vesta from the saved comment; phones still expect this field. */
+export const pendingVestaWake = { status: 'pending', ok: false, reason: 'pending' } as const
+
 type Comment = Awaited<ReturnType<WorkClient['wrkq']['comment']['show']>>
 export type ReadComment = Pick<Comment, 'id' | 'body' | 'createdAt' | 'createdByPrincipalRef'> & {
   etag?: number | undefined

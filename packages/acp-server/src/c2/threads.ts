@@ -1,13 +1,11 @@
 /**
- * Lance's thread service, with wrkq replay/fences and explicit HRC partial outcomes.
- * Each operation family lives in its own module; this binds them to one context.
+ * Lance's thread service. Reads come from their owners; the kernel's threads module carries
+ * out everything that creates, opens, closes, moves or edits a thread.
  */
-import { closeThread } from './thread-close.js'
+import type { KernelCaller } from '../kernel-client.js'
 import { creationOptions, threadOptions } from './thread-composer.js'
 import { type ThreadsDeps, threadContext } from './thread-context.js'
 import { createMobileThread, createThread } from './thread-create.js'
-import { editThread } from './thread-edit.js'
-import { openMobileThread, openThread, openVestaThread } from './thread-open.js'
 import {
   activeThreadPage,
   completedThreads,
@@ -16,14 +14,24 @@ import {
   threadDetail,
   threadWorkspace,
 } from './thread-reads.js'
-import { rebindThreadSeat } from './thread-rebind.js'
-import { reopenThread } from './thread-reopen.js'
+import {
+  closeThread,
+  editThread,
+  openNavigable,
+  openThread,
+  rebindThreadSeat,
+  reopenThread,
+} from './thread-requests.js'
 import { editThought } from './thread-thought-edit.js'
+
+/** How long a route may wait: the Mac gives up on a write after 90 seconds, the phone after 60. */
+const WAIT_MS = { desktop: 85_000, mobile: 55_000 }
 
 type Rest<F> = F extends (ctx: never, ...args: infer A) => unknown ? A : never
 
-export function createThreads(deps: ThreadsDeps) {
+export function createThreads(deps: ThreadsDeps, client: keyof typeof WAIT_MS = 'desktop') {
   const ctx = threadContext(deps)
+  const deadline = () => Date.now() + WAIT_MS[client]
   return {
     client: ctx.client,
     read: (id: string) => readThreadView(ctx, id),
@@ -36,14 +44,26 @@ export function createThreads(deps: ThreadsDeps) {
     detail: (...args: Rest<typeof threadDetail>) => threadDetail(ctx, ...args),
     creationOptions: (project?: string) => creationOptions(ctx, project),
     options: (project?: string) => threadOptions(ctx, project),
-    openNavigable: (id: string, requestId: string) => openMobileThread(ctx, id, requestId),
-    openVestaNavigable: (id: string, requestId: string) => openVestaThread(ctx, id, requestId),
-    createMobile: (...args: Rest<typeof createMobileThread>) => createMobileThread(ctx, ...args),
-    create: (...args: Rest<typeof createThread>) => createThread(ctx, ...args),
-    edit: (...args: Rest<typeof editThread>) => editThread(ctx, ...args),
-    open: (selector: string, requestId: string) => openThread(ctx, selector, requestId),
-    reopen: (...args: Rest<typeof reopenThread>) => reopenThread(ctx, ...args),
-    close: (...args: Rest<typeof closeThread>) => closeThread(ctx, ...args),
-    rebind: (...args: Rest<typeof rebindThreadSeat>) => rebindThreadSeat(ctx, ...args),
+    openNavigable: (id: string, requestId: string) =>
+      openNavigable(id, requestId, 'navigable', deadline()),
+    openVestaNavigable: (id: string, requestId: string) =>
+      openNavigable(id, requestId, 'vesta', deadline()),
+    createMobile: (input: Parameters<typeof createMobileThread>[1]) =>
+      createMobileThread(ctx, input, deadline()),
+    create: (input: Parameters<typeof createThread>[1]) => createThread(ctx, input, deadline()),
+    edit: (id: string, body: Parameters<typeof editThread>[1]) => editThread(id, body, deadline()),
+    open: async (id: string, requestId: string) => {
+      const { session: _, ...opened } = await openThread(id, requestId, deadline())
+      return opened
+    },
+    reopen: (id: string, body: Parameters<typeof reopenThread>[1]) =>
+      reopenThread(id, body, deadline()),
+    close: (
+      id: string,
+      body: Parameters<typeof closeThread>[1],
+      options: Parameters<typeof closeThread>[2] = {}
+    ) => closeThread(id, body, options, deadline()),
+    rebind: (id: string, body: Parameters<typeof rebindThreadSeat>[1], caller?: KernelCaller) =>
+      rebindThreadSeat(id, body, deadline(), caller),
   }
 }

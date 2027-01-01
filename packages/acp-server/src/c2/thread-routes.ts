@@ -1,3 +1,4 @@
+import type { KernelCaller } from '../kernel-client.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteHandler } from '../routing/route-context.js'
 import { ThreadRequestError, knownRefusal, reason } from './thread-records.js'
@@ -8,6 +9,13 @@ import {
   validThreadRequestId,
 } from './thread-workspace-routes.js'
 import { createThreads } from './threads.js'
+
+/** The seat behind `acp c2 thread rebind`, which names itself. Anyone else here is Lance. */
+function callerSeat(request: Request): KernelCaller | undefined {
+  const scopeRef = request.headers.get('x-acp-caller-scope')
+  const agent = /^agent:([^:]+):/.exec(scopeRef ?? '')?.[1]
+  return scopeRef && agent ? { principalRef: `agent:${agent}`, scopeRef } : undefined
+}
 
 function route(
   operation: 'read' | 'options' | 'create' | 'edit' | 'open' | 'close' | 'rebind'
@@ -58,7 +66,7 @@ function route(
       }
       const fixture = operation === 'create' ? parseFixture(b['fixture']) : undefined
       if (operation === 'rebind') {
-        const result = await service.rebind(id, input)
+        const result = await service.rebind(id, input, callerSeat(context.request))
         return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
       }
       if (operation === 'close') {
@@ -76,6 +84,11 @@ function route(
             : await service.open(id, input.requestId)
       return Response.json(result, { status: result.outcome === 'conflict' ? 409 : 200 })
     } catch (error) {
+      if (error instanceof ThreadRequestError && error.message === 'request_id_conflict')
+        return Response.json(
+          { ok: false, outcome: 'conflict', reason: error.message },
+          { status: 409 }
+        )
       const refused =
         error instanceof ThreadRequestError || error instanceof SyntaxError || knownRefusal(error)
       return Response.json(

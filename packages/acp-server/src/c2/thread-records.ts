@@ -10,6 +10,12 @@ export class ThreadRequestError extends Error {
     super(message)
   }
 }
+/** wrkq or HRC refused a write the kernel's threads module made for this request. */
+export class ThreadOwnerError extends Error {
+  constructor(readonly code: string) {
+    super(code)
+  }
+}
 export type Thread = Awaited<ReturnType<WorkClient['wrkq']['task']['show']>>
 export type ThreadExtensionLookup = (
   threadId: string,
@@ -20,7 +26,10 @@ export const TERMINAL = new Set(['completed', 'archived', 'cancelled', 'deleted'
 export const THREAD_NOTE_IMAGE_LABEL = 'acp-thread-note-images'
 
 export function missingThreadRecord(error: unknown): boolean {
-  return error instanceof WorkRpcError && /NOT_FOUND/.test(error.domainCode ?? '')
+  return (
+    (error instanceof WorkRpcError || error instanceof ThreadOwnerError) &&
+    /NOT_FOUND/.test(reason(error))
+  )
 }
 /** The owner's answer, or null when the record it names does not exist. */
 export async function unlessMissing<T>(read: Promise<T>): Promise<T | null> {
@@ -56,13 +65,14 @@ export function ownerConflict(error: unknown): boolean {
   return error instanceof WorkRpcError && /CONFLICT/.test(error.domainCode ?? '')
 }
 export function reason(error: unknown): string {
-  if (error instanceof HrcDomainError) return error.code
+  if (error instanceof HrcDomainError || error instanceof ThreadOwnerError) return error.code
   if (error instanceof WorkRpcError) return error.domainCode ?? 'owner_protocol'
   return String(error)
 }
 export function knownRefusal(error: unknown): boolean {
   return (
     error instanceof HrcDomainError ||
+    error instanceof ThreadOwnerError ||
     (error instanceof WorkRpcError && error.domainCode !== undefined)
   )
 }

@@ -58,7 +58,7 @@ function mobileThreadRoute(
     logThreadRequestId(context)
     if (operation === 'read' && url.searchParams.get('v') === '2')
       return handleWorkspaceDetail(context)
-    const threads = createThreads(deps)
+    const threads = createThreads(deps, 'mobile')
     const id = params['id'] ?? ''
     try {
       if (operation === 'list' && url.searchParams.get('state') === 'completed')

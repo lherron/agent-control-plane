@@ -15,7 +15,7 @@ import {
   requireNoPositionals,
   requireStringFlag,
 } from './options.js'
-import { createRawRequesterFromParsed, renderJsonOrTable } from './shared.js'
+import { createRawRequesterFromParsed, renderJsonOrTable, resolveEnv } from './shared.js'
 
 import type { CommandDependencies, CommandOutput } from './shared.js'
 
@@ -71,11 +71,14 @@ async function runThreadRebind(args: string[], deps: CommandDependencies): Promi
   const expectEtag = Number(requireStringFlag(parsed, '--if-match'))
   if (!Number.isSafeInteger(expectEtag) || expectEtag < 1)
     throw new CliUsageError('--if-match must be the seat record etag (a positive integer)')
+  // A seat names itself, so the kernel records the move as that seat's. Lance's shell has no seat.
+  const scopeRef = resolveEnv(deps)['HRC_SESSION_REF']?.replace(/\/lane:.*$/, '')
   const response = await createRawRequesterFromParsed(parsed, deps).requestJson<
     Record<string, unknown>
   >({
     method: 'POST',
     path: `/v1/c2/threads/${threadId}/rebind`,
+    ...(scopeRef ? { headers: { 'x-acp-caller-scope': scopeRef } } : {}),
     body: {
       requestId: `rebind-${threadId}-${Date.now()}`,
       seat: requireStringFlag(parsed, '--seat'),

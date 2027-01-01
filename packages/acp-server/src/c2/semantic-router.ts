@@ -302,7 +302,7 @@ async function deliver(input: Input, raw: Fields) {
       { status: state === 'refused' ? 422 : 503 }
     )
   }
-  const threads = createThreads(deps)
+  const threads = createThreads(deps, 'mobile')
   if (accepted.thread) {
     const threadId = accepted.thread
     const work = await threads.client()

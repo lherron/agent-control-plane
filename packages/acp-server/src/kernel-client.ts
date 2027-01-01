@@ -45,8 +45,15 @@ export function kernelSocket(): string {
   )
 }
 
+/** Lance through one of his own clients, or a live seat of this node. */
+export type KernelCaller =
+  | { principalRef: 'agent:lance'; via: 'acp' }
+  | { principalRef: string; scopeRef: string }
+
+const LANCE_VIA_ACP: KernelCaller = { principalRef: 'agent:lance', via: 'acp' }
+
 /**
- * One call to the local kernel over its socket, as `agent:lance` via `acp`.
+ * One call to the local kernel over its socket, as `agent:lance` via `acp` by default.
  * A refusal rejects with {@link SeatRestartRefusal} (the module's HTTP status
  * travels in `detail.status`); a call that may have committed but never
  * answered rejects with {@link SeatRestartUnanswered}; a failure to connect
@@ -57,7 +64,7 @@ export function kernelCall(
   op: string,
   args: Record<string, unknown>,
   timeoutMs = 40_000,
-  operator = true
+  caller = LANCE_VIA_ACP
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(kernelSocket())
@@ -73,7 +80,7 @@ export function kernelCall(
       const request = {
         id: 1,
         op,
-        args: operator ? { ...args, caller: { principalRef: 'agent:lance', via: 'acp' } } : args,
+        args: { ...args, caller },
       }
       socket.write(`${JSON.stringify(request)}\n`)
     })

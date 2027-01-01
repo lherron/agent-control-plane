@@ -27,12 +27,14 @@ import {
 import { mintArtifactId } from './artifacts.js'
 import { canonicalCardOrigin, splitSessionRef } from './card-origins.js'
 import { type C2HttpResult, type CardActions, existingC2Service, registerCards } from './cards.js'
-import { dedicatedThreadId, threadSeats } from './thread-hrc.js'
-import { createThreads } from './threads.js'
+import { seatRecord } from './thread-bindings.js'
+import { dedicatedThreadId } from './thread-hrc.js'
+import { LANCE } from './thread-records.js'
+import { ThreadsUnavailable, openThread } from './thread-requests.js'
 
 /**
- * The key a seat is opened under. HRC answers a repeated key with its first run, and the
- * module sends the answer under the requestId, so an open under that id would swallow it.
+ * The id a seat is opened under. HRC answers a repeated key with its first run, and the
+ * c2 module sends the answer under the requestId, so an open under that id would swallow it.
  */
 const openKey = (requestId: string) =>
   createHash('sha256').update(`card-open:${requestId}`).digest('hex')
@@ -43,7 +45,8 @@ const ASK_AGAIN_MS = 100
 
 type OpenThreadSeat = (
   scopeRef: string,
-  idempotencyKey: string
+  requestId: string,
+  deadline: number
 ) => Promise<OpenedSeat | { refused: string }>
 
 const homeUnavailable: C2HttpResult = {
@@ -141,7 +144,7 @@ export function createCardActions(
     if (check.openSeatFirst) {
       if (!openThreadSeat) throw new Error('thread_service_unavailable')
       const open = await within(
-        openThreadSeat(splitSessionRef(sessionRef).scopeRef, openKey(requestId)),
+        openThreadSeat(splitSessionRef(sessionRef).scopeRef, openKey(requestId), deadline),
         deadline
       )
       if ('refused' in open) {
@@ -177,7 +180,7 @@ export function createCardActions(
         return answer(result, result.outcome === 'not_submitted' ? 503 : 200)
       } catch (error) {
         // Neither answer says that nothing was sent, so the phone reads the receipt first.
-        const unserved = notServed(error)
+        const unserved = notServed(error) || error instanceof ThreadsUnavailable
         log('c2.act.failed', { requestId, kind, unserved, error: String(error) })
         return unserved ? homeUnavailable : answer(unknownOutcome(requestId, false), 200)
       } finally {
@@ -208,43 +211,37 @@ export function createCardActions(
   }
 }
 
-/** Opens a thread's own seat through its thread, under the lock every other open takes. */
+/** Opens a thread's own seat through its thread, in line with every other open. */
 function threadSeatOpener(
-  hrcClient: AcpHrcClient,
-  threads: ReturnType<typeof createThreads>
+  workClientForPrincipal: NonNullable<ResolvedAcpServerDeps['workClientForPrincipal']>
 ): OpenThreadSeat {
-  return async (scopeRef, idempotencyKey) => {
+  return async (scopeRef, requestId, deadline) => {
     const id = dedicatedThreadId(scopeRef)
-    if (!id || (await threads.read(id)).seatScopeRef !== scopeRef)
+    if (!id || (await seatRecord(await workClientForPrincipal(LANCE), id)) !== scopeRef)
       return { refused: 'seat_not_owned' }
-    const result = await threads.open(id, idempotencyKey)
+    const result = await openThread(id, requestId, deadline)
     if (!result.ok) {
-      const reason = String('reason' in result ? result.reason : result.outcome)
-      if (result.outcome === 'unknown_outcome') throw new Error(reason)
-      return { refused: reason }
+      const why = result.reason ?? result.outcome
+      if (result.outcome === 'unknown_outcome') throw new Error(why)
+      return { refused: why }
     }
-    const seat = (await threadSeats(hrcClient, scopeRef))[0]
-    if (!seat?.runtimeId) throw new Error('thread_start_unconfirmed')
-    const { hostSessionId, generation, runtimeId } = seat
+    const { hostSessionId, generation, runtimeId } = result.session
     return { hostSessionId, generation, runtimeId }
   }
 }
 
 /** One service per instance config; created on server construction. */
 export function ensureC2Service(
-  deps: Pick<
-    ResolvedAcpServerDeps,
-    'c2' | 'hrcClient' | 'agentInspectionAuthority' | 'workClientForPrincipal'
-  >
+  deps: Pick<ResolvedAcpServerDeps, 'c2' | 'hrcClient' | 'workClientForPrincipal'>
 ): void {
-  const { c2, hrcClient, workClientForPrincipal, agentInspectionAuthority } = deps
+  const { c2, hrcClient, workClientForPrincipal } = deps
   if (c2 === undefined || hrcClient === undefined || existingC2Service(deps)) return
-  const threads = workClientForPrincipal
-    ? createThreads({ hrcClient, workClientForPrincipal, agentInspectionAuthority })
-    : undefined
   registerCards(
     c2,
-    createCardActions(hrcClient, threads && threadSeatOpener(hrcClient, threads)),
+    createCardActions(
+      hrcClient,
+      workClientForPrincipal && threadSeatOpener(workClientForPrincipal)
+    ),
     log
   )
 }

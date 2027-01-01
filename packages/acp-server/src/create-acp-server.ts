@@ -1,6 +1,5 @@
 import { ensureC2Service } from './c2/card-actions.js'
 import { existingC2Service, stopC2Service } from './c2/cards.js'
-import { startThreadCloseRecovery } from './c2/thread-close.js'
 import { type AcpServerDeps, resolveAcpServerDeps } from './deps.js'
 import { startInputExpiry } from './input-admission/expire-queued-input.js'
 import { buildExactRouteHandlers, exactRouteKey } from './routing/exact-routes.js'
@@ -16,7 +15,6 @@ export function createAcpServer(deps: AcpServerDeps): AcpServer {
   // T-12207: the C2 cards service is always on wherever C2 config and HRC exist.
   ensureC2Service(resolvedDeps)
   const stopExpiry = startInputExpiry(resolvedDeps)
-  const stopCloseRecovery = startThreadCloseRecovery(resolvedDeps)
 
   function matchRoute(method: string, pathname: string): MatchedRoute | undefined {
     const exactRouteHandler = exactRouteHandlers[exactRouteKey(method, pathname)]
@@ -30,7 +28,6 @@ export function createAcpServer(deps: AcpServerDeps): AcpServer {
   async function close() {
     await existingC2Service(resolvedDeps)?.drain()
     stopExpiry()
-    stopCloseRecovery()
     stopC2Service(resolvedDeps)
   }
   return {

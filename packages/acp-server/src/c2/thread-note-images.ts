@@ -12,11 +12,11 @@ import {
   THREAD_NOTE_IMAGE_LABEL,
   type Thread,
   ThreadRequestError,
-  ownerConflict,
   reason,
   threadNoteManifest,
   unlessMissing,
 } from './thread-records.js'
+import { type Created, ThreadsUnavailable } from './thread-requests.js'
 import { sequenceThread } from './thread-sequence.js'
 import {
   type StoredImage,
@@ -104,77 +104,75 @@ async function saveNoteImage(
   }
 }
 
-type CreateParams = Parameters<WorkClient['wrkq']['task']['create']>[0]
-
-export function createImageWorkstream(
+/**
+ * Create a thread with the phone's photos on its note. The photos are kept before the thread
+ * exists, and the thread is a hidden draft until they are attached. `create` makes the draft
+ * and answers the same one when it is asked again.
+ */
+export function attachNoteImages(
   work: WorkClient,
   store: MobileImageInputStore | undefined,
-  input: CreateParams & { idempotencyKey: string },
   {
     requestId,
-    signature,
+    key,
+    fingerprint,
     uploadIds,
-  }: { requestId: string; signature: string; uploadIds: string[] },
-  markFixture: (thread: Thread) => Promise<void>
-) {
-  const key = input.idempotencyKey
+  }: { requestId: string; key: string; fingerprint: string; uploadIds: string[] },
+  create: () => Promise<Created>
+): Promise<Created & { threadId: string }> {
   const uuid = ownerUuid(key)
   const conflict = () => new ThreadRequestError('request_id_conflict', 409)
   const pending = () => new ThreadRequestError('thread_image_create_unconfirmed', 503)
   const read = () => work.wrkq.task.show({ task: uuid })
-  const create = async () => {
-    try {
-      return await work.wrkq.task.create({
-        ...input,
-        state: 'draft',
-        forceUuid: uuid,
-        labels: [...(input.labels ?? []), THREAD_NOTE_IMAGE_LABEL],
-      })
-    } catch (error) {
-      if (ownerConflict(error)) throw conflict()
-      throw error
-    }
+  const attached = () => {
+    store?.releaseThreadImagePin(key, fingerprint)
+    for (const id of uploadIds) store?.deleteUpload(threadCreateUploadScope(requestId), id)
+  }
+  const draft = async () => {
+    const made = await create().catch((error: unknown) => {
+      throw error instanceof ThreadRequestError || error instanceof ThreadsUnavailable
+        ? error
+        : pending()
+    })
+    const thread = made.ok ? await read() : undefined
+    if (!thread || thread.id !== made.threadId) throw pending()
+    return { thread, made: { ...made, threadId: thread.id } }
   }
   return sequenceThread(store ?? work, uuid, async () => {
-    let thread = await unlessMissing(read())
-    if (thread) {
-      if (thread.kind !== 'workstream' || !thread.labels.includes(THREAD_NOTE_IMAGE_LABEL))
-        throw conflict()
-      // The original path encodes the form fingerprint. The owner checks the
-      // receipt before resolving that path, even after the workstream moves.
-      const receipt = await create()
-      if (receipt.uuid !== uuid || receipt.id !== thread.id) throw pending()
-      if (await threadNoteManifest(work, thread)) {
-        store?.releaseThreadImagePin(key, signature)
-        for (const id of uploadIds) store?.deleteUpload(threadCreateUploadScope(requestId), id)
-        return thread
-      }
+    const existing = await unlessMissing(read())
+    if (
+      existing &&
+      (existing.kind !== 'workstream' || !existing.labels.includes(THREAD_NOTE_IMAGE_LABEL))
+    )
+      throw conflict()
+    let known = existing ? await draft() : undefined
+    if (known && (await threadNoteManifest(work, known.thread))) {
+      attached()
+      return known.made
     }
     if (!store) throw new ThreadRequestError('upload_unavailable', 503)
     let pin = store.readThreadImagePin(key)
-    if (!pin && !thread) {
+    if (!pin && !known) {
       const images = await fitUploads(store, requestId, uploadIds)
-      pin = store.pinThreadImages(key, { fingerprint: signature, images })
+      pin = store.pinThreadImages(key, { fingerprint, images })
       if (!pin) throw new ThreadRequestError('thread_image_pin_storage_full', 507)
     }
     if (!pin) throw pending()
-    if (pin.fingerprint !== signature) throw conflict()
-
-    try {
-      if (!thread) {
-        try {
-          const receipt = await create()
-          if (receipt.uuid !== uuid) throw pending()
-        } catch (error) {
-          if (error instanceof ThreadRequestError && error.message === 'request_id_conflict')
-            store.releaseThreadImagePin(key, signature)
-          throw error
-        }
-        thread = await read()
+    if (pin.fingerprint !== fingerprint) throw conflict()
+    if (!known) {
+      try {
+        known = await draft()
+      } catch (error) {
+        // A refused create has no thread to attach to.
+        if (error instanceof ThreadRequestError && error.status < 500)
+          store.releaseThreadImagePin(key, fingerprint)
+        throw error
       }
-      if (thread.state !== 'draft' && thread.state !== 'open') throw pending()
-      await markFixture(thread)
+    }
 
+    let { thread } = known
+    try {
+      if (thread.state !== 'draft' && thread.state !== 'open') throw pending()
       const manifest: StoredImage[] = []
       for (const [index, image] of pin.images.entries()) {
         manifest.push(await saveNoteImage(work, thread, key, index, image))
@@ -205,19 +203,16 @@ export function createImageWorkstream(
         body: { v: 1, images: manifest },
       })
       if (!(await threadNoteManifest(work, thread))) throw pending()
-      store.releaseThreadImagePin(key, signature)
-      for (const id of uploadIds) store.deleteUpload(threadCreateUploadScope(requestId), id)
-      return thread
+      attached()
+      return known.made
     } catch (error) {
-      if (error instanceof ThreadRequestError && error.message === 'request_id_conflict')
-        throw error
-      // A write may have committed. Preserve the pinned plan for exact replay.
+      // A write may have committed. Preserve the pinned photos for exact replay.
       writeLogLine(
         {
           level: 'warn',
           component: 'acp-c2',
           event: 'thread.note_images.create_unconfirmed',
-          data: { threadId: thread?.id, requestId, reason: reason(error) },
+          data: { threadId: thread.id, requestId, reason: reason(error) },
         },
         'stdout'
       )
@@ -279,15 +274,4 @@ export async function readThreadNoteImage(
   }
   const small = await smallCopy(work, thread, image)
   return imageResponse(small.bytes, small.contentType)
-}
-
-export async function threadNoteImagePrompt(work: WorkClient, thread: Thread): Promise<string> {
-  const images = await noteImages(work, thread)
-  if (!images) return ''
-  const readable: string[] = []
-  for (const image of images) {
-    if (await fetchIfPresent(work, thread, image)) readable.push(image.id)
-  }
-  if (!readable.length) return ''
-  return `\n\nImages attached to the thread note: ${readable.join(', ')}. Save each with \`prae task attachment get <ATT-id> --output-file <path>\`, then open the saved file.`
 }

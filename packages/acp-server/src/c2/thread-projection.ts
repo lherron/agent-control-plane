@@ -1,7 +1,4 @@
-/**
- * Seats read from HRC, for what the kernel's c2 module doesn't answer: completed threads
- * and the code that opens a thread.
- */
+/** Seats read from HRC, for what the kernel's c2 module doesn't answer: completed threads. */
 import { HrcDomainError, isTerminalRuntimeStatus } from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
 import { sessionRef } from '../handlers/mobile-session-projection.js'
@@ -33,7 +30,7 @@ export type ProjectedThreadSeat = {
   session?: ThreadSession | undefined
 }
 
-export function standingThreadSeat(scope: string): boolean {
+function standingThreadSeat(scope: string): boolean {
   return /^agent:[^:]+:project:[^:]+:task:[^:]+$/.test(scope) && !/:task:(?:T|W)-/.test(scope)
 }
 
