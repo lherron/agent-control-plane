@@ -9,11 +9,7 @@ import {
 } from 'spaces-aspc-protocol/agent-inspection'
 
 import type { WorkClient } from '@wrkq/client'
-import type { AdminStore } from 'acp-admin-store'
-import type { AdminAgent } from 'acp-core'
 import { type WrkqProjectRegistryEntry, resolveCanonicalProjectRoot } from 'hrc-core'
-import type { AcpServerDeps } from '../deps.js'
-
 import { AcpHttpError, json } from '../http.js'
 
 import type { AgentInspectionAuthority } from '../deps.js'
@@ -31,7 +27,6 @@ const PROTOCOL_FAILURE_CODE = 'agent_inspection_protocol_failure'
 const PRODUCER_UNAVAILABLE_CODE = 'agent_inspection_producer_unavailable'
 
 export type AgentInspectionProjectRootSources = {
-  adminStore?: AdminStore | undefined
   loadRegistryProjects: () => Promise<readonly WrkqProjectRegistryEntry[]>
   env?: Record<string, string | undefined> | undefined
   cwd?: string | undefined
@@ -40,8 +35,7 @@ export type AgentInspectionProjectRootSources = {
 /**
  * Trusted ACP project-id resolver supplied to Agent Spaces at service startup.
  *
- * Resolves like a launch does: an explicit admin-store root wins, otherwise
- * HRC's placement rule (`resolveCanonicalProjectRoot`) over the wrkq project
+ * Resolves like a launch does: HRC's placement rule (`resolveCanonicalProjectRoot`) over the wrkq project
  * registry (T-12021). Its sibling fallback is relative to a caller's cwd, and an
  * inspection request has no caller cwd: from the server's own checkout it would
  * walk an unknown id up into that checkout, and a process-wide root override
@@ -53,9 +47,6 @@ export function createAgentInspectionProjectRootResolver(
 ): (projectId: string) => Promise<string | undefined> {
   return async (projectId) => {
     if (!isPlainProjectId(projectId)) return undefined
-    const project = sources.adminStore?.projects.get(projectId)
-    const adminRoot = project?.rootDir ?? project?.homeDir
-    if (adminRoot !== undefined) return adminRoot
     try {
       const resolved = resolveCanonicalProjectRoot(projectId, {
         env: sources.env ?? process.env,
@@ -217,25 +208,6 @@ function parseInspectionOutcome(
       errorDetails(error)
     )
   }
-}
-
-/** Legacy admin profile output derives avatars from the same ASP roster. */
-export async function withProfileAvatars(
-  deps: AcpServerDeps,
-  agents: AdminAgent[]
-): Promise<AdminAgent[]> {
-  const catalog =
-    deps.agentInspectionAuthority === undefined
-      ? undefined
-      : parseCatalogOutcome(await deps.agentInspectionAuthority.catalogAgentInspection({}), null)
-  const avatars = new Map(catalog?.agents.map((agent) => [agent.agentId, agent.avatarUrl]))
-  return agents.map((agent) => {
-    const { profile: storedProfile, ...rest } = agent
-    const { avatarUrl: _legacyAvatar, ...profile } = storedProfile ?? {}
-    const avatarUrl = avatars.get(agent.agentId)
-    const derived = { ...profile, ...(avatarUrl === undefined ? {} : { avatarUrl }) }
-    return { ...rest, ...(Object.keys(derived).length === 0 ? {} : { profile: derived }) }
-  })
 }
 
 export const handleCatalogAgentInspection: RouteHandler = async (context) => {

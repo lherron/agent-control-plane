@@ -64,32 +64,6 @@ export type FetchPlacementResolution = (
   opts?: { socketPath?: string | undefined }
 ) => Promise<PlacementResolution>
 
-export type RunPreviewRequest = {
-  intent: {
-    placement: Record<string, unknown>
-    harness?: Record<string, unknown> | undefined
-    [key: string]: unknown
-  }
-  sessionRef: string
-}
-
-export type RunPreview = {
-  systemPrompt: string | null
-  systemPromptMode: 'replace' | 'append'
-  primingPrompt?: string | undefined
-  reminderContent?: string | undefined
-  promptSectionSizes: string[]
-  reminderSectionSizes: string[]
-  totalContextChars: number
-  nearMaxChars: boolean
-  warnings: string[]
-}
-
-export type FetchRunPreview = (
-  input: RunPreviewRequest,
-  opts?: { socketPath?: string | undefined }
-) => Promise<RunPreview>
-
 const HRC_HARNESS_IDS: ReadonlySet<string> = new Set<HrcHarness>([
   'agent-sdk',
   'claude-code',
@@ -253,38 +227,6 @@ function requirePlacementResolution(body: unknown): PlacementResolution {
   }
 }
 
-function requireRunPreview(body: unknown): RunPreview {
-  const route: DaemonRoute = { path: '/v1/previews/run', capability: 'previews.run' }
-  if (!isRecord(body)) throw malformed(route)
-  const systemPrompt = body['systemPrompt']
-  if (systemPrompt !== null && typeof systemPrompt !== 'string') throw malformed(route)
-  const mode = body['systemPromptMode']
-  if (mode !== 'replace' && mode !== 'append') throw malformed(route)
-  const readSizes = (field: string): string[] => {
-    const value = body[field]
-    return Array.isArray(value) && value.every((entry) => typeof entry === 'string') ? value : []
-  }
-  const readChars = (field: string): number => {
-    const value = body[field]
-    return typeof value === 'number' ? value : 0
-  }
-  return {
-    systemPrompt,
-    systemPromptMode: mode,
-    ...(readOptionalString(body, 'primingPrompt') !== undefined
-      ? { primingPrompt: readOptionalString(body, 'primingPrompt') as string }
-      : {}),
-    ...(readOptionalString(body, 'reminderContent') !== undefined
-      ? { reminderContent: readOptionalString(body, 'reminderContent') as string }
-      : {}),
-    promptSectionSizes: readSizes('promptSectionSizes'),
-    reminderSectionSizes: readSizes('reminderSectionSizes'),
-    totalContextChars: readChars('totalContextChars'),
-    nearMaxChars: body['nearMaxChars'] === true,
-    warnings: readSizes('warnings'),
-  }
-}
-
 export async function fetchPlacementResolution(
   input: PlacementResolutionRequest,
   opts: { socketPath?: string | undefined } = {}
@@ -295,16 +237,4 @@ export async function fetchPlacementResolution(
     opts
   )
   return requirePlacementResolution(body)
-}
-
-export async function fetchRunPreview(
-  input: RunPreviewRequest,
-  opts: { socketPath?: string | undefined } = {}
-): Promise<RunPreview> {
-  const body = await postDaemonJson(
-    { path: '/v1/previews/run', capability: 'previews.run' },
-    input as unknown as Record<string, unknown>,
-    opts
-  )
-  return requireRunPreview(body)
 }

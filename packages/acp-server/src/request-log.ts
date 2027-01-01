@@ -44,10 +44,7 @@ const MOBILE_SESSIONS_CREATE_PATH = '/v1/mobile/sessions'
 
 // The in-process Discord gateway polls these every few seconds over loopback.
 // Successful polls are not logged; a failing poll still is.
-const QUIET_POLL_ROUTES = new Set([
-  '/v1/admin/system-events',
-  '/v1/gateway/:gatewayId/deliveries/stream',
-])
+const QUIET_POLL_ROUTES = new Set(['/v1/gateway/:gatewayId/deliveries/stream'])
 
 function isQuietPoll(context: RequestLogContext): boolean {
   return context.method === 'GET' && QUIET_POLL_ROUTES.has(context.route)

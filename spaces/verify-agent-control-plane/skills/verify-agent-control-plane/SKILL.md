@@ -27,7 +27,7 @@ An acp-server's Fitkit and Foundry routes call `foundry direct`, which reaches t
 
 Run `just verify-feature-map` for structural coverage and `bun scripts/verify-feature-map.ts --self-test` for isolated rejection cases. These checks do not drive features.
 
-Use `ACP_DEV_ENV_ROOT=/tmp/acpv-<unique-id> bash scripts/dev-env.sh run -- bun scripts/verify-acp-scratch.ts` for the narrow real HTTP/CLI/admin SQLite drive. The helper refuses absent/non-scratch state and production port; it records project create/read/conflict/missing plus HTTP health/unknown route. It uses source CLI and explicit scratch actor/project. Keep all fixtures and generated evidence outside this skill directory. The helper writes evidence under the scratch root; copy the report to an artifact directory outside the checkout before wrapper teardown, for example by running a small shell command that invokes the helper then copies `$ACP_DEV_ENV_ROOT/verify-evidence.json` to a preselected artifact path.
+Use `ACP_DEV_ENV_ROOT=/tmp/acpv-<unique-id> bash scripts/dev-env.sh run -- bun scripts/verify-acp-scratch.ts` for the narrow real HTTP/CLI/interface SQLite drive. The helper refuses absent/non-scratch state and production port; it records an interface binding set/list plus HTTP health, a retired route and an unknown route. It uses source CLI and explicit scratch actor/gateway. Keep all fixtures and generated evidence outside this skill directory. The helper writes evidence under the scratch root; copy the report to an artifact directory outside the checkout before wrapper teardown, for example by running a small shell command that invokes the helper then copies `$ACP_DEV_ENV_ROOT/verify-evidence.json` to a preselected artifact path.
 
 Run `ASP_PROJECT=agent-control-plane just verify` for the canonical owned gate. Do not weaken or reorder gates, put verify back in hooks, or bypass normal hooks. Other family drives and failure cases are documented in [features](features/README.md). Discord/mobile/auth/mail/viewers require their own real-path evidence; the helper's health response cannot stand in for it.
 
@@ -66,7 +66,7 @@ Repo-relative executable helpers used here:
 
 - `scripts/verify-feature-map.ts`: source inventory, map/index/link checks; `--inventory`, `--self-test`, and `--map-root <scratch-copy>` for isolated map validation. Reuse existing route/CLI/package discovery; does not read live DBs.
 - `scripts/verify-acp-scratch.ts`: narrow real source CLI/HTTP/admin SQLite drive inside an already owned dev-env; refuses unsafe/missing overrides and writes scratch evidence.
-- `packages/acp-cli/src/cli.ts`: source CLI used by the scratch helper; explicit server/actor/project overrides.
+- `packages/acp-cli/src/cli.ts`: source CLI used by the scratch helper; explicit server/actor/gateway overrides.
 - `scripts/dev-env.sh`: existing owned scratch provisioning/teardown; use `run --` instead of leaving daemons running.
 - `scripts/discover-acp.ts`: source surface lookup (`packages`, `cli`, `routes`, `all`). `adoption` requires explicit scratch path overrides for the state and interface stores; defaults address live data.
 

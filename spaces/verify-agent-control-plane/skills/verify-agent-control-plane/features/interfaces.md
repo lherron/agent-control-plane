@@ -91,8 +91,6 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/acp-serve
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/uploads/:uploadId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/inputs/:clientInputId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/inputs @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/plugins/events @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/plugins/events/tail @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v2/mobile/dashboard @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v2/mobile/sessions @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v2/mobile/sessions/:hostSessionId/revival @ packages/acp-server/src/routing/param-routes.ts`
@@ -130,7 +128,6 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/acp-serve
 - Surface: `route:PUT /v1/mobile/widgets/:id/target @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v2/mobile/sessions/:hostSessionId/restart @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v2/mobile/sessions/:hostSessionId/revival @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/plugins/events/resolve-cursor @ packages/acp-server/src/routing/exact-routes.ts`
 
 - Surface: `cli:acp run attachment []`
 - Surface: `cli:acp run attachment add [--actor --alt --content-type --filename --json --project --run --server]`

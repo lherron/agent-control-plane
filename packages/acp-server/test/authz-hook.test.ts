@@ -3,14 +3,16 @@ import { describe, expect, mock, test } from 'bun:test'
 import { withWiredServer } from './fixtures/wired-server.js'
 
 describe('authz-hook', () => {
-  test('without an authorize hook, a mutating admin request is allowed (201)', async () => {
+  test('without an authorize hook, a mutating request is allowed (201)', async () => {
     await withWiredServer(async (fixture) => {
       const response = await fixture.request({
         method: 'POST',
-        path: '/v1/admin/projects',
+        path: '/v1/interface/bindings',
         body: {
-          projectId: 'authz-default-allow',
-          displayName: 'Default Allow',
+          bindingId: 'authz-default-allow',
+          gatewayId: 'discord_prod',
+          conversationRef: 'channel:authz-default-allow',
+          sessionRef: { scopeRef: 'agent:curly:project:demo', laneRef: 'main' },
           actor: { kind: 'human', id: 'body-operator' },
         },
       })
@@ -19,15 +21,17 @@ describe('authz-hook', () => {
     })
   })
 
-  test('returns 403 authz_deny when the authorize hook denies project creation', async () => {
+  test('returns 403 authz_deny when the authorize hook denies binding creation', async () => {
     await withWiredServer(
       async (fixture) => {
         const response = await fixture.request({
           method: 'POST',
-          path: '/v1/admin/projects',
+          path: '/v1/interface/bindings',
           body: {
-            projectId: 'authz-denied-project',
-            displayName: 'Authz Denied',
+            bindingId: 'authz-denied-project',
+            gatewayId: 'discord_prod',
+            conversationRef: 'channel:authz-denied-project',
+            sessionRef: { scopeRef: 'agent:curly:project:demo', laneRef: 'main' },
             actor: { kind: 'human', id: 'body-operator' },
           },
         })
@@ -53,11 +57,13 @@ describe('authz-hook', () => {
       async (fixture) => {
         const response = await fixture.request({
           method: 'POST',
-          path: '/v1/admin/projects',
+          path: '/v1/interface/bindings',
           headers: { 'x-acp-actor': 'agent:curly' },
           body: {
-            projectId: 'authz-hook-args',
-            displayName: 'Hook Args',
+            bindingId: 'authz-hook-args',
+            gatewayId: 'discord_prod',
+            conversationRef: 'channel:authz-hook-args',
+            sessionRef: { scopeRef: 'agent:curly:project:demo', laneRef: 'main' },
             actor: { kind: 'human', id: 'body-operator' },
           },
         })
@@ -66,8 +72,8 @@ describe('authz-hook', () => {
         expect(authorize).toHaveBeenCalledTimes(1)
         expect(authorize).toHaveBeenCalledWith(
           { kind: 'agent', id: 'curly' },
-          'admin.projects.create',
-          { kind: 'project', id: 'authz-hook-args' }
+          'interface.bindings.create',
+          { kind: 'binding', id: 'authz-hook-args' }
         )
       },
       { authorize }

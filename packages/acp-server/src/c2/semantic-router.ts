@@ -1,39 +1,21 @@
 import { createHash } from 'node:crypto'
 import { HrcDomainError } from 'hrc-core'
+import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
 import { canonicalRequest } from '../handlers/mobile-input-outcomes.js'
 import { deliverRemoteMobileInput } from '../handlers/mobile-remote-input.js'
 import type { MobileImageInputStore } from '../mobile-image-input-store.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import { SeatRestartRefusal, routeAnswers } from '../seat-restart-client.js'
+import { DEFAULT_MAIN_AGENT, readMainAgents } from './main-agents.js'
 import { renderImageMessage } from './message-images.js'
 import { threadCreateUploadScope } from './thread-note-images.js'
-import { ThreadRequestError, readThread, unlessMissing } from './thread-records.js'
+import { ThreadRequestError, readThread } from './thread-records.js'
 import { sequenceThread } from './thread-sequence.js'
 import { parseThoughtImageUploads } from './thread-thought-images.js'
 import { parseFixture, validThreadRequestId } from './thread-workspace-routes.js'
 import { addWorkspaceThought } from './thread-workspace-rows.js'
 import { createThreads } from './threads.js'
-
-// Keep operator seat preferences independent of the router's candidate descriptions.
-async function mainAgents(deps: RouteContext['deps']) {
-  const work = await createThreads(deps).client()
-  const policy = await unlessMissing(
-    work.wrkq.ext.show({
-      subject: { container: 'P-00918' },
-      ns: 'route',
-      kind: 'policy',
-      id: 'main',
-    })
-  )
-  const agents = new Map<string, string>()
-  for (const [slug, agent] of Object.entries(policy?.ext.body ?? {})) {
-    if (typeof agent !== 'string' || !/^[\w.-]+$/.test(agent))
-      throw new ThreadRequestError('invalid_main_agent', 503)
-    agents.set(slug, agent)
-  }
-  return agents
-}
 
 type Fields = Record<string, unknown>
 function fingerprint(value: Fields) {
@@ -44,22 +26,36 @@ function object(value: unknown) {
     throw new ThreadRequestError('invalid_request')
   return value as Fields
 }
-function destination(deps: RouteContext['deps'], id: unknown, overrides?: Map<string, string>) {
+/** wrkq's project titles. A destination falls back to the project's id without them. */
+async function projectTitles(deps: RouteContext['deps']) {
+  const registry = await createThreads(deps)
+    .client()
+    .then(loadWrkqProjectRegistry)
+    .catch(() => [])
+  return new Map(registry.map(({ slug, title }) => [slug, title]))
+}
+async function mainAgents(deps: RouteContext['deps']) {
+  return readMainAgents(await createThreads(deps).client())
+}
+function destination(
+  id: unknown,
+  agents?: Map<string, string>,
+  titles?: Map<string | undefined, string | null | undefined>
+) {
   if (typeof id !== 'string') throw new ThreadRequestError('destination_required')
   const thread = /^thread:([WT]-\d+)$/.exec(id)?.[1]
   if (thread) return { id, thread, displayName: thread }
   const named = /^seat:([\w.-]+)@([\w.-]+):([\w.-]+)$/.exec(id)
   const project = named?.[2] ?? /^(?:main|new):([\w.-]+)$/.exec(id)?.[1]
   if (!project && id !== 'new:') throw new ThreadRequestError('invalid_destination')
-  const admin = project ? deps.adminStore.projects.get(project) : undefined
   if (id.startsWith('new:'))
     return {
       id,
       project,
-      displayName: project ? `New thread · ${admin?.displayName ?? project}` : 'New thread',
+      displayName: project ? `New thread · ${titles?.get(project) || project}` : 'New thread',
     }
   if (!project) throw new ThreadRequestError('project_required')
-  const agent = named?.[1] ?? overrides?.get(project) ?? admin?.defaultAgentId ?? 'mable'
+  const agent = named?.[1] ?? agents?.get(project) ?? DEFAULT_MAIN_AGENT
   const task = named?.[3] ?? 'primary'
   const seat = `${agent}@${project}:${task}`
   return {
@@ -141,12 +137,17 @@ function pick(input: Input) {
           if (abort.signal.aborted) return
           const destinations = result['destinations']
           if (!Array.isArray(destinations)) break
-          const agents = destinations.some((d) => object(d)['type'] === 'main_seat')
-            ? await mainAgents(deps)
-            : undefined
+          const [agents, titles] = await Promise.all([
+            destinations.some((d) => object(d)['type'] === 'main_seat')
+              ? mainAgents(deps)
+              : undefined,
+            destinations.some((d) => String(object(d)['id']).startsWith('new:'))
+              ? projectTitles(deps)
+              : undefined,
+          ])
           result['destinations'] = destinations.map((item) => {
             const d = object(item)
-            const resolved = destination(deps, d['id'], agents)
+            const resolved = destination(d['id'], agents, titles)
             return {
               ...d,
               displayName: d['title'] || resolved.displayName,
@@ -222,7 +223,7 @@ async function deliver(input: Input, raw: Fields) {
   let row = store.routeSend(requestId)
   const agents =
     !row && typeof id === 'string' && id.startsWith('main:') ? await mainAgents(deps) : undefined
-  const accepted = destination(deps, id, agents)
+  const accepted = destination(id, agents)
   if (!row) {
     const pick = typeof pickRef === 'string' ? store.routePick(pickRef, hash) : null
     if (pickRef !== null && !pick) throw new ThreadRequestError('pick_mismatch', 409)

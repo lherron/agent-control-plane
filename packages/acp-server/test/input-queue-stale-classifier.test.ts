@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test'
-import { createInMemoryAdminStore } from 'acp-admin-store'
 import type { InputAdmissionRecord, InputQueueItem } from 'acp-core'
 
 import type { HrcRouteReader } from '../src/hrc-route-reader.js'
@@ -61,7 +60,6 @@ function createDeps(
   } = {}
 ): DispatcherDeps {
   const deps = {
-    adminStore: createInMemoryAdminStore(),
     hrcClient: undefined,
     inputAdmissionStore: new InMemoryInputAdmissionStore(),
     inputQueueStore: new InMemoryInputQueueStore(),

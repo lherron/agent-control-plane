@@ -179,16 +179,15 @@ describe('request log volume', () => {
     let statuses: number[]
     try {
       statuses = await throughListener([
-        { method: 'GET', path: '/v1/admin/system-events?after=1' },
         { method: 'GET', path: '/v1/gateway/acp-discord-smoke/deliveries/stream?after=1' },
         { method: 'GET', path: '/v1/gateway/acp-discord-smoke/deliveries/stream?since=bad' },
-        { method: 'GET', path: '/v1/admin/agents' },
+        { method: 'GET', path: '/v1/interface/bindings' },
       ])
       await Bun.sleep(20)
     } finally {
       captured.restore()
     }
-    expect(statuses).toEqual([200, 200, 400, 200])
+    expect(statuses).toEqual([200, 400, 200])
     const logged = captured.lines
       .filter((line) => line.includes('"event":"http.request"'))
       .map((line) => JSON.parse(line).data)
@@ -198,7 +197,7 @@ describe('request log volume', () => {
         route: '/v1/gateway/:gatewayId/deliveries/stream',
         status: 400,
       }),
-      expect.objectContaining({ path: '/v1/admin/agents', status: 200 }),
+      expect.objectContaining({ path: '/v1/interface/bindings', status: 200 }),
     ])
   })
 })

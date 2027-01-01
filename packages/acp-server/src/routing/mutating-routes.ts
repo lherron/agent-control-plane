@@ -10,34 +10,6 @@ function readBodyString(body: unknown, field: string): string | undefined {
 }
 
 export const mutatingRouteSpecs: Record<string, ActorAndAuthzSpec> = {
-  'POST /v1/admin/agents': {
-    operation: 'admin.agents.create',
-    resource: ({ body }) => ({ kind: 'agent', id: readBodyString(body, 'agentId') }),
-  },
-  'PATCH /v1/admin/agents/:agentId': {
-    operation: 'admin.agents.patch',
-    resource: ({ params }) => ({ kind: 'agent', id: params['agentId'] }),
-  },
-  'PATCH /v1/admin/agents/:agentId/profile': {
-    operation: 'admin.agents.profile.patch',
-    resource: ({ params }) => ({ kind: 'agent', id: params['agentId'] }),
-  },
-  'POST /v1/admin/projects': {
-    operation: 'admin.projects.create',
-    resource: ({ body }) => ({ kind: 'project', id: readBodyString(body, 'projectId') }),
-  },
-  'POST /v1/admin/projects/:projectId/default-agent': {
-    operation: 'admin.projects.default-agent.set',
-    resource: ({ params }) => ({ kind: 'project', id: params['projectId'] }),
-  },
-  'POST /v1/admin/memberships': {
-    operation: 'admin.memberships.create',
-    resource: ({ body }) => ({ kind: 'membership', id: readBodyString(body, 'projectId') }),
-  },
-  'POST /v1/admin/system-events': {
-    operation: 'admin.system-events.append',
-    resource: ({ body }) => ({ kind: 'project', id: readBodyString(body, 'projectId') }),
-  },
   'POST /v1/admin/contributions/reconcile': {
     operation: 'admin.contributions.reconcile',
     resource: ({ body }) => ({

@@ -33,8 +33,6 @@ ACTOR="${ACTOR:-agent:smokey}"
 HUMAN_ACTOR="${HUMAN_ACTOR:-human:smokey-e2e}"
 SCOPE="${SCOPE:-agent:smokey:project:agent-control-plane:task:T-05186}"
 
-AGENT_ID="${SMOKE_ID}-agent"
-PROJECT_ID="${SMOKE_ID}-project"
 SESSION_SCOPE="${SESSION_SCOPE:-agent:smokey:project:agent-control-plane:task:T-05186}"
 LANE_REF="main"
 GATEWAY_ID="cap-acp-smoke"
@@ -180,8 +178,6 @@ write_input() {
   local file="$2"
   ALIAS="$alias" \
   SMOKE_ID="$SMOKE_ID" \
-  AGENT_ID="$AGENT_ID" \
-  PROJECT_ID="$PROJECT_ID" \
   SESSION_SCOPE="$SESSION_SCOPE" \
   LANE_REF="$LANE_REF" \
   GATEWAY_ID="$GATEWAY_ID" \
@@ -202,8 +198,6 @@ import json, os, sys
 
 a = os.environ['ALIAS']
 smoke = os.environ['SMOKE_ID']
-agent = os.environ['AGENT_ID']
-project = os.environ['PROJECT_ID']
 scope = os.environ['SESSION_SCOPE']
 lane = os.environ['LANE_REF']
 gateway = os.environ['GATEWAY_ID']
@@ -222,25 +216,6 @@ session_ref = {'scopeRef': scope, 'laneRef': lane}
 real_agent = os.environ.get('CAP_ACP_E2E_REAL_AGENT', '').strip().lower() in {'1', 'true', 'yes', 'on'}
 
 payloads = {
-    'acp.agent.create': {
-        'agentId': agent, 'displayName': f'Capability Smoke {smoke}',
-        'status': 'active', 'homeDir': f'/Users/lherron/praesidium/var/agents/{agent}',
-    },
-    'acp.agent.patch': {'agentId': agent, 'displayName': f'Capability Smoke Patched {smoke}', 'status': 'active'},
-    'acp.agent.patch.profile': {
-        'agentId': agent, 'displayColor': '#2563EB', 'monogram': 'CS',
-        'role': 'e2e validator', 'specialties': ['ACP', 'semantic-capabilities'],
-    },
-    'acp.agent.record_heartbeat': {
-        'agentId': agent, 'source': 'cap-acp-e2e', 'note': smoke,
-        'scopeRef': scope, 'laneRef': lane,
-    },
-    'acp.scope.create.project': {
-        'projectId': project, 'displayName': f'Capability Smoke {smoke}',
-        'rootDir': '/Users/lherron/praesidium/agent-control-plane',
-    },
-    'acp.scope.set_default_agent.project': {'projectId': project, 'agentId': agent},
-    'acp.relation.create.project_membership': {'projectId': project, 'agentId': agent, 'role': 'tester'},
     'acp.session.resolve': {'sessionRef': session_ref},
     'acp.session.resolve_runtime': {'sessionRef': session_ref},
     'acp.session.submit_input': {
@@ -728,13 +703,6 @@ fi
 echo "WRKF_TASK_ID=$WRKF_TASK_ID"
 
 echo "== invoke ACP capabilities =="
-run_cap "acp.agent.create" "operation_and_execution" "${SMOKE_ID}:agent-create"
-run_cap "acp.agent.patch" "operation_and_execution" "${SMOKE_ID}:agent-patch"
-run_cap "acp.agent.patch.profile" "operation_and_execution" "${SMOKE_ID}:agent-profile"
-run_cap "acp.agent.record_heartbeat" "operation_and_execution" "${SMOKE_ID}:agent-heartbeat"
-run_cap "acp.scope.create.project" "operation_and_execution" "${SMOKE_ID}:project-create"
-run_cap "acp.relation.create.project_membership" "operation_and_execution" "${SMOKE_ID}:membership"
-run_cap "acp.scope.set_default_agent.project" "operation_and_execution" "${SMOKE_ID}:project-default"
 
 if run_cap "acp.session.resolve" "operation_and_execution" "${SMOKE_ID}:session-resolve"; then
   SESSION_ID="$(json_find_key "$WORKDIR/acp_session_resolve.json" sessionId)"
@@ -837,19 +805,19 @@ else
 fi
 
 echo "== negative error-class mapping =="
-NEG_IN="$WORKDIR/negative-agent-profile.json"
+NEG_IN="$WORKDIR/negative-run.json"
 python3 - "$NEG_IN" <<'PY'
 import json, sys
-json.dump({'agentId': 'cap-acp-missing-agent', 'role': 'missing'}, open(sys.argv[1], 'w'))
+json.dump({'runId': 'cap-acp-missing-run'}, open(sys.argv[1], 'w'))
 PY
-NEG_OUT="$WORKDIR/negative-agent-profile.out.json"
-NEG_ERR="$WORKDIR/negative-agent-profile.err"
-invoke_raw "acp.agent.patch.profile" "$NEG_IN" "${SMOKE_ID}:negative-404" "$NEG_OUT" "$NEG_ERR" 30
+NEG_OUT="$WORKDIR/negative-run.out.json"
+NEG_ERR="$WORKDIR/negative-run.err"
+invoke_raw "acp.execution.get.run" "$NEG_IN" "${SMOKE_ID}:negative-404" "$NEG_OUT" "$NEG_ERR" 30
 NEG_CLASS="$(json_get "$NEG_OUT" error.class)"
 if [ "$NEG_CLASS" = "resource_not_found" ]; then
-  record_pass "negative.acp.agent.patch.profile.404" "404 mapped to resource_not_found"
+  record_pass "negative.acp.execution.get.run.404" "404 mapped to resource_not_found"
 else
-  record_fail "negative.acp.agent.patch.profile.404" "expected resource_not_found, got class=${NEG_CLASS:-missing} body=$(tr '\n' ' ' <"$NEG_OUT" 2>/dev/null)"
+  record_fail "negative.acp.execution.get.run.404" "expected resource_not_found, got class=${NEG_CLASS:-missing} body=$(tr '\n' ' ' <"$NEG_OUT" 2>/dev/null)"
 fi
 
 echo

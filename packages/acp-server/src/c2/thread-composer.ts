@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs'
 import { agentCatalogResponseSchema } from 'spaces-aspc-protocol/agent-inspection'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
+import { DEFAULT_MAIN_AGENT, readMainAgents } from './main-agents.js'
 import { mapLimit } from './map-limit.js'
 import { bookmarkSeats } from './thread-bookmarks.js'
 import type { ThreadContext } from './thread-context.js'
@@ -22,17 +23,17 @@ export async function localProjects(ctx: ThreadContext) {
         (!('nodeId' in location.declared) || location.declared.nodeId !== location.localNodeId))
     )
       return null
-    const admin = ctx.deps.adminStore.projects.get(slug)
-    return {
-      projectId: slug,
-      displayName: admin?.displayName ?? project.title ?? slug,
-      rootDir: root,
-      defaultAgentId: admin?.defaultAgentId ?? 'mable',
-    }
+    return { projectId: slug, displayName: project.title || slug, rootDir: root }
   })
   return local
     .filter((p): p is NonNullable<typeof p> => p !== null)
     .sort((a, b) => a.projectId.localeCompare(b.projectId))
+}
+
+/** Details the desktop's agent list shows that the agents' own profiles don't hold. */
+const AGENT_LOOKS: Record<string, { displayColor: string; monogram: string; tagline: string }> = {
+  clod: { displayColor: '#d97a4a', monogram: 'C', tagline: 'clod code rules the world' },
+  cody: { displayColor: '#7fbfb1', monogram: 'Co', tagline: 'codex of operations' },
 }
 
 /** Thread-capable agents from the ASP catalog, Mable first. */
@@ -50,16 +51,13 @@ export async function threadAgents(ctx: ThreadContext, projectId?: string) {
       (agent) =>
         agent.sourceAvailability.profile && agent.errorCount === 0 && agent.threadCapable !== false
     )
-    .map((agent) => {
-      const admin = deps.adminStore.agents.get(agent.agentId)
-      return {
-        agentId: agent.agentId,
-        displayName: agent.displayName ?? admin?.displayName ?? agent.agentId,
-        avatarUrl: agent.avatarUrl,
-        role: agent.role,
-        ...(admin?.profile ? { profile: admin.profile } : {}),
-      }
-    })
+    .map((agent) => ({
+      agentId: agent.agentId,
+      displayName: agent.displayName ?? agent.agentId,
+      avatarUrl: agent.avatarUrl,
+      role: agent.role,
+      ...(AGENT_LOOKS[agent.agentId] ? { profile: AGENT_LOOKS[agent.agentId] } : {}),
+    }))
     .sort((a, b) =>
       a.agentId === 'mable' ? -1 : b.agentId === 'mable' ? 1 : a.agentId.localeCompare(b.agentId)
     )
@@ -70,16 +68,23 @@ export async function threadAgents(ctx: ThreadContext, projectId?: string) {
 }
 
 async function composerOptions(ctx: ThreadContext, project?: string) {
-  const [{ roster, reportsCapability }, local] = await Promise.all([
+  const [{ roster, reportsCapability }, checkouts, mainAgents] = await Promise.all([
     threadAgents(ctx, project),
     localProjects(ctx),
+    ctx.client().then(readMainAgents),
   ])
+  // A client submits the preselected agent as it is, and create refuses one that can't start threads.
+  const local = checkouts.map((checkout) => {
+    const main = mainAgents.get(checkout.projectId)
+    const canStart = roster.some((agent) => agent.agentId === main)
+    return { ...checkout, defaultAgentId: main && canStart ? main : DEFAULT_MAIN_AGENT }
+  })
   const configured = local.find((p) => p.projectId === project)?.defaultAgentId
   const defaultAgent = roster.some((a) => a.agentId === configured)
     ? configured
     : reportsCapability
       ? (roster[0]?.agentId ?? null)
-      : 'mable'
+      : DEFAULT_MAIN_AGENT
   return { agents: roster, projects: local, defaultAgent }
 }
 

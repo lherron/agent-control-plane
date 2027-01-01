@@ -468,8 +468,8 @@ async function resolveDiscordToken(env: NodeJS.ProcessEnv = process.env): Promis
   )
 }
 
-/** Resolve the fixed #job-runs channel id for lifecycle cards (T-05245). Env wins
- * over Consul; unset returns undefined so the gateway's job-runs loop stays off.
+/** Resolve the fixed #job-runs channel id, where the gateway reports a live-progress
+ * failure. Env wins over Consul; unset leaves the report in the log only.
  * This is host config — no channel-name or interface-binding lookup. */
 async function resolveJobRunsChannelId(
   env: NodeJS.ProcessEnv = process.env

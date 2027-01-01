@@ -40,13 +40,6 @@ import {
   handleWorkspaceThoughtImageUpload,
   handleWorkspaceTimeline,
 } from '../c2/thread-workspace-routes.js'
-import { handlePatchAdminAgentProfile } from '../handlers/admin-agent-profile.js'
-import { handleGetAdminAgentSystemPrompt } from '../handlers/admin-agent-system-prompt.js'
-import { handleGetAdminAgentDetail } from '../handlers/admin-agents-detail.js'
-import { handleGetAdminAgent, handlePatchAdminAgent } from '../handlers/admin-agents.js'
-import { handleListProjectMemberships } from '../handlers/admin-memberships.js'
-import { handleGetAdminProjectDetail } from '../handlers/admin-projects-detail.js'
-import { handleGetAdminProject, handleSetProjectDefaultAgent } from '../handlers/admin-projects.js'
 import { handleInspectAgentSelection } from '../handlers/agent-inspection.js'
 import { handleRequeueDelivery } from '../handlers/delivery-requeue.js'
 import { handleMeasurementsCheck, handleMeasurementsProject } from '../handlers/fitkit-phone.js'
@@ -271,35 +264,6 @@ export function buildParamRoutes(): ParamRoute[] {
       'POST',
       '/v1/gateway/deliveries/:deliveryRequestId/fail',
       withSpec('POST', '/v1/gateway/deliveries/:deliveryRequestId/fail', handleFailGatewayDelivery)
-    ),
-    createParamRoute('GET', '/v1/admin/agents/:agentId', handleGetAdminAgent),
-    createParamRoute('GET', '/v1/admin/agents/:agentId/detail', handleGetAdminAgentDetail),
-    createParamRoute(
-      'GET',
-      '/v1/admin/agents/:agentId/system-prompt',
-      handleGetAdminAgentSystemPrompt
-    ),
-    createParamRoute(
-      'PATCH',
-      '/v1/admin/agents/:agentId',
-      withSpec('PATCH', '/v1/admin/agents/:agentId', handlePatchAdminAgent)
-    ),
-    createParamRoute(
-      'PATCH',
-      '/v1/admin/agents/:agentId/profile',
-      withSpec('PATCH', '/v1/admin/agents/:agentId/profile', handlePatchAdminAgentProfile)
-    ),
-    createParamRoute('GET', '/v1/admin/projects/:projectId', handleGetAdminProject),
-    createParamRoute('GET', '/v1/admin/projects/:projectId/detail', handleGetAdminProjectDetail),
-    createParamRoute(
-      'POST',
-      '/v1/admin/projects/:projectId/default-agent',
-      withSpec('POST', '/v1/admin/projects/:projectId/default-agent', handleSetProjectDefaultAgent)
-    ),
-    createParamRoute(
-      'GET',
-      '/v1/admin/projects/:projectId/memberships',
-      handleListProjectMemberships
     ),
     createParamRoute('GET', '/v1/input-attempts/:inputAttemptId', handleGetInputAttempt),
     createParamRoute(

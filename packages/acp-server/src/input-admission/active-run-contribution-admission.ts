@@ -9,7 +9,6 @@ import {
   type AdmissionRecords,
   admissionResponse,
 } from './admission-records.js'
-import { recordInputAdmissionEvent } from './input-admission-events.js'
 import type { AdmitInput, InputAdmissionResult } from './input-admission-service.js'
 import { type PreparedInputDelivery, metadataWithResolvedAttachments } from './input-delivery.js'
 import { findTargetActiveRun, queueDepthExceeded } from './session-admission-policy.js'
@@ -174,17 +173,6 @@ export class ActiveRunContributionAdmission {
       queueItemId: queueItem.queueItemId,
       status: 'queued',
     })
-    recordInputAdmissionEvent(this.deps, {
-      eventKind: 'input.queued',
-      scopeRef: input.attempt.inputAttempt.scopeRef,
-      laneRef: input.attempt.inputAttempt.laneRef,
-      inputAttemptId: input.attempt.inputAttempt.inputAttemptId,
-      admission,
-      run,
-      queueItem,
-      inputApplication: input.application,
-      reason: input.reason,
-    })
     return {
       inputAttempt: input.attempt.inputAttempt,
       run,
@@ -222,16 +210,6 @@ export class ActiveRunContributionAdmission {
       inputApplicationId: input.application.inputApplicationId,
       ...(input.targetRun !== undefined ? { runId: input.targetRun.runId } : {}),
       status: input.outcome.status,
-    })
-    recordInputAdmissionEvent(this.deps, {
-      eventKind: pending ? 'input.application.pending' : 'input.application.accepted',
-      scopeRef: input.attempt.inputAttempt.scopeRef,
-      laneRef: input.attempt.inputAttempt.laneRef,
-      inputAttemptId: input.attempt.inputAttempt.inputAttemptId,
-      admission,
-      ...(input.targetRun !== undefined ? { run: input.targetRun } : {}),
-      inputApplication: input.application,
-      ...(input.outcome.status === 'pending' ? { reason: input.outcome.reason } : {}),
     })
     return {
       inputAttempt: input.attempt.inputAttempt,

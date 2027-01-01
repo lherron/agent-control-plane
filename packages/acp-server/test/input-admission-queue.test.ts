@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test'
-import { createInMemoryAdminStore } from 'acp-admin-store'
 import { openAcpStateStore } from 'acp-state-store'
 
 import { createInputQueueDispatcher } from '../src/integration/input-queue-dispatcher.js'
@@ -75,7 +74,6 @@ describe('input admission queue', () => {
           status: 'completed',
         })
         const dispatcher = createInputQueueDispatcher({
-          adminStore: stores.adminStore,
           hrcClient: undefined,
           inputAdmissionStore: stores.inputAdmissionStore,
           inputQueueStore: stores.inputQueueStore,
@@ -102,11 +100,6 @@ describe('input admission queue', () => {
         expect(stores.inputQueueStore.getById(secondPayload.admission.queueItemId)?.status).toBe(
           'running'
         )
-        expect(
-          stores.adminStore.systemEvents
-            .list({ projectId: fixture.seed.projectId })
-            .map((event) => event.kind)
-        ).toEqual(expect.arrayContaining(['input.queued', 'input.dispatching', 'input.started']))
       },
       {
         ...stores,
@@ -127,7 +120,6 @@ describe('input admission queue', () => {
 
   test('SQLite-backed queued admission dispatches without lifecycle status constraint errors', async () => {
     const stateStore = openAcpStateStore({ dbPath: ':memory:' })
-    const adminStore = createInMemoryAdminStore()
     const launchCalls: LaunchCall[] = []
 
     try {
@@ -172,7 +164,6 @@ describe('input admission queue', () => {
       })
 
       const dispatcher = createInputQueueDispatcher({
-        adminStore,
         hrcClient: undefined,
         inputAdmissionStore: stateStore.inputAdmissions,
         inputQueueStore: stateStore.inputQueue,

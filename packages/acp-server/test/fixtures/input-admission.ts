@@ -1,5 +1,3 @@
-import { createInMemoryAdminStore } from 'acp-admin-store'
-
 import {
   type AcpServerDeps,
   InMemoryInputAdmissionStore,
@@ -12,7 +10,6 @@ export type LaunchCall = Parameters<NonNullable<AcpServerDeps['launchRoleScopedR
 
 export function createAdmissionStores() {
   return {
-    adminStore: createInMemoryAdminStore(),
     inputAdmissionStore: new InMemoryInputAdmissionStore(),
     inputApplicationStore: new InMemoryInputApplicationStore(),
     inputQueueStore: new InMemoryInputQueueStore(),

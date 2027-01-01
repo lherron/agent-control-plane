@@ -26,7 +26,6 @@
     "test": "bun test"
   },
   "dependencies": {
-    "acp-admin-store": "*",
     "acp-core": "*",
     "acp-interface-store": "*",
     "acp-server": "*",

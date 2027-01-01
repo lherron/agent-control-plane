@@ -6,17 +6,7 @@
       "DELETE /v1/mobile/widgets/:id",
       "GET /admin/agents",
       "GET /health",
-      "GET /v1/admin/agents",
-      "GET /v1/admin/agents/:agentId",
-      "GET /v1/admin/agents/:agentId/detail",
-      "GET /v1/admin/agents/:agentId/system-prompt",
       "GET /v1/admin/deployment-coherence",
-      "GET /v1/admin/memberships",
-      "GET /v1/admin/projects",
-      "GET /v1/admin/projects/:projectId",
-      "GET /v1/admin/projects/:projectId/detail",
-      "GET /v1/admin/projects/:projectId/memberships",
-      "GET /v1/admin/system-events",
       "GET /v1/c2/cards/members",
       "GET /v1/c2/threads",
       "GET /v1/c2/threads/:id",
@@ -94,8 +84,6 @@
       "GET /v1/mobile/widgets/:id",
       "GET /v1/mobile/widgets/events",
       "GET /v1/mobile/widgets/stream",
-      "GET /v1/plugins/events",
-      "GET /v1/plugins/events/tail",
       "GET /v1/runs/:runId",
       "GET /v1/runs/:runId/outbound-attachments",
       "GET /v1/session-refs/events",
@@ -116,20 +104,13 @@
       "GET /v2/mobile/sessions/:hostSessionId/revival/requests/:requestId",
       "HEAD /v1/mobile/apis/:apiId/*path",
       "HEAD /v1/mobile/plugins/:plugin/pages/:page/asset/*ref",
-      "PATCH /v1/admin/agents/:agentId",
-      "PATCH /v1/admin/agents/:agentId/profile",
       "PATCH /v1/c2/threads/:id",
       "PATCH /v1/mobile/apis/:apiId/*path",
       "PATCH /v1/mobile/c2/threads/:id",
       "PATCH /v1/mobile/c2/threads/:id/thoughts/:commentId",
       "PATCH /v1/mobile/widgets/:id/state",
       "POST /admin/agents/:agentId/inspect",
-      "POST /v1/admin/agents",
       "POST /v1/admin/contributions/reconcile",
-      "POST /v1/admin/memberships",
-      "POST /v1/admin/projects",
-      "POST /v1/admin/projects/:projectId/default-agent",
-      "POST /v1/admin/system-events",
       "POST /v1/agent-pulpit/messages",
       "POST /v1/c2/route/pick",
       "POST /v1/c2/route/send",
@@ -189,7 +170,6 @@
       "POST /v1/mobile/widgets/:id/edit",
       "POST /v1/mobile/widgets/:id/errors",
       "POST /v1/mobile/widgets/:id/send",
-      "POST /v1/plugins/events/resolve-cursor",
       "POST /v1/runs/:runId/cancel",
       "POST /v1/runs/:runId/outbound-attachments",
       "POST /v1/runs/:runId/outbound-messages",
@@ -197,7 +177,6 @@
       "POST /v1/sessions/:sessionId/interrupt",
       "POST /v1/sessions/reset",
       "POST /v1/sessions/resolve",
-      "POST /v1/webhooks/wrkq",
       "POST /v2/mobile/fitkit/measurements/dispatch",
       "POST /v2/mobile/fitkit/measurements/waive",
       "POST /v2/mobile/sessions/:hostSessionId/restart",
@@ -209,10 +188,6 @@
   },
   "capabilities": {
     "smokeAliases": [
-      "acp.agent.create",
-      "acp.agent.patch",
-      "acp.agent.patch.profile",
-      "acp.agent.record_heartbeat",
       "acp.artifact.create.run_outbound_attachment",
       "acp.effect.ack.gateway_delivery",
       "acp.effect.fail.gateway_delivery",
@@ -224,9 +199,6 @@
       "acp.execution.start.wrkf_action",
       "acp.publication.create.gateway_message",
       "acp.publication.create.run_outbound_message",
-      "acp.relation.create.project_membership",
-      "acp.scope.create.project",
-      "acp.scope.set_default_agent.project",
       "acp.session.ingest_interface_message",
       "acp.session.interrupt",
       "acp.session.resolve",
@@ -334,162 +306,6 @@
           "--server"
         ],
         "path": "acp admin contributions reconcile"
-      },
-      {
-        "description": "manage ACP admin agents",
-        "options": [],
-        "path": "acp agent"
-      },
-      {
-        "description": "create one agent",
-        "options": [
-          "--actor",
-          "--agent",
-          "--display-name",
-          "--home-dir",
-          "--json",
-          "--server",
-          "--status"
-        ],
-        "path": "acp agent create"
-      },
-      {
-        "description": "list agents",
-        "options": [
-          "--actor",
-          "--json",
-          "--server"
-        ],
-        "path": "acp agent list"
-      },
-      {
-        "description": "show one agent",
-        "options": [
-          "--actor",
-          "--agent",
-          "--json",
-          "--server"
-        ],
-        "path": "acp agent show"
-      },
-      {
-        "description": "patch one agent",
-        "options": [
-          "--actor",
-          "--agent",
-          "--display-name",
-          "--home-dir",
-          "--json",
-          "--server",
-          "--status"
-        ],
-        "path": "acp agent patch"
-      },
-      {
-        "description": "manage ACP projects",
-        "options": [],
-        "path": "acp project"
-      },
-      {
-        "description": "create one project",
-        "options": [
-          "--actor",
-          "--display-name",
-          "--home-dir",
-          "--json",
-          "--project",
-          "--root-dir",
-          "--server"
-        ],
-        "path": "acp project create"
-      },
-      {
-        "description": "list projects",
-        "options": [
-          "--actor",
-          "--json",
-          "--server"
-        ],
-        "path": "acp project list"
-      },
-      {
-        "description": "show one project",
-        "options": [
-          "--actor",
-          "--json",
-          "--project",
-          "--server"
-        ],
-        "path": "acp project show"
-      },
-      {
-        "description": "set project default agent",
-        "options": [
-          "--actor",
-          "--agent",
-          "--json",
-          "--project",
-          "--server"
-        ],
-        "path": "acp project default-agent"
-      },
-      {
-        "description": "manage project memberships",
-        "options": [],
-        "path": "acp membership"
-      },
-      {
-        "description": "add one membership",
-        "options": [
-          "--actor",
-          "--agent",
-          "--json",
-          "--project",
-          "--role",
-          "--server"
-        ],
-        "path": "acp membership add"
-      },
-      {
-        "description": "list memberships",
-        "options": [
-          "--actor",
-          "--json",
-          "--project",
-          "--server"
-        ],
-        "path": "acp membership list"
-      },
-      {
-        "description": "append or list system events",
-        "options": [],
-        "path": "acp system-event"
-      },
-      {
-        "description": "append one system event",
-        "options": [
-          "--actor",
-          "--json",
-          "--kind",
-          "--occurred-at",
-          "--payload",
-          "--project",
-          "--server"
-        ],
-        "path": "acp system-event push"
-      },
-      {
-        "description": "list system events",
-        "options": [
-          "--actor",
-          "--json",
-          "--kind",
-          "--occurred-after",
-          "--occurred-before",
-          "--project",
-          "--server"
-        ],
-        "path": "acp system-event list"
       },
       {
         "description": "resolve runtime placement",
@@ -949,11 +765,6 @@
         "acp admin interface binding lint",
         "acp admin interface binding list",
         "acp admin interface binding set",
-        "acp agent",
-        "acp agent create",
-        "acp agent list",
-        "acp agent patch",
-        "acp agent show",
         "acp agent-pulpit",
         "acp agent-pulpit send",
         "acp c2",
@@ -965,9 +776,6 @@
         "acp delivery",
         "acp delivery list-failed",
         "acp delivery retry",
-        "acp membership",
-        "acp membership add",
-        "acp membership list",
         "acp mobile",
         "acp mobile auth",
         "acp mobile auth disable",
@@ -978,11 +786,6 @@
         "acp mobile devices revoke",
         "acp mobile devices sessions",
         "acp mobile pairing-code",
-        "acp project",
-        "acp project create",
-        "acp project default-agent",
-        "acp project list",
-        "acp project show",
         "acp render",
         "acp run",
         "acp run attachment",
@@ -1002,9 +805,6 @@
         "acp session resolve",
         "acp session runs",
         "acp session show",
-        "acp system-event",
-        "acp system-event list",
-        "acp system-event push",
         "acp tail"
       ]
     },
@@ -1026,40 +826,6 @@
     }
   },
   "packages": {
-    "acp-admin-store": {
-      "bin": {},
-      "exportKeys": [
-        "."
-      ],
-      "rootExportSource": "./src/index.ts",
-      "rootTypes": [
-        "AdminSqliteDatabase",
-        "AdminSqliteDatabaseConstructor",
-        "AdminSqliteRunResult",
-        "AdminSqliteStatement",
-        "AdminStore",
-        "AdminStoreMigration",
-        "AgentsStore",
-        "HeartbeatsStore",
-        "MembershipsStore",
-        "OpenSqliteAdminStoreOptions",
-        "ProjectsStore",
-        "StaleHeartbeatCheckResult",
-        "SystemEventsStore",
-        "UpsertHeartbeatInput"
-      ],
-      "rootValues": [
-        "adminStoreMigrations",
-        "checkStaleHeartbeats",
-        "createInMemoryAdminStore",
-        "listAppliedAdminStoreMigrations",
-        "openSqliteAdminStore",
-        "runAdminStoreMigrations",
-        "SqliteDatabase",
-        "STALE_HEARTBEAT_EVENT_KIND",
-        "STALE_HEARTBEAT_THRESHOLD_MS"
-      ]
-    },
     "acp-capability-host": {
       "bin": {},
       "exportKeys": [
@@ -1105,19 +871,9 @@
       ],
       "rootExportSource": "./src/index.ts",
       "rootTypes": [
-        "AcpWebhookEvent",
-        "AcpWebhookOrigin",
-        "AcpWebhookSubject",
         "Actor",
         "ActorRef",
         "ActorStamp",
-        "AdminAgent",
-        "AdminAgentProfile",
-        "AdminAgentStatus",
-        "AdminMembership",
-        "AdminProject",
-        "AgentHeartbeat",
-        "AgentHeartbeatStatus",
         "AttachmentKind",
         "AttachmentRef",
         "BuiltInCondition",
@@ -1161,11 +917,9 @@
         "LoggedTransitionRecord",
         "LogLevel",
         "LogLineInput",
-        "MembershipRole",
         "ObligationKindSpec",
         "ObligationRecord",
         "ParsedTaskId",
-        "ParseWrkqWebhookEventResult",
         "ParticipantRunRecord",
         "PatchBundle",
         "PhaseGuidance",
@@ -1185,7 +939,6 @@
         "SupervisorBinding",
         "SupervisorCapabilities",
         "SupervisorRunRecord",
-        "SystemEvent",
         "Task",
         "TaskLifecycleState",
         "TaskStateRef",
@@ -1217,21 +970,16 @@
         "WorkflowTask",
         "WorkflowTrace",
         "WorkState",
-        "WorkStatus",
-        "WrkqWebhookEvent",
-        "WrkqWebhookOrigin",
-        "WrkqWebhookTransition"
+        "WorkStatus"
       ],
       "rootValues": [
         "ActorValidationError",
-        "adaptWrkqWebhookEvent",
         "applyTransitionDecision",
         "basicWorkflowV1",
         "builtInWorkflowDefinitions",
         "callerFromHeader",
         "canAck",
         "canFail",
-        "canonicalAcpEventId",
         "clientFromUserAgent",
         "codeDefectFastlaneV1",
         "codeDefectFastlaneWorkflowV1",
@@ -1283,7 +1031,6 @@
         "parseActorFromHeaders",
         "parseHrcExternalRef",
         "parseTaskId",
-        "parseWrkqWebhookEvent",
         "resolveBinding",
         "resolveCaller",
         "reviewTraceLabel",
@@ -1376,8 +1123,6 @@
         "AcpServer",
         "AcpServerCliOptions",
         "AcpServerDeps",
-        "AdminAgentDetailResponse",
-        "AdminProjectDetailResponse",
         "AgentInspectionAuthority",
         "AgentRootResolver",
         "AuthorizeFn",

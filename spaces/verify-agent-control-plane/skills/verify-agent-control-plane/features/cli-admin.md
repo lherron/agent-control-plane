@@ -2,29 +2,16 @@
 
 ## Sub-features
 
-Commander commands, actors, projects, memberships, identities, heartbeats and system events.
+Commander commands, actors, interface bindings and input reconciliation.
 
-Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server/src/handlers/admin-projects.ts. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
+Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server/src/handlers/interface-bindings-create.ts. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
 - Surface: `cli:acp [--actor --json --server]`
 - Surface: `cli:acp admin []`
 - Surface: `cli:acp admin contributions []`
 - Surface: `cli:acp admin contributions reconcile [--actor --all-pending --input-application-id --json --server]`
-- Surface: `cli:acp agent []`
-- Surface: `cli:acp agent create [--actor --agent --display-name --home-dir --json --server --status]`
-- Surface: `cli:acp agent list [--actor --json --server]`
-- Surface: `cli:acp agent patch [--actor --agent --display-name --home-dir --json --server --status]`
-- Surface: `cli:acp agent show [--actor --agent --json --server]`
 - Surface: `cli:acp agent-pulpit []`
 - Surface: `cli:acp agent-pulpit send [--actor --agent --binding --gateway-type --idempotency-key --json --lane-ref --project --sender-scope-ref --server --text]`
-- Surface: `cli:acp membership []`
-- Surface: `cli:acp membership add [--actor --agent --json --project --role --server]`
-- Surface: `cli:acp membership list [--actor --json --project --server]`
-- Surface: `cli:acp project []`
-- Surface: `cli:acp project create [--actor --display-name --home-dir --json --project --root-dir --server]`
-- Surface: `cli:acp project default-agent [--actor --agent --json --project --server]`
-- Surface: `cli:acp project list [--actor --json --server]`
-- Surface: `cli:acp project show [--actor --json --project --server]`
 - Surface: `cli:acp run []`
 - Surface: `cli:acp run cancel [--actor --json --project --run --server --table]`
 - Surface: `cli:acp run show [--actor --json --project --run --server --table]`
@@ -38,23 +25,10 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `cli:acp session resolve [--actor --json --lane-ref --project --scope-ref --server --session --table]`
 - Surface: `cli:acp session runs [--actor --json --lane-ref --project --scope-ref --server --session --table]`
 - Surface: `cli:acp session show [--actor --json --lane-ref --project --scope-ref --server --session --table]`
-- Surface: `cli:acp system-event []`
-- Surface: `cli:acp system-event list [--actor --json --kind --occurred-after --occurred-before --project --server]`
-- Surface: `cli:acp system-event push [--actor --json --kind --occurred-at --payload --project --server]`
 - Surface: `package:acp-cli`
 - Surface: `package:acp-server`
 - Surface: `route:GET /admin/agents @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/admin/agents @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/admin/agents/:agentId @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/admin/agents/:agentId/detail @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/admin/agents/:agentId/system-prompt @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/admin/deployment-coherence @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/admin/memberships @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/admin/projects @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/admin/projects/:projectId @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/admin/projects/:projectId/detail @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/admin/projects/:projectId/memberships @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/admin/system-events @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/input-attempts/:inputAttemptId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/runs/:runId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/session-refs/events @ packages/acp-server/src/routing/exact-routes.ts`
@@ -63,15 +37,8 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:GET /v1/sessions/:sessionId/events @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/sessions/:sessionId/runs @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/wrkq/projects/:project/timeline @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:PATCH /v1/admin/agents/:agentId @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:PATCH /v1/admin/agents/:agentId/profile @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /admin/agents/:agentId/inspect @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/admin/agents @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/admin/contributions/reconcile @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/admin/memberships @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/admin/projects @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/admin/projects/:projectId/default-agent @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/admin/system-events @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/agent-pulpit/messages @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/inputs @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/runs/:runId/cancel @ packages/acp-server/src/routing/param-routes.ts`
@@ -79,15 +46,14 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:POST /v1/sessions/:sessionId/interrupt @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/sessions/reset @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/sessions/resolve @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/webhooks/wrkq @ packages/acp-server/src/routing/exact-routes.ts`
 
 ## How to get to it
 
-Use `acp --help` and `acp project --help` for installed syntax. The scratch helper uses explicit `--server`, `--actor verify-scratch`, and `--project verify-scratch-<pid>` to create then read a project.
+Use `acp --help` and `acp admin interface binding --help` for installed syntax. The scratch helper uses explicit `--server`, `--actor verify-scratch`, and `--gateway verify-scratch-<pid>` to create then list an interface binding.
 
 ## Driving it
 
-Run `bun scripts/verify-acp-scratch.ts` inside the owned environment (see SKILL.md). Inspect `wire-shapes`, `project-create`, `project-show`, `project-conflict`, and missing-project HTTP records. The helper exercises source CLI over real HTTP; separately run installed `acp --help` to establish installed surface availability.
+Run `bun scripts/verify-acp-scratch.ts` inside the owned environment (see SKILL.md). Inspect `binding-set`, `binding-list`, `interface-sqlite-persistence` and the 404 HTTP records. The helper exercises source CLI over real HTTP; separately run installed `acp --help` to establish installed surface availability.
 
 The one-shot request-marker backfill and its hosted plan/apply routes were retired in 9889b66; there is nothing left to drive. Historical evidence stays on T-12366.
 
@@ -99,4 +65,4 @@ installed help listing establishes command availability only.
 
 ## Proven when
 
-Create/read ids agree, conflicting create returns 409, missing project returns 404, and scratch DB stays under the owned root. This proves only project CRUD subset, not governance/identity/wake correctness.
+Created and listed binding ids agree, the retired project route returns 404, and the scratch DB stays under the owned root. This proves the binding subset only.

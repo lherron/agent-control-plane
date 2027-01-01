@@ -400,14 +400,6 @@ export function createWorld() {
     ''
   )
   const deps = {
-    adminStore: {
-      projects: {
-        get: (slug: string) => (slug === 'acp' ? { displayName: 'ACP admin' } : undefined),
-      },
-      agents: {
-        get: (id: string) => (id === 'cody' ? { displayName: 'Cody', profile: 'p' } : undefined),
-      },
-    },
     hrcClient: recorded(hrc as unknown as Row, 'hrc'),
     workClientForPrincipal: async () => workClient,
     agentInspectionAuthority: {

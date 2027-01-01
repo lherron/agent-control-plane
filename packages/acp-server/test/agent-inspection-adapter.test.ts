@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createInMemoryAdminStore } from 'acp-admin-store'
 import {
   agentCatalogResponseSchema,
   agentInspectionOutcomeSchema,
@@ -108,7 +107,6 @@ describe('shared agent inspection adapter', () => {
       mkdirSync(join(serverCheckout, '.git'), { recursive: true })
       writeFileSync(join(serverCheckout, 'asp-targets.toml'), '')
       const resolveProjectRoot = createAgentInspectionProjectRootResolver({
-        adminStore: createInMemoryAdminStore(),
         loadRegistryProjects: async () => [
           { slug: 'loggia', path: 'loggia', title: 'loggia', root: registeredRoot },
           { slug: 'hrc-runtime', path: 'hrc-runtime', title: 'hrc-runtime', root: null },
@@ -144,21 +142,12 @@ describe('shared agent inspection adapter', () => {
     }
   })
 
-  test('an explicit admin-store root still wins and client paths never resolve', async () => {
+  test('the registered root wins and client paths never resolve', async () => {
     const scratch = mkdtempSync(join(tmpdir(), 'acp-inspect-roots-'))
     try {
       const registeredRoot = join(scratch, 'registered')
       mkdirSync(join(registeredRoot, '.git'), { recursive: true })
-      const adminStore = createInMemoryAdminStore()
-      adminStore.projects.create({
-        projectId: 'agent-control-plane',
-        displayName: 'Agent Control Plane',
-        rootDir: '/trusted/agent-control-plane',
-        actor: { kind: 'agent', id: 'test' },
-        now: '2026-08-23T10:00:00.000Z',
-      })
       const resolve = createAgentInspectionProjectRootResolver({
-        adminStore,
         loadRegistryProjects: async () => [
           { slug: 'agent-control-plane', path: 'agent-control-plane', root: registeredRoot },
         ],
@@ -166,7 +155,7 @@ describe('shared agent inspection adapter', () => {
         cwd: scratch,
       })
 
-      expect(await resolve('agent-control-plane')).toBe('/trusted/agent-control-plane')
+      expect(await resolve('agent-control-plane')).toBe(registeredRoot)
       expect(await resolve(registeredRoot)).toBeUndefined()
       expect(await resolve('../registered')).toBeUndefined()
     } finally {
@@ -401,38 +390,5 @@ describe('shared agent inspection adapter', () => {
         }
       )
     }
-  })
-
-  test('keeps the canonical disk roster separate from ACP-only rows and optional dossier 404', async () => {
-    const adminStore = createInMemoryAdminStore()
-    adminStore.agents.create({
-      agentId: 'admin-only',
-      displayName: 'Admin Only',
-      status: 'active',
-      actor: { kind: 'agent', id: 'test' },
-      now: '2026-08-23T10:00:00.000Z',
-    })
-
-    await withWiredServer(
-      async (fixture) => {
-        const catalog = await fixture.request({ method: 'GET', path: '/admin/agents' })
-        expect(catalog.status).toBe(200)
-        const body = await fixture.json<typeof neutralCatalog>(catalog)
-        expect(body.agents.map((agent) => agent.agentId)).toEqual(['disk-agent'])
-
-        const diskDossier = await fixture.request({
-          method: 'GET',
-          path: '/v1/admin/agents/disk-agent/detail',
-        })
-        expect(diskDossier.status).toBe(404)
-
-        const adminDossier = await fixture.request({
-          method: 'GET',
-          path: '/v1/admin/agents/admin-only/detail',
-        })
-        expect(adminDossier.status).toBe(200)
-      },
-      { adminStore, agentInspectionAuthority: fakeAuthority() }
-    )
   })
 })

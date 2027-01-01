@@ -1,6 +1,5 @@
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { openSqliteAdminStore } from 'acp-admin-store'
 import { startAcpCapabilityHost } from 'acp-capability-host'
 import { writeLogLine } from 'acp-core'
 import { openInterfaceStore } from 'acp-interface-store'
@@ -60,9 +59,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
 
   await mkdir(dirname(options.interfaceDbPath), { recursive: true })
   await mkdir(dirname(options.stateDbPath), { recursive: true })
-  if (options.adminDbPath !== undefined) {
-    await mkdir(dirname(options.adminDbPath), { recursive: true })
-  }
 
   const commitBus = new StoreCommitBus()
   const interfaceStore = openInterfaceStore({
@@ -89,15 +85,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
         commitBus.notify('admissions')
     },
   })
-  const adminStore =
-    options.adminDbPath !== undefined
-      ? openSqliteAdminStore({
-          dbPath: options.adminDbPath,
-          onCommit: (tables) => {
-            if (tables.has('system_events') || tables.has('*')) commitBus.notify('system-events')
-          },
-        })
-      : undefined
   const launcherDeps = resolveLauncherDeps(process.env, process.cwd(), {
     inputAttemptStore: stateStore.inputAttempts,
   })
@@ -120,7 +107,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
   const inputQueueTtlMs = readPositiveIntegerEnv('ACP_INPUT_QUEUE_TTL_MS')
   const aspcService = createAspcService({
     resolveProjectRoot: createAgentInspectionProjectRootResolver({
-      adminStore,
       loadRegistryProjects: () => loadWrkqProjectRegistry(wrkqLifecycle.client),
     }),
   })
@@ -136,7 +122,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       foundryDirect(ownedEnvRoot === undefined ? undefined : join(ownedEnvRoot, 'foundry'))
     ),
     commitBus,
-    ...(adminStore !== undefined ? { adminStore } : {}),
     agentInspectionAuthority,
     interfaceStore,
     stateStore,
@@ -252,7 +237,6 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
       }
       // The wrkq store adapter holds no resources of its own; the underlying
       // WorkClient is closed by wrkqLifecycle.close() below.
-      adminStore?.close()
       interfaceStore.close()
       stateStore.close()
       resolvedDeps.mobileImageInputStore?.close()

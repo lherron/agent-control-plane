@@ -1,7 +1,6 @@
 import type { AttachmentRef } from 'acp-core'
 import { type SessionRef, parseScopeRef } from 'agent-scope'
 import type { HrcHarnessIntent, HrcRuntimeIntent, HrcTaskContext } from 'hrc-core'
-import { fetchPlacementResolution } from './placement-resolution.js'
 
 import type { ResolvedAcpServerDeps } from './deps.js'
 import { notFound } from './http.js'
@@ -12,12 +11,7 @@ import {
 import { isRecord } from './parsers/body.js'
 
 // Narrow dependency surface for launch placement/intent resolution.
-// Call sites without full ResolvedAcpServerDeps (queue + wake dispatchers)
-// must still provide adminStore so admin-project-root lookups apply to cwd.
-export type LaunchIntentDeps = Pick<
-  ResolvedAcpServerDeps,
-  'runtimeResolver' | 'agentRootResolver' | 'adminStore' | 'placementFetch'
->
+export type LaunchIntentDeps = Pick<ResolvedAcpServerDeps, 'runtimeResolver' | 'agentRootResolver'>
 
 export async function resolveLaunchIntent(
   deps: LaunchIntentDeps,
@@ -71,9 +65,7 @@ async function resolveLaunchPlacement(
 
   const rawCorrelation = readOptionalRecord(resolvedPlacement, 'correlation')
   const resolvedBundle = readOptionalBundle(resolvedPlacement)
-  const resolvedProjectRoot = readOptionalString(resolvedPlacement, 'projectRoot')
-  const adminProjectRoot = readAdminProjectRoot(deps, parsedScope.projectId)
-  const projectRoot = adminProjectRoot ?? resolvedProjectRoot
+  const projectRoot = readOptionalString(resolvedPlacement, 'projectRoot')
   if (parsedScope.projectId !== undefined && projectRoot === undefined) {
     notFound(`project root not found for ${sessionRef.scopeRef}`, {
       scopeRef: sessionRef.scopeRef,
@@ -83,17 +75,7 @@ async function resolveLaunchPlacement(
   }
   const resolvedCwd = readOptionalString(resolvedPlacement, 'cwd')
   const cwd = projectRoot ?? resolvedCwd ?? agentRoot
-  const fetchPlacement = deps.placementFetch ?? fetchPlacementResolution
-  const daemonBundle = shouldRebuildDefaultBundle(resolvedBundle, adminProjectRoot)
-    ? (
-        await fetchPlacement({
-          scopeRef: sessionRef.scopeRef,
-          ...(adminProjectRoot !== undefined ? { projectRoot: adminProjectRoot } : {}),
-          runMode: 'task',
-        })
-      ).bundle
-    : undefined
-  const bundle = daemonBundle ?? resolvedBundle ?? { kind: 'compose', compose: [] }
+  const bundle = resolvedBundle ?? { kind: 'compose', compose: [] }
 
   return {
     ...(resolvedPlacement ?? {}),
@@ -107,32 +89,6 @@ async function resolveLaunchPlacement(
       sessionRef,
     },
   } as HrcRuntimeIntent['placement']
-}
-
-function readAdminProjectRoot(
-  deps: LaunchIntentDeps,
-  projectId: string | undefined
-): string | undefined {
-  if (projectId === undefined) {
-    return undefined
-  }
-
-  // Defensive optional chaining: some test fixtures cast bare objects to
-  // ResolvedAcpServerDeps without populating adminStore.
-  const project = deps.adminStore?.projects.get(projectId)
-  const rootDir = project?.homeDir ?? project?.rootDir
-  return typeof rootDir === 'string' && rootDir.length > 0 ? rootDir : undefined
-}
-
-function shouldRebuildDefaultBundle(
-  bundle: HrcRuntimeIntent['placement']['bundle'] | undefined,
-  adminProjectRoot: string | undefined
-): boolean {
-  if (adminProjectRoot === undefined) {
-    return false
-  }
-
-  return bundle === undefined || (bundle.kind === 'compose' && bundle.compose.length === 0)
 }
 
 function readLaunchHarness(placement: unknown): HrcHarnessIntent | undefined {

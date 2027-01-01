@@ -67,12 +67,11 @@ async function main(): Promise<void> {
     assert(response.status === expected, `${path}: expected ${expected}, got ${response.status}`)
     return body
   }
-  // Observe real wire keys before asserting the declared project response shape.
+  // Observe real wire keys before asserting the declared binding response shape.
   await http('/v1/mobile/health', 200)
-  const observed = await http('/v1/admin/projects', 200)
-  records.push({ kind: 'wire-shapes', projects: Object.keys(observed).sort() })
-  assert(Array.isArray(observed['projects']), 'observed project list lacks projects array')
-  const project = `verify-scratch-${process.pid}`
+  const observed = await http('/v1/interface/bindings', 200)
+  assert(Array.isArray(observed['bindings']), 'observed binding list lacks bindings array')
+  const gateway = `verify-scratch-${process.pid}`
   async function cli(args: string[]): Promise<Record<string, unknown>> {
     const child = Bun.spawn(
       [
@@ -90,51 +89,41 @@ async function main(): Promise<void> {
     assert((await child.exited) === 0, `CLI failed: ${stderr}`)
     return JSON.parse(stdout) as Record<string, unknown>
   }
+  const conversation = ['--gateway', gateway, '--conversation-ref', 'channel:verify-scratch']
   const created = await cli([
-    'project',
-    'create',
-    '--project',
-    project,
-    '--display-name',
-    'Scratch verification',
+    'admin',
+    'interface',
+    'binding',
+    'set',
+    ...conversation,
+    '--scope-ref',
+    'agent:verify-scratch:project:verify-scratch',
     '--actor',
     'verify-scratch',
   ])
-  const shown = await cli(['project', 'show', '--project', project])
-  for (const [kind, body] of [
-    ['project-create', created],
-    ['project-show', shown],
-  ] as const) {
-    const row = body['project'] as Record<string, unknown>
-    assert(row?.['projectId'] === project, `${kind}: id mismatch`)
-    records.push({ kind, projectId: row['projectId'], keys: Object.keys(row).sort() })
-  }
-  const conflict = await fetch(new URL('/v1/admin/projects', url), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-acp-actor-agent-id': 'verify-scratch' },
-    body: JSON.stringify({ projectId: project, displayName: 'Conflicting name' }),
-    signal: AbortSignal.timeout(10000),
-  })
-  records.push({ kind: 'project-conflict', status: conflict.status })
-  assert(conflict.status === 409, `expected project conflict 409, got ${conflict.status}`)
-  await http(`/v1/admin/projects/${project}-missing`, 404)
+  const binding = created['binding'] as Record<string, unknown>
+  assert(binding?.['gatewayId'] === gateway, 'binding-set: gateway mismatch')
+  records.push({ kind: 'binding-set', keys: Object.keys(binding).sort() })
+  const listed = await cli(['admin', 'interface', 'binding', 'list', '--gateway', gateway])
+  const rows = listed['bindings'] as Record<string, unknown>[]
+  assert(
+    rows?.length === 1 && rows[0]?.['bindingId'] === binding['bindingId'],
+    'binding-list: created binding missing'
+  )
+  records.push({ kind: 'binding-list', bindingId: binding['bindingId'] })
+  await http('/v1/admin/projects', 404)
   await http('/v1/verify-scratch-missing', 404)
-  const database = new Database(join(root, 'db/acp-admin.db'), { readonly: true })
+  const database = new Database(join(root, 'db/acp-interface.db'), { readonly: true })
   try {
-    const tables = database.query("SELECT name FROM sqlite_master WHERE type='table'").all() as {
-      name: string
-    }[]
-    const table = tables.find((row) => row.name === 'projects')
-    assert(table, 'projects table missing')
-    const row = database.query('SELECT * FROM projects WHERE project_id = ?').get(project)
-    assert(row, 'project missing from persisted SQLite')
-    records.push({ kind: 'admin-sqlite-persistence', projectId: project })
+    const row = database.query('SELECT * FROM interface_bindings WHERE gateway_id = ?').get(gateway)
+    assert(row, 'binding missing from persisted SQLite')
+    records.push({ kind: 'interface-sqlite-persistence', gateway })
   } finally {
     database.close()
   }
   await writeFile(join(root, 'verify-evidence.json'), `${JSON.stringify(evidence, null, 2)}\n`)
   console.log(
-    `PASS scratch HTTP/CLI/admin persistence: ${records.length} observations; report ${root}/verify-evidence.json`
+    `PASS scratch HTTP/CLI/interface persistence: ${records.length} observations; report ${root}/verify-evidence.json`
   )
 }
 

@@ -37,11 +37,6 @@ describe('input active-run control', () => {
         expect(replayPayload.currentState).toEqual({})
         expect(terminations).toEqual(action === 'cancel' ? ['rt-latest'] : [])
         expect(fixture.runStore.listRuns()).toEqual([])
-        expect(
-          stores.adminStore.systemEvents
-            .list({ projectId: fixture.seed.projectId })
-            .map((event) => event.kind)
-        ).toEqual([kind === 'rejected' ? 'input.rejected' : 'input.application.accepted'])
       },
       {
         ...stores,
@@ -113,11 +108,6 @@ describe('input active-run control', () => {
         expect(
           stores.inputQueueStore.listForSession(sessionRef.scopeRef, sessionRef.laneRef)
         ).toEqual([])
-        expect(
-          stores.adminStore.systemEvents
-            .list({ projectId: fixture.seed.projectId })
-            .map((event) => event.kind)
-        ).toContain('input.application.accepted')
       },
       {
         ...stores,

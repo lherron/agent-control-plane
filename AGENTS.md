@@ -50,5 +50,5 @@ report that result. If real Discord validation is blocked, say exactly what
 blocked it; never present fake-client output as a successful smoke.
 
 Use the [gateway-discord message flow](docs/gateway-discord-message-flow.md) for
-the live smoke. Lifecycle event cards are observer projections, never authority.
-See the [Discord event architecture](docs/discord-event-architecture.md).
+the live smoke. Work cards come from the kernel's task events.
+See [Discord event cards](docs/discord-event-architecture.md).

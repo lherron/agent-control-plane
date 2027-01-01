@@ -102,39 +102,12 @@ existing host-session and generation dispatch fence. `--run` is reserved for an
 explicit ACP id (`run_<hex12>`). An unmapped HRC id (`run-<uuid>`) receives
 `run_id_kind_mismatch` instead of a misleading `run_not_found`.
 
-## Lifecycle cards (system-events → Discord)
-
-Separately from per-run progress, gateway-discord polls
-`GET /v1/admin/system-events?afterEventId=<cursor>&limit=200&waitMs=60000` globally (no
-per-kind filter — the cursor always advances past every event kind so
-unrelated kinds are never re-fetched) and dispatches by kind family. It renews
-immediately after each response; pending failure-summary deadlines shorten the
-wait, and stopping the gateway cancels both page requests. The optional integer
-`waitMs` is bounded to 0–60000 on both page routes.
-
-Dispatch by kind:
-
-- `job.*` → the fixed `#job-runs` channel (`ACP_DISCORD_JOB_RUNS_CHANNEL_ID`),
-  rendered by `buildJobRunCard` (`job-runs.ts`). ACP no longer emits
-  `job.*` events since its jobs runtime was retired (7591fe4; kernel
-  schedules and event hooks own automation), so this branch renders only
-  events appended through `POST /v1/admin/system-events`.
+## Work cards
 
 Cards in the fixed `#work-activity` channel (`ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID`)
-don't use system events. `work-cards.ts` follows the kernel's `task.events` source
+bypass the binding store. `work-cards.ts` follows the kernel's `task.events` source
 and saves its position after each card; see
 [Work cards](discord-event-architecture.md#work-cards).
-
-Both channels come from host config. Lifecycle cards bypass the binding
-store. On startup, `primeSystemEventsCursor` normally uses the highest
-event ID, skipping events emitted during downtime. If the initial read
-fails, the gateway logs `gw.jobruns.prime_failed` and starts at zero,
-so historical cards can reappear. The cursor advances before each card
-post, so a failed post does not block later events. Full design:
-`docs/discord-event-architecture.md` in the repo (the invariant: the
-system-events store is an **immutable observer projection, never
-authority** — a failed/duplicate/slow card post must never change
-authoritative task/run state).
 
 ## Bindings
 

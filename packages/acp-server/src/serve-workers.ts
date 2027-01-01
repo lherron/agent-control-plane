@@ -89,7 +89,6 @@ export function startServeWorkers(input: {
               leaseTimeoutMs: inputQueueLeaseTimeoutMs,
               ttlMs: resolvedDeps.inputQueuePolicy.ttlMs,
             }),
-          adminStore: resolvedDeps.adminStore,
           hrcClient: resolvedDeps.hrcClient,
           inputAdmissionStore: resolvedDeps.inputAdmissionStore,
           inputQueueStore: resolvedDeps.inputQueueStore,

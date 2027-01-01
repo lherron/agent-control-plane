@@ -2,13 +2,12 @@
 
 ## Sub-features
 
-Admin, interface and state SQLite stores.
+Interface and state SQLite stores.
 
-Source anchors (repo-relative): packages/acp-state-store/src; packages/acp-admin-store/src; packages/acp-interface-store/src. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
+Source anchors (repo-relative): packages/acp-state-store/src; packages/acp-interface-store/src. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
 - Surface: `cli:acp render [--actor --json --lane-ref --project --scope-ref --server --session --source --table]`
 - Surface: `cli:acp tail [--actor --from-seq --json --lane-ref --project --scope-ref --server --session --table]`
-- Surface: `package:acp-admin-store`
 - Surface: `package:acp-state-store`
 - Surface: `package:wrkq-lib`
 
@@ -18,7 +17,7 @@ Use `bun scripts/discover-acp.ts packages --json`; source discovery does not ope
 
 ## Driving it
 
-Scratch helper project create/show crosses real admin SQLite persistence and reopens the DB read-only to verify the row. Use `just verify` for other store migrations/reducer/redaction suites. GUI/terminal viewer rendering requires an owner-approved isolated preview; do not launch a naked viewer command.
+Scratch helper binding set/list crosses real interface SQLite persistence and reopens the DB read-only to verify the row. Use `just verify` for other store migrations/reducer/redaction suites. GUI/terminal viewer rendering requires an owner-approved isolated preview; do not launch a naked viewer command.
 
 ## Gotchas
 
@@ -26,4 +25,4 @@ Never run adoption with defaults: it opens production DBs read-only and would mi
 
 ## Proven when
 
-Admin row and source helper records prove the project persistence slice. Other stores, dashboards/redaction and viewer rendering remain manually undriven; capture migration state, ordered projection and a real preview artifact for future proof.
+Interface row and source helper records prove the binding persistence slice. Other stores, dashboards/redaction and viewer rendering remain manually undriven; capture migration state, ordered projection and a real preview artifact for future proof.

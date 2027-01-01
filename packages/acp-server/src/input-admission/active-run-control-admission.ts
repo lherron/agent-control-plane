@@ -5,7 +5,6 @@ import {
   type AdmissionRecords,
   admissionResponse,
 } from './admission-records.js'
-import { recordInputAdmissionEvent } from './input-admission-events.js'
 import type { AdmitInput, InputAdmissionResult } from './input-admission-service.js'
 
 export async function admitActiveRunControl(
@@ -73,18 +72,6 @@ export async function admitActiveRunControl(
     }),
     currentState,
     status: 'accepted',
-  })
-  recordInputAdmissionEvent(deps, {
-    eventKind: 'input.application.accepted',
-    scopeRef: attempt.inputAttempt.scopeRef,
-    laneRef: attempt.inputAttempt.laneRef,
-    inputAttemptId: attempt.inputAttempt.inputAttemptId,
-    admission,
-    payload: {
-      controlAction: input.intent.action,
-      runtimeId: latest.runtimeId,
-      hostSessionId: latest.hostSessionId,
-    },
   })
   return {
     inputAttempt: attempt.inputAttempt,

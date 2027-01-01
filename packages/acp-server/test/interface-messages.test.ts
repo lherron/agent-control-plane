@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test'
-import { createInMemoryAdminStore } from 'acp-admin-store'
 import type { HrcRuntimeIntent } from 'hrc-core'
 
 import {
@@ -10,92 +9,70 @@ import {
 import { withWiredServer } from './fixtures/wired-server.js'
 
 describe('POST /v1/interface/messages', () => {
-  test('uses the registered project root for project-scoped interface dispatch', async () => {
-    const adminStore = createInMemoryAdminStore()
+  test('starts in the resolved project root for project-scoped interface dispatch', async () => {
     const agentRoot = '/agents/rex'
     const projectRoot = '/projects/dnd-friends'
     const launches: Array<{
       sessionRef: { scopeRef: string; laneRef: string }
       intent: HrcRuntimeIntent
     }> = []
+    await withWiredServer(
+      async (fixture) => {
+        fixture.interfaceStore.bindings.create({
+          bindingId: 'ifb_rex_dnd',
+          gatewayId: 'discord_prod',
+          conversationRef: 'channel:1452036862813409310',
+          scopeRef: 'agent:rex:project:dnd-friends',
+          laneRef: 'main',
+          projectId: 'dnd-friends',
+          status: 'active',
+          createdAt: '2026-05-05T00:00:00.000Z',
+          updatedAt: '2026-05-05T00:00:00.000Z',
+        })
 
-    try {
-      adminStore.projects.create({
-        projectId: 'dnd-friends',
-        displayName: 'DND Friends',
-        rootDir: projectRoot,
-        actor: { kind: 'agent', id: 'acp-server', displayName: 'ACP Server' },
-        now: '2026-05-05T00:00:00.000Z',
-      })
+        const response = await postDiscordMessage(fixture, {
+          conversationRef: 'channel:1452036862813409310',
+          messageRef: 'discord:message:placement',
+          authorRef: 'discord:user:999',
+          idempotencyKey: 'discord:message:placement',
+          content: 'placement smoke',
+        })
 
-      await withWiredServer(
-        async (fixture) => {
-          fixture.interfaceStore.bindings.create({
-            bindingId: 'ifb_rex_dnd',
-            gatewayId: 'discord_prod',
-            conversationRef: 'channel:1452036862813409310',
-            scopeRef: 'agent:rex:project:dnd-friends',
-            laneRef: 'main',
-            projectId: 'dnd-friends',
-            status: 'active',
-            createdAt: '2026-05-05T00:00:00.000Z',
-            updatedAt: '2026-05-05T00:00:00.000Z',
-          })
-
-          const response = await postDiscordMessage(fixture, {
-            conversationRef: 'channel:1452036862813409310',
-            messageRef: 'discord:message:placement',
-            authorRef: 'discord:user:999',
-            idempotencyKey: 'discord:message:placement',
-            content: 'placement smoke',
-          })
-
-          expect(response.status).toBe(201)
-          expect(launches).toHaveLength(1)
-          expect(launches[0]?.sessionRef).toEqual({
-            scopeRef: 'agent:rex:project:dnd-friends',
-            laneRef: 'main',
-          })
-          expect(launches[0]?.intent.placement).toMatchObject({
-            agentRoot,
+        expect(response.status).toBe(201)
+        expect(launches).toHaveLength(1)
+        expect(launches[0]?.sessionRef).toEqual({
+          scopeRef: 'agent:rex:project:dnd-friends',
+          laneRef: 'main',
+        })
+        expect(launches[0]?.intent.placement).toMatchObject({
+          agentRoot,
+          projectRoot,
+          cwd: projectRoot,
+          bundle: {
+            kind: 'agent-project',
+            agentName: 'rex',
             projectRoot,
-            cwd: projectRoot,
-            bundle: {
-              kind: 'agent-project',
-              agentName: 'rex',
-              projectRoot,
-            },
-          })
-        },
-        {
-          adminStore,
-          runtimeResolver: async () => ({
-            agentRoot,
-            projectRoot: agentRoot,
-            cwd: agentRoot,
-            runMode: 'task',
-            bundle: { kind: 'compose', compose: [] },
-            harness: { provider: 'openai', interactive: true },
-          }),
-          placementFetch: async () => ({
-            agentRoot,
-            projectRoot,
-            cwd: projectRoot,
-            bundle: { kind: 'agent-project', agentName: 'rex', projectRoot },
-            harness: { provider: 'openai', interactive: true },
-          }),
-          launchRoleScopedRun: async (input) => {
-            launches.push(input)
-            return {
-              runId: 'launch-run-placement',
-              sessionId: 'session-placement',
-            }
           },
-        }
-      )
-    } finally {
-      adminStore.close()
-    }
+        })
+      },
+      {
+        runtimeResolver: async () => ({
+          agentRoot,
+          projectRoot,
+          cwd: agentRoot,
+          runMode: 'task',
+          bundle: { kind: 'agent-project', agentName: 'rex', projectRoot },
+          harness: { provider: 'openai', interactive: true },
+        }),
+        launchRoleScopedRun: async (input) => {
+          launches.push(input)
+          return {
+            runId: 'launch-run-placement',
+            sessionId: 'session-placement',
+          }
+        },
+      }
+    )
   })
 
   test('creates an input attempt, records the source, and dispatches once', async () => {

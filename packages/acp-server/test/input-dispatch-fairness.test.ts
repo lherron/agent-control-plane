@@ -64,7 +64,6 @@ describe('input dispatch fairness', () => {
         expect(totalQueued).toBe(60)
 
         const dispatcher = createInputQueueDispatcher({
-          adminStore: stores.adminStore,
           hrcClient: undefined,
           inputAdmissionStore: stores.inputAdmissionStore,
           inputQueueStore: stores.inputQueueStore,
@@ -189,7 +188,6 @@ describe('input dispatch fairness', () => {
           // here surfaces from dispatchItem itself — exercising the new runOnce-level
           // try/catch fairness guard rather than the existing in-dispatch launch_failed path.
           const dispatcher = createInputQueueDispatcher({
-            adminStore: stores.adminStore,
             hrcClient: undefined,
             inputAdmissionStore: stores.inputAdmissionStore,
             inputQueueStore: stores.inputQueueStore,

@@ -565,7 +565,6 @@ start_acp() {
     ACP_MOBILE_AUTH_PATH="${MOBILE_AUTH_FILE}" \
     ACP_INTERFACE_DB_PATH="${DB_DIR}/acp-interface.db" \
     ACP_STATE_DB_PATH="${DB_DIR}/acp-state.db" \
-    ACP_ADMIN_DB_PATH="${DB_DIR}/acp-admin.db" \
     ACP_RUNTIME_DIR="${ACP_RUN_DIR}" \
     ACP_CAP_CATALOG_STATE_DIR="${ROOT}/cap-catalog" \
     ACP_MEDIA_STATE_DIR="${ROOT}" \

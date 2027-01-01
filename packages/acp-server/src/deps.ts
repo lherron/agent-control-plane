@@ -12,7 +12,6 @@ import type { StoreCommitBus } from './store-commit-bus.js'
 import type { CommitWaker } from './wrkq-commit-waker.js'
 
 import { type WorkClient, WorkRpcError } from '@wrkq/client'
-import { type AdminStore, createInMemoryAdminStore } from 'acp-admin-store'
 import {
   type Actor,
   type DeliveryTarget,
@@ -32,7 +31,7 @@ import type { HrcClient } from 'hrc-sdk'
 import type { AspcService } from 'spaces-aspc'
 import type { UnifiedSessionEvent } from 'spaces-runtime'
 import type { CollaborationLedger } from 'wrkq-lib'
-import type { FetchPlacementResolution, FetchRunPreview } from './placement-resolution.js'
+import type { FetchPlacementResolution } from './placement-resolution.js'
 
 import type { AcpC2Config } from './c2/config.js'
 import {
@@ -252,7 +251,6 @@ export interface AcpServerDeps {
   workstreamSeats?: typeof callWorkstreamSeats | undefined
   commitBus?: StoreCommitBus | undefined
   defaultActor?: Actor | undefined
-  adminStore?: AdminStore | undefined
   interfaceStore?: InterfaceStore | undefined
   stateStore?: AcpStateStore | undefined
   sessionResolver?: SessionResolver | undefined
@@ -275,7 +273,6 @@ export interface AcpServerDeps {
    * call sites fall back to the default daemon transport.
    */
   placementFetch?: FetchPlacementResolution | undefined
-  runPreviewFetch?: FetchRunPreview | undefined
   inputAttemptStore?: InputAttemptStore | undefined
   inputAdmissionStore?: InputAdmissionStore | undefined
   inputApplicationStore?: InputApplicationStore | undefined
@@ -328,7 +325,6 @@ export interface AcpServerDeps {
 }
 
 export interface ResolvedAcpServerDeps extends AcpServerDeps {
-  adminStore: AdminStore
   interfaceStore: InterfaceStore
   stateStore?: AcpStateStore | undefined
   inputAttemptStore: InputAttemptStore
@@ -440,7 +436,6 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
 
   return {
     ...deps,
-    adminStore: deps.adminStore ?? createInMemoryAdminStore(),
     interfaceStore:
       deps.interfaceStore ??
       openInterfaceStore({
@@ -500,4 +495,4 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
 
 export type { MobileAuthStore }
 
-export type { InputAttemptStore, RunStore, InputAttempt, Run, AdminStore }
+export type { InputAttemptStore, RunStore, InputAttempt, Run }

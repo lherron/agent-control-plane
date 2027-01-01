@@ -63,21 +63,6 @@ const hrcClient = {
     (async function* () {
       yield EVENT
     })(),
-  async tailEvents() {
-    return { events: [], ledgerIncarnationId: 'ledger-a', headHrcSeq: 10, truncated: false }
-  },
-  watchBoundedEvents: (options: { signal?: AbortSignal }) =>
-    (async function* () {
-      yield {
-        type: 'ready',
-        ledgerIncarnationId: 'ledger-a',
-        acceptedAfterHrcSeq: 10,
-        replayHeadHrcSeq: 10,
-      }
-      await new Promise<void>((resolve) => {
-        options.signal?.addEventListener('abort', () => resolve(), { once: true })
-      })
-    })(),
 } as unknown as AcpHrcClient
 
 async function withListener(run: (baseUrl: string) => Promise<void>): Promise<void> {
@@ -197,9 +182,9 @@ describe('request line listener/route/client', () => {
   })
 
   test('a websocket logs route, listener and client at open and close', async () => {
-    const path = '/v1/plugins/events'
+    const path = '/v1/mobile/sessions/hsid-log-1/timeline'
     await withListener(async (host) => {
-      const socket = new WebSocket(`ws://${host}${path}?after=now`, {
+      const socket = new WebSocket(`ws://${host}${path}`, {
         headers: {
           'user-agent': 'gateway-discord/0.1.0',
           'x-praesidium-caller': 'acp-server:gateway-discord',
@@ -217,7 +202,7 @@ describe('request line listener/route/client', () => {
     })
     const fields = {
       path,
-      route: '/v1/plugins/events',
+      route: '/v1/mobile/sessions/:hostSessionId/timeline',
       listener: 'main',
       client: 'gateway-discord/0.1.0',
       transport: 'websocket',
@@ -226,7 +211,8 @@ describe('request line listener/route/client', () => {
     const open = requestLines(path).find((line) => line.event === 'http.stream.open')
     const close = requestLines(path).find((line) => line.event === 'http.stream.close')
     expect(open?.data).toMatchObject({ ...fields, status: 101 })
-    expect(close?.data).toMatchObject({ ...fields, closeCode: 1000 })
+    // The fixture has no such session, so the server refuses the stream and closes.
+    expect(close?.data).toMatchObject({ ...fields, closeCode: 1008 })
   })
 
   test('/v1/cap/rpc carries its own route template', async () => {

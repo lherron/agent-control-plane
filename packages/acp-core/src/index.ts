@@ -9,17 +9,6 @@ export type { RiskClass, Task, TaskLifecycleState, TaskStateRef } from './models
 
 export { ActorValidationError, parseActorFromHeaders } from './models/actor.js'
 export type { Actor, ActorStamp } from './models/actor.js'
-export type {
-  AdminAgent,
-  AdminAgentProfile,
-  AdminAgentStatus,
-  AdminMembership,
-  AdminProject,
-  AgentHeartbeat,
-  AgentHeartbeatStatus,
-  MembershipRole,
-  SystemEvent,
-} from './admin.js'
 
 export {
   findMissingEvidenceKinds,
@@ -193,21 +182,6 @@ export type {
   TaskStore,
   TransitionLogStore,
 } from './store/task-store.js'
-
-export {
-  adaptWrkqWebhookEvent,
-  canonicalAcpEventId,
-  parseWrkqWebhookEvent,
-} from './webhook/index.js'
-export type {
-  AcpWebhookEvent,
-  AcpWebhookOrigin,
-  AcpWebhookSubject,
-  ParseWrkqWebhookEventResult,
-  WrkqWebhookEvent,
-  WrkqWebhookOrigin,
-  WrkqWebhookTransition,
-} from './webhook/index.js'
 
 export {
   findTaskIds,

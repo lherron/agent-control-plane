@@ -19,10 +19,6 @@ families include:
 
 - `acp admin interface binding list|set|disable|lint`
 - `acp admin contributions reconcile`
-- `acp agent create|list|show|patch`
-- `acp project create|list|show|default-agent`
-- `acp membership add|list`
-- `acp system-event push|list`
 - `acp runtime resolve`
 - `acp session resolve|list|show|runs|reset|interrupt`
 - `acp run show|cancel`
@@ -60,22 +56,6 @@ resolution.
 
 Use `prae task` and `prae describe task.workflow` for task records and workflow operations.
 
-## Seed Agent Profiles
-
-Run the one-shot profile seed directly with Bun:
-
-```bash
-bun run packages/acp-cli/src/seed/seed-agent-profiles.ts
-```
-
-The seed reads profile data from
-`packages/acp-cli/src/seed/agent-profile-seed.ts`, patches existing admin
-agents in `ACP_ADMIN_DB_PATH` (default:
-`/Users/lherron/praesidium/var/db/acp-admin.db`).
-
-After the first seed run, the admin DB is the runtime source of truth for agent
-profiles.
-
 ## Environment
 
 - `ACP_SERVER_URL`: overrides the server base URL.
@@ -102,22 +82,6 @@ acp admin interface binding disable | --actor --conversation-ref --gateway --jso
 acp admin interface binding lint | --actor --all --gateway --json --project --server --show-ok
 acp admin contributions | -
 acp admin contributions reconcile | --actor --all-pending --input-application-id --json --server
-acp agent | -
-acp agent create | --actor --agent --display-name --home-dir --json --server --status
-acp agent list | --actor --json --server
-acp agent show | --actor --agent --json --server
-acp agent patch | --actor --agent --display-name --home-dir --json --server --status
-acp project | -
-acp project create | --actor --display-name --home-dir --json --project --root-dir --server
-acp project list | --actor --json --server
-acp project show | --actor --json --project --server
-acp project default-agent | --actor --agent --json --project --server
-acp membership | -
-acp membership add | --actor --agent --json --project --role --server
-acp membership list | --actor --json --project --server
-acp system-event | -
-acp system-event push | --actor --json --kind --occurred-at --payload --project --server
-acp system-event list | --actor --json --kind --occurred-after --occurred-before --project --server
 acp runtime | -
 acp runtime resolve | --actor --json --lane-ref --project --scope-ref --server --table
 acp session | -

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
 
-import { createInMemoryAdminStore } from 'acp-admin-store'
 import type { HrcRuntimeIntent } from 'hrc-core'
 
 import { WRKQ_CAUSATION_REF_ENV, causationLaunchEnvFromRunMetadata } from '../causation-env.js'
@@ -50,7 +49,6 @@ function makeDeps(captured: HrcRuntimeIntent[] = []): ResolvedAcpServerDeps {
   }
 
   return {
-    adminStore: createInMemoryAdminStore(),
     inputAttemptStore: new InMemoryInputAttemptStore(),
     inputAdmissionStore: new InMemoryInputAdmissionStore(),
     inputApplicationStore: new InMemoryInputApplicationStore(),

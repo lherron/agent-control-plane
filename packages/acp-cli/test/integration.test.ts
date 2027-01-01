@@ -232,41 +232,4 @@ describe('acp-cli integration', () => {
     })
     expect(disabled.binding['gatewayType']).toBe('discord')
   })
-
-  test('governance commands accept --actor and send it as the actor header', async () => {
-    const { fetchImpl, requests } = createWiredServer()
-    const actorArgs = ['--actor', 'verify-scratch', '--json']
-    const commands = [
-      ['project', 'create', '--project', 'agent-spaces', '--display-name', 'Agent Spaces'],
-      ['agent', 'create', '--agent', 'cody', '--status', 'active'],
-      ['project', 'list'],
-      ['project', 'show', '--project', 'agent-spaces'],
-      ['agent', 'list'],
-      ['agent', 'show', '--agent', 'cody'],
-      ['membership', 'list', '--project', 'agent-spaces'],
-      [
-        'system-event',
-        'push',
-        '--project',
-        'agent-spaces',
-        '--kind',
-        'verify.scratch',
-        '--payload',
-        '{"task":"T-11922"}',
-        '--occurred-at',
-        '2026-10-26T00:00:00.000Z',
-      ],
-      ['system-event', 'list', '--project', 'agent-spaces'],
-    ]
-
-    for (const command of commands) {
-      const result = await runCli([...command, ...actorArgs], { fetchImpl })
-      expect({ command: command.slice(0, 2).join(' '), stderr: result.stderr }).toEqual({
-        command: command.slice(0, 2).join(' '),
-        stderr: '',
-      })
-      expect(result.exitCode).toBe(0)
-      expect(requests.at(-1)?.headers.get('x-acp-actor-agent-id')).toBe('verify-scratch')
-    }
-  })
 })

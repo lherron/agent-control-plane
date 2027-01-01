@@ -234,15 +234,14 @@ function threadSeatOpener(
 export function ensureC2Service(
   deps: Pick<
     ResolvedAcpServerDeps,
-    'c2' | 'hrcClient' | 'agentInspectionAuthority' | 'adminStore' | 'workClientForPrincipal'
+    'c2' | 'hrcClient' | 'agentInspectionAuthority' | 'workClientForPrincipal'
   >
 ): void {
-  const { c2, hrcClient, adminStore, workClientForPrincipal, agentInspectionAuthority } = deps
+  const { c2, hrcClient, workClientForPrincipal, agentInspectionAuthority } = deps
   if (c2 === undefined || hrcClient === undefined || existingC2Service(deps)) return
-  const threads =
-    adminStore && workClientForPrincipal
-      ? createThreads({ adminStore, hrcClient, workClientForPrincipal, agentInspectionAuthority })
-      : undefined
+  const threads = workClientForPrincipal
+    ? createThreads({ hrcClient, workClientForPrincipal, agentInspectionAuthority })
+    : undefined
   registerCards(
     c2,
     createCardActions(hrcClient, threads && threadSeatOpener(hrcClient, threads)),

@@ -63,7 +63,6 @@ const hrcPackages = [
 const acpPackages = [
   'acp-core',
   'acp-state-store',
-  'acp-admin-store',
   'acp-interface-store',
   'acp-server',
   'acp-cli',

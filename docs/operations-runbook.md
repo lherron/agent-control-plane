@@ -88,8 +88,8 @@ taking precedence over Consul so a local override never needs a KV write:
   error for the Discord gateway.
 - `#job-runs` channel: `ACP_DISCORD_JOB_RUNS_CHANNEL_ID` env, else Consul key
   named by `ACP_DISCORD_JOB_RUNS_CHANNEL_KV` (default
-  `cfg/dev/_global/discord/job_runs_channel_id`). Unset disables the
-  job-lifecycle Discord egress.
+  `cfg/dev/_global/discord/job_runs_channel_id`). The gateway
+  reports a failed live-progress subscription there; unset leaves it in the log.
 - `#work-activity` channel: `ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID` env, else
   the equivalent `cfg/dev/_global/discord/work_activity_channel_id` Consul
   key. Unset disables only that egress. The cards come from the kernel's
@@ -134,7 +134,7 @@ artifact, not an active request-rate source. Access logging remains explicitly
 opt-in through `ACP_ACCESS_LOG_PATH`; do not infer traffic from that legacy
 filename when the variable is unset.
 
-Request lines for the delivery, system-events and project-timeline reads carry
+Request lines for the delivery and project-timeline reads carry
 `read: "warm"` or `"poll"` and `waitMs`, the time spent parked. Subtract `waitMs`
 from `durationMs` to get the serving time.
 
@@ -144,7 +144,6 @@ Default paths, each overridable by its own `ACP_*_DB_PATH` env var:
 
 ```
 /Users/lherron/praesidium/var/db/acp-state.db
-/Users/lherron/praesidium/var/db/acp-admin.db
 /Users/lherron/praesidium/var/db/acp-interface.db
 ```
 
@@ -231,17 +230,6 @@ For an event hook, use `event-hook:<agent>/<name>`. Source files live under
 `var/agents/<agent>/schedules/` and `var/agents/<agent>/event-hooks/`.
 
 For retained ACP job data, see [ACP job history](/docs/agent-control-plane/retained-acp-job-history).
-
-## wrkq webhook
-
-wrkq posts task and workflow events to `POST /v1/webhooks/wrkq`. ACP accepts them
-and does nothing with them: Discord's work cards follow the kernel instead. The route
-stays until the subscription is removed. It answers 400 to any other event family, so the
-subscription on wrkq's root container is narrowed:
-
-```bash
-wrkq container set P-00000 --add-webhook-url <acp>/v1/webhooks/wrkq --webhook-events task,workflow
-```
 
 ## Stale ACP inputs
 

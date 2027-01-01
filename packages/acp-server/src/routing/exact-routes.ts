@@ -13,11 +13,7 @@ import {
 import { handleRoutePick, handleRouteSend } from '../c2/semantic-router.js'
 import { handleThreadCreate, handleThreadOptions } from '../c2/thread-routes.js'
 import { handleDesktopThreads } from '../c2/thread-workspace-routes.js'
-import { handleCreateAdminAgent, handleListAdminAgents } from '../handlers/admin-agents.js'
 import { handleReconcileAdminContributions } from '../handlers/admin-contributions-reconcile.js'
-import { handleCreateMembership, handleListMemberships } from '../handlers/admin-memberships.js'
-import { handleCreateAdminProject, handleListAdminProjects } from '../handlers/admin-projects.js'
-import { handleAppendSystemEvent, handleListSystemEvents } from '../handlers/admin-system-events.js'
 import { handleCatalogAgentInspection } from '../handlers/agent-inspection.js'
 import { handleCreateAgentPulpitMessage } from '../handlers/agent-pulpit-messages.js'
 import { handleListFailedDeliveries } from '../handlers/delivery-list-failed.js'
@@ -80,17 +76,11 @@ import {
   handleMobilePairing,
   handleMobileSessionsPage,
 } from '../handlers/mobile.js'
-import {
-  handlePluginEventsTail,
-  handlePluginEventsUpgradeRequired,
-  handleResolvePluginEventCursor,
-} from '../handlers/plugin-events.js'
 import { handleResolveRuntime } from '../handlers/runtime-resolve.js'
 import { handleSessionRefEvents } from '../handlers/session-refs-events.js'
 import { handleListSessions } from '../handlers/sessions-list.js'
 import { handleResetSession } from '../handlers/sessions-reset.js'
 import { handleResolveSession } from '../handlers/sessions-resolve.js'
-import { handleWrkqWebhook } from '../handlers/webhooks-wrkq.js'
 import { handleListWrkqTasks } from '../handlers/wrkq-tasks.js'
 import { withActorAndAuthz } from '../middleware/actor-and-authz.js'
 
@@ -151,30 +141,6 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
       '/v1/inputs',
       handleCreateInput
     ),
-    [exactRouteKey('POST', '/v1/admin/agents')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/agents',
-      handleCreateAdminAgent
-    ),
-    [exactRouteKey('GET', '/v1/admin/agents')]: handleListAdminAgents,
-    [exactRouteKey('POST', '/v1/admin/projects')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/projects',
-      handleCreateAdminProject
-    ),
-    [exactRouteKey('GET', '/v1/admin/projects')]: handleListAdminProjects,
-    [exactRouteKey('POST', '/v1/admin/memberships')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/memberships',
-      handleCreateMembership
-    ),
-    [exactRouteKey('GET', '/v1/admin/memberships')]: handleListMemberships,
-    [exactRouteKey('POST', '/v1/admin/system-events')]: maybeWrapMutatingRoute(
-      'POST',
-      '/v1/admin/system-events',
-      handleAppendSystemEvent
-    ),
-    [exactRouteKey('GET', '/v1/admin/system-events')]: handleListSystemEvents,
     [exactRouteKey('POST', '/v1/admin/contributions/reconcile')]: maybeWrapMutatingRoute(
       'POST',
       '/v1/admin/contributions/reconcile',
@@ -182,9 +148,6 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     ),
     [exactRouteKey('GET', '/v1/admin/deployment-coherence')]: handleGetDeploymentCoherence,
     [exactRouteKey('GET', '/v1/gateway/deliveries')]: handleListFailedDeliveries,
-    [exactRouteKey('GET', '/v1/plugins/events/tail')]: handlePluginEventsTail,
-    [exactRouteKey('POST', '/v1/plugins/events/resolve-cursor')]: handleResolvePluginEventCursor,
-    [exactRouteKey('GET', '/v1/plugins/events')]: handlePluginEventsUpgradeRequired,
     [exactRouteKey('POST', '/v1/runtime/resolve')]: handleResolveRuntime,
     [exactRouteKey('POST', '/v1/sessions/resolve')]: handleResolveSession,
     [exactRouteKey('GET', '/v1/session-refs/events')]: handleSessionRefEvents,
@@ -233,7 +196,5 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('POST', '/v1/mobile/auth/devices/sessions')]: handleSetMobileDeviceSessions,
     [exactRouteKey('POST', '/v1/mobile/auth/enforce')]: handleSetMobileAuthEnforce,
     [exactRouteKey('GET', '/v1/wrkq/tasks')]: handleListWrkqTasks,
-    // Loopback-trusted webhook ingest (no actor/authz wrapper).
-    [exactRouteKey('POST', '/v1/webhooks/wrkq')]: handleWrkqWebhook,
   }
 }

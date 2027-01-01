@@ -101,7 +101,6 @@ describe('input dispatch recovery', () => {
 
         await Bun.sleep(2)
         const dispatcher = createInputQueueDispatcher({
-          adminStore: stores.adminStore,
           hrcClient: undefined,
           inputAdmissionStore: stores.inputAdmissionStore,
           inputQueueStore: stores.inputQueueStore,
@@ -213,7 +212,6 @@ describe('input dispatch recovery', () => {
         })
 
         const dispatcher = createInputQueueDispatcher({
-          adminStore: stores.adminStore,
           hrcClient: undefined,
           inputAdmissionStore: stores.inputAdmissionStore,
           inputQueueStore: stores.inputQueueStore,
@@ -309,7 +307,6 @@ describe('input dispatch recovery', () => {
 
         await Bun.sleep(2)
         const dispatcher = createInputQueueDispatcher({
-          adminStore: stores.adminStore,
           hrcClient: undefined,
           inputAdmissionStore: stores.inputAdmissionStore,
           inputQueueStore: stores.inputQueueStore,
@@ -432,7 +429,6 @@ describe('input dispatch recovery', () => {
 
         await Bun.sleep(2)
         const dispatcher = createInputQueueDispatcher({
-          adminStore: stores.adminStore,
           hrcClient: undefined,
           inputAdmissionStore: stores.inputAdmissionStore,
           inputQueueStore: stores.inputQueueStore,
@@ -466,18 +462,6 @@ describe('input dispatch recovery', () => {
         )
         expect(queuedLaunchCalls).toHaveLength(1)
         expect(queuedLaunchCalls[0]?.acpRunId).toBe(thirdPayload.run.runId)
-        const events = stores.adminStore.systemEvents.list({
-          projectId: fixture.seed.projectId,
-        })
-        const leaseExpiredEvent = events.find((e) => e.kind === 'input.queue.lease_expired')
-        expect(leaseExpiredEvent).toBeDefined()
-        expect(leaseExpiredEvent?.payload).toMatchObject({
-          queueItemId: secondPayload.admission.queueItemId,
-          runId: secondPayload.run.runId,
-          leasedAt: oldLease,
-          leaseOwner: 'wedged-dispatcher',
-          timeoutMs: 1,
-        })
       },
       {
         ...stores,

@@ -45,17 +45,6 @@ describe('input active-run contribution', () => {
           expect(calls).toBe(1)
           expect(fixture.runStore.listRuns()).toEqual([])
           expect(stores.inputQueueStore.listForSession(sessionRef.scopeRef, 'main')).toEqual([])
-          expect(
-            stores.adminStore.systemEvents
-              .list({ projectId: fixture.seed.projectId })
-              .map((event) => event.kind)
-          ).toEqual([
-            kind === 'rejected'
-              ? 'input.rejected'
-              : kind === 'admission_pending'
-                ? 'input.application.pending'
-                : 'input.application.accepted',
-          ])
         },
         {
           ...stores,
@@ -180,11 +169,6 @@ describe('input active-run contribution', () => {
             })
           )
           expect(launchCalls).toHaveLength(1)
-          expect(
-            stores.adminStore.systemEvents
-              .list({ projectId: fixture.seed.projectId })
-              .map((event) => event.kind)
-          ).toContain('input.queued')
           expect(consoleErrors).toEqual([])
         },
         {
@@ -513,11 +497,6 @@ describe('input active-run contribution', () => {
         expect(
           stores.inputQueueStore.listForSession(sessionRef.scopeRef, sessionRef.laneRef)
         ).toEqual([])
-        expect(
-          stores.adminStore.systemEvents
-            .list({ projectId: fixture.seed.projectId })
-            .map((event) => event.kind)
-        ).toContain('input.application.pending')
       },
       {
         ...stores,

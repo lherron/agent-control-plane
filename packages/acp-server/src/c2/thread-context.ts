@@ -5,7 +5,7 @@ import { LANCE } from './thread-records.js'
 
 export type ThreadsDeps = Pick<
   ResolvedAcpServerDeps,
-  'adminStore' | 'hrcClient' | 'workClientForPrincipal' | 'agentInspectionAuthority'
+  'hrcClient' | 'workClientForPrincipal' | 'agentInspectionAuthority'
 > &
   Partial<Pick<ResolvedAcpServerDeps, 'interfaceStore' | 'c2' | 'workstreamSeats'>>
 

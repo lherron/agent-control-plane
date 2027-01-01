@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test'
-import { createInMemoryAdminStore } from 'acp-admin-store'
 import type { InputApplication } from 'acp-core'
 
 import { InMemoryInputAdmissionStore, InMemoryInputApplicationStore } from '../src/index.js'
@@ -26,14 +25,12 @@ type ReconcileResponse = {
 }
 
 type ReconcileStores = {
-  adminStore: ReturnType<typeof createInMemoryAdminStore>
   inputAdmissionStore: InMemoryInputAdmissionStore
   inputApplicationStore: InMemoryInputApplicationStore
 }
 
 function createReconcileStores(): ReconcileStores {
   return {
-    adminStore: createInMemoryAdminStore(),
     inputAdmissionStore: new InMemoryInputAdmissionStore(),
     inputApplicationStore: new InMemoryInputApplicationStore(),
   }

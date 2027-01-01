@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { DEFAULT_INTERFACE_DB_PATH, DEFAULT_STATE_DB_PATH } from './deps.js'
 import { acpStateDir } from './state-dir.js'
 const DEFAULT_PORT = 18470
@@ -30,7 +30,6 @@ export interface AcpServerCliOptions {
   wrkqDbLocator: string
   interfaceDbPath: string
   stateDbPath: string
-  adminDbPath?: string | undefined
   host: string
   port: number
   actor: string
@@ -77,9 +76,6 @@ export function parseCliArgs(args: readonly string[]): ParsedCliArgs {
         break
       case '--host':
         options.host = requireValue(arg)
-        break
-      case '--admin-db-path':
-        options.adminDbPath = requireValue(arg)
         break
       case '--interface-db-path':
         options.interfaceDbPath = requireValue(arg)
@@ -145,18 +141,12 @@ export function resolveCliOptions(
 
   const interfaceDbPath =
     parsed.options.interfaceDbPath ?? env['ACP_INTERFACE_DB_PATH'] ?? DEFAULT_INTERFACE_DB_PATH
-  const adminDbPath = resolveOptionalSiblingDbPath(
-    parsed.options.adminDbPath ?? env['ACP_ADMIN_DB_PATH'],
-    interfaceDbPath,
-    'acp-admin.db'
-  )
   return {
     help: parsed.help,
     options: {
       wrkqDbLocator: wrkqDbLocator ?? '',
       interfaceDbPath,
       stateDbPath: parsed.options.stateDbPath ?? env['ACP_STATE_DB_PATH'] ?? DEFAULT_STATE_DB_PATH,
-      ...(adminDbPath !== undefined ? { adminDbPath } : {}),
       host: normalizeBindHostValue(parsed.options.host ?? env['ACP_HOST'] ?? DEFAULT_HOST),
       port: parsed.options.port ?? (Number.isFinite(envPort) ? envPort : DEFAULT_PORT),
       actor: parsed.options.actor ?? env['ACP_ACTOR'] ?? env['WRKQ_ACTOR'] ?? DEFAULT_ACTOR,
@@ -222,7 +212,6 @@ export function formatStartupConfig(options: AcpServerCliOptions): Record<string
     wrkqLocator: options.wrkqDbLocator,
     interfaceDb: options.interfaceDbPath,
     stateDb: options.stateDbPath,
-    ...(options.adminDbPath !== undefined ? { adminDb: options.adminDbPath } : {}),
   }
 }
 
@@ -231,7 +220,7 @@ export function renderHelp(): string {
     'acp-server — Bun.serve wrapper around packages/acp-server',
     '',
     'Usage:',
-    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--admin-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
+    '  acp-server [--wrkq-db <locator>] [--wrkq-db-path <path>] [--interface-db-path <path>] [--state-db-path <path>] [--host <host>] [--port <port>] [--actor <agentId>]',
     '',
     'Environment:',
     '  ACP_WRKQ_DB       Canonical local path or rpc:// locator; defaults to WRKQ_DB',
@@ -240,7 +229,6 @@ export function renderHelp(): string {
     '  WRKQ_DB_PATH      Legacy path-only input',
     `  ACP_INTERFACE_DB_PATH Defaults to ${DEFAULT_INTERFACE_DB_PATH}`,
     `  ACP_STATE_DB_PATH Defaults to ${DEFAULT_STATE_DB_PATH}`,
-    '  ACP_ADMIN_DB_PATH Opens optional admin store when set; blank uses sibling acp-admin.db',
     `  ACP_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS Defaults to ${DEFAULT_INTERFACE_DISPATCHER_DISPATCH_STALE_TIMEOUT_MS}`,
     `  ACP_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_STALE_PENDING_RUN_TIMEOUT_MS}`,
     `  ACP_INPUT_QUEUE_LEASE_TIMEOUT_MS Defaults to ${DEFAULT_INPUT_QUEUE_LEASE_TIMEOUT_MS}`,
@@ -286,21 +274,4 @@ export function resolveCapSocketPath(env: NodeJS.ProcessEnv = process.env): stri
 
   const runtimeDir = env['ACP_RUNTIME_DIR']?.trim() || DEFAULT_ACP_RUNTIME_DIR
   return join(runtimeDir, 'cap.sock')
-}
-
-function resolveOptionalSiblingDbPath(
-  configuredPath: string | undefined,
-  siblingOfPath: string,
-  fileName: string
-): string | undefined {
-  if (configuredPath === undefined) {
-    return undefined
-  }
-
-  const trimmed = configuredPath.trim()
-  if (trimmed.length > 0) {
-    return trimmed
-  }
-
-  return join(dirname(siblingOfPath), fileName)
 }

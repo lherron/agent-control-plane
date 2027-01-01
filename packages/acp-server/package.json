@@ -29,7 +29,6 @@
     "@praesidium/c2-core": "0.15.0",
     "@wrkq/client": "latest",
     "acp-capability-host": "*",
-    "acp-admin-store": "*",
     "acp-core": "*",
     "acp-interface-store": "*",
     "acp-state-store": "*",

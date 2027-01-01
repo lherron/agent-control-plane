@@ -27,14 +27,9 @@ export const handleResolveRuntime: RouteHandler = async ({ request, deps }) => {
     })
   }
 
-  // Surface persisted placement metadata from admin store when available
-  const agent = deps.adminStore.agents.get(parsedScope.agentId)
-  const agentHomeDir = agent?.homeDir ?? null
-
   let projectRootDir: string | null = null
   if (parsedScope.projectId !== undefined) {
-    const project = deps.adminStore.projects.get(parsedScope.projectId)
-    projectRootDir = project?.homeDir ?? project?.rootDir ?? resolvedPlacement?.projectRoot ?? null
+    projectRootDir = resolvedPlacement?.projectRoot ?? null
     if (projectRootDir === null) {
       notFound(`project root not found for ${sessionRef.scopeRef}`, {
         scopeRef: sessionRef.scopeRef,
@@ -69,10 +64,9 @@ export const handleResolveRuntime: RouteHandler = async ({ request, deps }) => {
       runMode: 'task',
       bundle: daemonPlacement.bundle,
       correlation: { sessionRef },
-      homeDir: agentHomeDir,
+      homeDir: null,
       projectRootDir: projectRootDir,
-      delegated:
-        agentHomeDir === null || (parsedScope.projectId !== undefined && projectRootDir === null),
+      delegated: true,
     },
   })
 }

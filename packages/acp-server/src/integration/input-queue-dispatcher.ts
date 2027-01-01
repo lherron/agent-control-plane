@@ -22,7 +22,6 @@ import {
   expireQueuedInput,
   isInputComposedForDroppedContext,
 } from '../input-admission/expire-queued-input.js'
-import { recordInputAdmissionEvent } from '../input-admission/input-admission-events.js'
 import {
   RUNTIME_BUSY_REQUEUE_DELAY_MS,
   isRuntimeBusyError,
@@ -56,7 +55,6 @@ export type InputQueueDispatcherConfig = {
 
 export type InputQueueDispatcherDeps = Pick<
   ResolvedAcpServerDeps,
-  | 'adminStore'
   | 'agentRootResolver'
   | 'hrcClient'
   | 'inputAdmissionStore'
@@ -298,21 +296,20 @@ function failExpiredLeasedHead(deps: InputQueueDispatcherDeps, head: InputQueueI
   }
 
   const errorMessage = `Queue item lease expired: leased at ${head.leasedAt} exceeded ${Math.round(timeoutMs / 1000)}s with no terminal run state`
-  const failedQueueItem = deps.inputQueueStore.update(head.queueItemId, {
+  deps.inputQueueStore.update(head.queueItemId, {
     status: 'failed',
     lastErrorCode: 'lease_timeout',
     lastErrorMessage: errorMessage,
   })
 
   const run = deps.runStore.getRun(head.runId)
-  let updatedRun = run
   if (
     run !== undefined &&
     run.status !== 'completed' &&
     run.status !== 'failed' &&
     run.status !== 'cancelled'
   ) {
-    updatedRun = deps.runStore.updateRun(head.runId, {
+    deps.runStore.updateRun(head.runId, {
       status: 'failed',
       errorCode: 'lease_timeout',
       errorMessage,
@@ -320,35 +317,17 @@ function failExpiredLeasedHead(deps: InputQueueDispatcherDeps, head: InputQueueI
   }
 
   const admission = deps.inputAdmissionStore.getByInputAttemptId(head.inputAttemptId)
-  const updatedAdmission =
-    admission !== undefined
-      ? deps.inputAdmissionStore.update(head.inputAttemptId, {
-          status: 'failed',
-          currentState: {
-            ...(admission.currentState ?? {}),
-            queueStatus: 'failed',
-            errorCode: 'lease_timeout',
-            seq: head.seq,
-          },
-        })
-      : undefined
-
-  recordInputAdmissionEvent(deps, {
-    eventKind: 'input.queue.lease_expired',
-    scopeRef: head.scopeRef,
-    laneRef: head.laneRef,
-    inputAttemptId: head.inputAttemptId,
-    ...(updatedAdmission !== undefined ? { admission: updatedAdmission } : {}),
-    ...(updatedRun !== undefined ? { run: updatedRun } : {}),
-    queueItem: failedQueueItem,
-    payload: {
-      queueItemId: head.queueItemId,
-      runId: head.runId,
-      leasedAt: head.leasedAt,
-      leaseOwner: head.leaseOwner,
-      timeoutMs,
-    },
-  })
+  if (admission !== undefined) {
+    deps.inputAdmissionStore.update(head.inputAttemptId, {
+      status: 'failed',
+      currentState: {
+        ...(admission.currentState ?? {}),
+        queueStatus: 'failed',
+        errorCode: 'lease_timeout',
+        seq: head.seq,
+      },
+    })
+  }
   return true
 }
 
@@ -376,36 +355,25 @@ function reconcileTerminalQueueItem(deps: InputQueueDispatcherDeps, item: InputQ
     return false
   }
 
-  const queueItem = deps.inputQueueStore.update(item.queueItemId, {
+  deps.inputQueueStore.update(item.queueItemId, {
     status: queueStatus,
     ...(run.errorCode !== undefined ? { lastErrorCode: run.errorCode } : {}),
     ...(run.errorMessage !== undefined ? { lastErrorMessage: run.errorMessage } : {}),
   })
   const admission = deps.inputAdmissionStore.getByInputAttemptId(item.inputAttemptId)
-  const updatedAdmission =
-    admission !== undefined
-      ? deps.inputAdmissionStore.update(item.inputAttemptId, {
-          status: admissionStatusForRunStatus(run.status),
-          currentState: {
-            ...(admission.currentState ?? {}),
-            queueStatus,
-            runStatus: run.status,
-            seq: item.seq,
-            ...(run.errorCode !== undefined ? { errorCode: run.errorCode } : {}),
-            ...(run.errorMessage !== undefined ? { errorMessage: run.errorMessage } : {}),
-          },
-        })
-      : undefined
-
-  recordInputAdmissionEvent(deps, {
-    eventKind: 'input.queue.reconciled_terminal',
-    scopeRef: item.scopeRef,
-    laneRef: item.laneRef,
-    inputAttemptId: item.inputAttemptId,
-    ...(updatedAdmission !== undefined ? { admission: updatedAdmission } : {}),
-    run,
-    queueItem,
-  })
+  if (admission !== undefined) {
+    deps.inputAdmissionStore.update(item.inputAttemptId, {
+      status: admissionStatusForRunStatus(run.status),
+      currentState: {
+        ...(admission.currentState ?? {}),
+        queueStatus,
+        runStatus: run.status,
+        seq: item.seq,
+        ...(run.errorCode !== undefined ? { errorCode: run.errorCode } : {}),
+        ...(run.errorMessage !== undefined ? { errorMessage: run.errorMessage } : {}),
+      },
+    })
+  }
   return true
 }
 
@@ -450,29 +418,19 @@ function expireQueueItem(
   item: InputQueueItem,
   reason: string
 ): void {
-  const expiredItem = deps.inputQueueStore.update(item.queueItemId, {
+  deps.inputQueueStore.update(item.queueItemId, {
     status: 'expired',
     lastErrorCode: reason,
     lastErrorMessage: reason,
   })
-  const expiredRun = deps.runStore.updateRun(item.runId, {
+  deps.runStore.updateRun(item.runId, {
     status: 'cancelled',
     errorCode: reason,
     errorMessage: reason,
   })
-  const expiredAdmission = deps.inputAdmissionStore.update(item.inputAttemptId, {
+  deps.inputAdmissionStore.update(item.inputAttemptId, {
     status: admissionStatusForQueueStatus('expired'),
     currentState: { queueStatus: 'expired', reason, seq: item.seq },
-  })
-  recordInputAdmissionEvent(deps, {
-    eventKind: 'input.queue.expired',
-    scopeRef: item.scopeRef,
-    laneRef: item.laneRef,
-    inputAttemptId: item.inputAttemptId,
-    admission: expiredAdmission,
-    run: expiredRun,
-    queueItem: expiredItem,
-    reason,
   })
 }
 
@@ -554,18 +512,9 @@ export function createInputQueueDispatcher(deps: InputQueueDispatcherDeps): Inpu
     const pendingRun = deps.runStore.updateRun(item.runId, {
       status: 'pending',
     })
-    const dispatchingAdmission = deps.inputAdmissionStore.update(item.inputAttemptId, {
+    deps.inputAdmissionStore.update(item.inputAttemptId, {
       status: admissionStatusForQueueStatus('dispatching'),
       currentState: { queueStatus: 'dispatching', seq: item.seq },
-    })
-    recordInputAdmissionEvent(deps, {
-      eventKind: 'input.dispatching',
-      scopeRef: item.scopeRef,
-      laneRef: item.laneRef,
-      inputAttemptId: item.inputAttemptId,
-      admission: dispatchingAdmission,
-      run: pendingRun,
-      queueItem: leased,
     })
 
     const sessionRef = normalizeSessionRef({
@@ -579,7 +528,6 @@ export function createInputQueueDispatcher(deps: InputQueueDispatcherDeps): Inpu
       {
         runtimeResolver: deps.runtimeResolver,
         agentRootResolver: deps.agentRootResolver,
-        adminStore: deps.adminStore,
       },
       sessionRef,
       {
@@ -604,25 +552,16 @@ export function createInputQueueDispatcher(deps: InputQueueDispatcherDeps): Inpu
           : {}),
       })
       const launchedRun = deps.runStore.getRun(item.runId) ?? pendingRun
-      const runningQueueItem = deps.inputQueueStore.update(leased.queueItemId, {
+      deps.inputQueueStore.update(leased.queueItemId, {
         status: 'running',
       })
-      const runningAdmission = deps.inputAdmissionStore.update(item.inputAttemptId, {
+      deps.inputAdmissionStore.update(item.inputAttemptId, {
         status: admissionStatusForRunStatus(launchedRun.status),
         currentState: {
           queueStatus: 'running',
           runStatus: launchedRun.status,
           seq: item.seq,
         },
-      })
-      recordInputAdmissionEvent(deps, {
-        eventKind: 'input.started',
-        scopeRef: item.scopeRef,
-        laneRef: item.laneRef,
-        inputAttemptId: item.inputAttemptId,
-        admission: runningAdmission,
-        run: launchedRun,
-        queueItem: runningQueueItem,
       })
     } catch (error) {
       if (

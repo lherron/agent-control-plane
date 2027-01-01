@@ -121,7 +121,6 @@ describe('input queue policy', () => {
           status: 'completed',
         })
         const dispatcher = createInputQueueDispatcher({
-          adminStore: stores.adminStore,
           hrcClient: {
             resolveSession: async () => ({
               found: true,
@@ -217,7 +216,6 @@ describe('input queue policy', () => {
           status: 'completed',
         })
         const dispatcher = createInputQueueDispatcher({
-          adminStore: stores.adminStore,
           hrcClient: undefined,
           inputAdmissionStore: stores.inputAdmissionStore,
           inputQueueStore: stores.inputQueueStore,

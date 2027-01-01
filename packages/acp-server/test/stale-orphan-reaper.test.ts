@@ -355,12 +355,10 @@ test('normal dispatcher runs cleanup before considering queued dispatch', async 
   const { createInputQueueDispatcher } = await import(
     '../src/integration/input-queue-dispatcher.js'
   )
-  const { createInMemoryAdminStore } = await import('acp-admin-store')
   const f = fixture()
   const { run } = f.seed()
   let launches = 0
   await createInputQueueDispatcher({
-    adminStore: createInMemoryAdminStore(),
     runStore: f.state.runs,
     inputQueueStore: f.state.inputQueue,
     inputAdmissionStore: f.state.inputAdmissions,
@@ -380,7 +378,6 @@ for (const live of [false, true]) {
     const { createInputQueueDispatcher } = await import(
       '../src/integration/input-queue-dispatcher.js'
     )
-    const { createInMemoryAdminStore } = await import('acp-admin-store')
     const { admissionRuntime } = await import('./fixtures/input-admission.js')
     const f = fixture()
     const dead = f.seed('running')
@@ -392,7 +389,6 @@ for (const live of [false, true]) {
     if (live) f.setLive()
     let launches = 0
     await createInputQueueDispatcher({
-      adminStore: createInMemoryAdminStore(),
       runStore: f.state.runs,
       inputQueueStore: f.state.inputQueue,
       inputAdmissionStore: f.state.inputAdmissions,

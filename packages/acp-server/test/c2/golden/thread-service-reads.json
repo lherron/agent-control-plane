@@ -781,13 +781,17 @@
               "agentId": "cody",
               "displayName": "cody",
               "role": null,
-              "profile": "p"
+              "profile": {
+                "displayColor": "#7fbfb1",
+                "monogram": "Co",
+                "tagline": "codex of operations"
+              }
             }
           ],
           "projects": [
             {
               "projectId": "acp",
-              "displayName": "ACP admin",
+              "displayName": "ACP",
               "rootDir": "/tmp",
               "defaultAgentId": "mable"
             },
@@ -822,6 +826,7 @@
         "hrc.locateScope([\"agent:mable:project:acp:task:primary\"]) -> ok",
         "hrc.locateScope([\"agent:mable:project:c2:task:primary\"]) -> ok",
         "hrc.locateScope([\"agent:mable:project:remote:task:primary\"]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"container\":\"P-00918\"},\"ns\":\"route\",\"kind\":\"policy\",\"id\":\"main\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.project.listView([{}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00002\"}]) -> ok"
       ]
@@ -841,13 +846,17 @@
               "agentId": "cody",
               "displayName": "cody",
               "role": null,
-              "profile": "p"
+              "profile": {
+                "displayColor": "#7fbfb1",
+                "monogram": "Co",
+                "tagline": "codex of operations"
+              }
             }
           ],
           "projects": [
             {
               "projectId": "acp",
-              "displayName": "ACP admin",
+              "displayName": "ACP",
               "rootDir": "/tmp",
               "defaultAgentId": "mable"
             },
@@ -882,6 +891,7 @@
         "hrc.locateScope([\"agent:mable:project:acp:task:primary\"]) -> ok",
         "hrc.locateScope([\"agent:mable:project:c2:task:primary\"]) -> ok",
         "hrc.locateScope([\"agent:mable:project:remote:task:primary\"]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"container\":\"P-00918\"},\"ns\":\"route\",\"kind\":\"policy\",\"id\":\"main\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.project.listView([{}]) -> ok",
         "wrkq.task.show([{\"task\":\"W-00002\"}]) -> ok"
       ]
@@ -894,7 +904,7 @@
           "projects": [
             {
               "projectId": "acp",
-              "displayName": "ACP admin",
+              "displayName": "ACP",
               "defaultAgentId": "mable"
             },
             {
@@ -921,6 +931,7 @@
         "hrc.locateScope([\"agent:mable:project:acp:task:primary\"]) -> ok",
         "hrc.locateScope([\"agent:mable:project:c2:task:primary\"]) -> ok",
         "hrc.locateScope([\"agent:mable:project:remote:task:primary\"]) -> ok",
+        "wrkq.ext.show([{\"subject\":{\"container\":\"P-00918\"},\"ns\":\"route\",\"kind\":\"policy\",\"id\":\"main\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.project.listView([{}]) -> ok"
       ]
     }

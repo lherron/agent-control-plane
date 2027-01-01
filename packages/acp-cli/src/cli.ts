@@ -10,19 +10,15 @@ import { runAdminInterfaceBindingLintCommand } from './commands/admin-interface-
 import { runAdminInterfaceBindingListCommand } from './commands/admin-interface-binding-list.js'
 import { runAdminInterfaceBindingSetCommand } from './commands/admin-interface-binding-set.js'
 import { runAgentPulpitCommand } from './commands/agent-pulpit.js'
-import { runAgentCommand } from './commands/agent.js'
 import { runC2Command } from './commands/c2.js'
 import { runDeliveryCommand } from './commands/delivery.js'
-import { runMembershipCommand } from './commands/membership.js'
 import { runMobileCommand } from './commands/mobile.js'
-import { runProjectCommand } from './commands/project.js'
 import { runRenderCommand } from './commands/render.js'
 import { runRunCommand } from './commands/run.js'
 import { runRuntimeCommand } from './commands/runtime.js'
 import { runSendCommand } from './commands/send.js'
 import { runSessionCommand } from './commands/session.js'
 import type { CommandDependencies, CommandOutput } from './commands/shared.js'
-import { runSystemEventCommand } from './commands/system-event.js'
 import { runTailCommand } from './commands/tail.js'
 import { runServerCommand } from './server-runtime.js'
 
@@ -200,70 +196,6 @@ function addAdminCommands(program: Command, deps: CommandDependencies): void {
     .option('--input-application-id <id>')
     .option('--all-pending')
     .action(runLeaf(deps, [], runAdminContributionsReconcileCommand))
-}
-
-function addGovernanceCommands(program: Command, deps: CommandDependencies): void {
-  const agent = program.command('agent').description('manage ACP admin agents')
-  common(agent.command('create').description('create one agent'))
-    .requiredOption('--agent <agentId>')
-    .requiredOption('--status <active|disabled>')
-    .option('--display-name <name>')
-    .option('--home-dir <path>')
-    .action(runLeaf(deps, ['create'], runAgentCommand))
-  common(agent.command('list').description('list agents')).action(
-    runLeaf(deps, ['list'], runAgentCommand)
-  )
-  common(agent.command('show').description('show one agent'))
-    .requiredOption('--agent <agentId>')
-    .action(runLeaf(deps, ['show'], runAgentCommand))
-  common(agent.command('patch').description('patch one agent'))
-    .requiredOption('--agent <agentId>')
-    .option('--display-name <name>')
-    .option('--home-dir <path>')
-    .option('--status <active|disabled>')
-    .action(runLeaf(deps, ['patch'], runAgentCommand))
-
-  const project = program.command('project').description('manage ACP projects')
-  common(project.command('create').description('create one project'))
-    .requiredOption('--project <projectId>')
-    .requiredOption('--display-name <name>')
-    .option('--home-dir <path>')
-    .option('--root-dir <path>')
-    .action(runLeaf(deps, ['create'], runProjectCommand))
-  common(project.command('list').description('list projects')).action(
-    runLeaf(deps, ['list'], runProjectCommand)
-  )
-  common(project.command('show').description('show one project'))
-    .requiredOption('--project <projectId>')
-    .action(runLeaf(deps, ['show'], runProjectCommand))
-  common(project.command('default-agent').description('set project default agent'))
-    .requiredOption('--project <projectId>')
-    .requiredOption('--agent <agentId>')
-    .action(runLeaf(deps, ['default-agent'], runProjectCommand))
-
-  const membership = program.command('membership').description('manage project memberships')
-  common(membership.command('add').description('add one membership'))
-    .requiredOption('--project <projectId>')
-    .requiredOption('--agent <agentId>')
-    .requiredOption('--role <role>')
-    .action(runLeaf(deps, ['add'], runMembershipCommand))
-  common(membership.command('list').description('list memberships'))
-    .requiredOption('--project <projectId>')
-    .action(runLeaf(deps, ['list'], runMembershipCommand))
-
-  const systemEvent = program.command('system-event').description('append or list system events')
-  common(systemEvent.command('push').description('append one system event'))
-    .requiredOption('--project <projectId>')
-    .requiredOption('--kind <kind>')
-    .requiredOption('--payload <json>')
-    .requiredOption('--occurred-at <iso8601>')
-    .action(runLeaf(deps, ['push'], runSystemEventCommand))
-  common(systemEvent.command('list').description('list system events'))
-    .option('--project <projectId>')
-    .option('--kind <kind>')
-    .option('--occurred-after <iso8601>')
-    .option('--occurred-before <iso8601>')
-    .action(runLeaf(deps, ['list'], runSystemEventCommand))
 }
 
 function addRuntimeCommands(program: Command, deps: CommandDependencies): void {
@@ -464,7 +396,6 @@ export function buildProgram(
     .option('--json', 'emit JSON output')
 
   addAdminCommands(program, deps)
-  addGovernanceCommands(program, deps)
   addRuntimeCommands(program, deps)
   addMobileCommands(program, deps)
   addC2Commands(program, deps)

@@ -8,7 +8,6 @@ import {
   InMemoryInputQueueStore,
   InMemorySessionAdmissionSequenceStore,
 } from '../domain/input-admission-stores.js'
-import { recordInputAdmissionEvent } from './input-admission-events.js'
 import type { AdmitInput, InputAdmissionResult } from './input-admission-service.js'
 
 export type AdmissionAttempt = ReturnType<
@@ -197,14 +196,6 @@ export class AdmissionRecords {
       currentState,
       status: 'accepted',
     })
-    recordInputAdmissionEvent(this.deps, {
-      eventKind: 'input.application.accepted',
-      scopeRef: input.attempt.inputAttempt.scopeRef,
-      laneRef: input.attempt.inputAttempt.laneRef,
-      inputAttemptId: input.attempt.inputAttempt.inputAttemptId,
-      admission,
-      payload: currentState,
-    })
     return {
       inputAttempt: input.attempt.inputAttempt,
       admission,
@@ -244,15 +235,6 @@ export class AdmissionRecords {
         ? { inputApplicationId: input.inputApplication.inputApplicationId }
         : {}),
       status: 'rejected',
-    })
-    recordInputAdmissionEvent(this.deps, {
-      eventKind: 'input.rejected',
-      scopeRef: input.attempt.inputAttempt.scopeRef,
-      laneRef: input.attempt.inputAttempt.laneRef,
-      inputAttemptId: input.attempt.inputAttempt.inputAttemptId,
-      admission,
-      ...(input.inputApplication !== undefined ? { inputApplication: input.inputApplication } : {}),
-      reason: input.reason,
     })
     return {
       inputAttempt: input.attempt.inputAttempt,

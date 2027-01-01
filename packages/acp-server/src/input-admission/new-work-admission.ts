@@ -9,7 +9,6 @@ import {
   admissionResponse,
 } from './admission-records.js'
 import { admissionStatusForRunStatus } from './admission-status.js'
-import { recordInputAdmissionEvent } from './input-admission-events.js'
 import type { AdmitInput, InputAdmissionResult } from './input-admission-service.js'
 import { type PreparedInputDelivery, metadataWithResolvedAttachments } from './input-delivery.js'
 import { RUNTIME_BUSY_REQUEUE_DELAY_MS, isRuntimeBusyError } from './runtime-busy.js'
@@ -98,15 +97,6 @@ export async function admitNewWork(
       queueItemId: queueItem.queueItemId,
       status: 'queued',
     })
-    recordInputAdmissionEvent(deps, {
-      eventKind: 'input.queued',
-      scopeRef: input.sessionRef.scopeRef,
-      laneRef: input.sessionRef.laneRef,
-      inputAttemptId: attempt.inputAttempt.inputAttemptId,
-      admission,
-      run,
-      queueItem,
-    })
 
     return {
       inputAttempt: attempt.inputAttempt,
@@ -134,24 +124,8 @@ export async function admitNewWork(
     runId: run.runId,
     status: 'started',
   })
-  recordInputAdmissionEvent(deps, {
-    eventKind: 'input.admitted',
-    scopeRef: input.sessionRef.scopeRef,
-    laneRef: input.sessionRef.laneRef,
-    inputAttemptId: attempt.inputAttempt.inputAttemptId,
-    admission,
-    run,
-  })
 
   if (input.dispatch === false || deps.launchRoleScopedRun === undefined) {
-    recordInputAdmissionEvent(deps, {
-      eventKind: 'input.started',
-      scopeRef: input.sessionRef.scopeRef,
-      laneRef: input.sessionRef.laneRef,
-      inputAttemptId: attempt.inputAttempt.inputAttemptId,
-      admission,
-      run,
-    })
     return {
       inputAttempt: attempt.inputAttempt,
       run,
@@ -200,14 +174,6 @@ export async function admitNewWork(
       currentState: { runStatus: updatedRun.status },
       status: admissionStatusForRunStatus(updatedRun.status),
     })
-    recordInputAdmissionEvent(deps, {
-      eventKind: 'input.started',
-      scopeRef: input.sessionRef.scopeRef,
-      laneRef: input.sessionRef.laneRef,
-      inputAttemptId: attempt.inputAttempt.inputAttemptId,
-      admission: updatedAdmission,
-      run: updatedRun,
-    })
     return {
       inputAttempt: attempt.inputAttempt,
       run: updatedRun,
@@ -230,25 +196,14 @@ export async function admitNewWork(
       if (current?.status === 'pending') {
         const errorMessage = error instanceof Error ? error.message : String(error)
         const errorCode = error instanceof HrcDomainError ? error.code : 'launch_failed'
-        const failedRun = deps.runStore.updateRun(run.runId, {
+        deps.runStore.updateRun(run.runId, {
           status: 'failed',
           errorCode,
           errorMessage,
         })
-        const failedAdmission = deps.inputAdmissionStore.update(
-          attempt.inputAttempt.inputAttemptId,
-          {
-            currentState: { runStatus: 'failed', errorCode },
-            status: 'failed',
-          }
-        )
-        recordInputAdmissionEvent(deps, {
-          eventKind: 'input.started',
-          scopeRef: input.sessionRef.scopeRef,
-          laneRef: input.sessionRef.laneRef,
-          inputAttemptId: attempt.inputAttempt.inputAttemptId,
-          admission: failedAdmission,
-          run: failedRun,
+        deps.inputAdmissionStore.update(attempt.inputAttempt.inputAttemptId, {
+          currentState: { runStatus: 'failed', errorCode },
+          status: 'failed',
         })
       }
       throw error
@@ -277,16 +232,6 @@ export async function admitNewWork(
       },
       status: 'queued',
       queueItemId: queueItem.queueItemId,
-    })
-    recordInputAdmissionEvent(deps, {
-      eventKind: 'input.queued',
-      scopeRef: input.sessionRef.scopeRef,
-      laneRef: input.sessionRef.laneRef,
-      inputAttemptId: attempt.inputAttempt.inputAttemptId,
-      admission: updatedAdmission,
-      run: queuedRun,
-      queueItem,
-      reason: 'runtime_busy',
     })
 
     return {

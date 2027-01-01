@@ -26,7 +26,6 @@ import {
   optionalEnv,
   requiredEnv,
 } from './config.js'
-import { JobRunFailureCardLimiter } from './job-runs.js'
 import { DiscordLedgerEgress } from './ledger-human-egress.js'
 import type { RenderOptions } from './render.js'
 import type { DeliveryStreamResponse, DiscordInterfaceBinding } from './types.js'
@@ -40,7 +39,6 @@ import { DiscordOutput } from './discord-output.js'
 import { log } from './gateway-log.js'
 import { readAgentPictures } from './kernel-stream.js'
 import { LedgerResponses } from './ledger-responses.js'
-import { LifecycleCards } from './lifecycle-cards.js'
 import { LiveProgress } from './live-progress.js'
 import { PendingResponses } from './pending-responses.js'
 import { WorkCards } from './work-cards.js'
@@ -66,12 +64,8 @@ export type GatewayDiscordAppOptions = {
   deliveryIdleMs?: number | undefined
   liveProgressTimeoutMs?: number | undefined
   typingRefreshMs?: number | undefined
-  /** When set, post job.dispatched/job.completed lifecycle cards to this fixed
-   * Discord channel (the #job-runs egress). Unset disables job-runs cards. */
+  /** The fixed #job-runs channel, where a live-progress failure is reported. */
   jobRunsChannelId?: string | undefined
-  jobRunsPollMs?: number | undefined
-  /** Bounds failed job.completed cards per job (T-10005); injectable for tests. */
-  jobRunFailureCardLimiter?: JobRunFailureCardLimiter | undefined
   /** When set, post a card for each wrkq task event to this fixed Discord channel.
    * Needs `kernelSocketPath` and `ledgerHumanEgress`, which hold the events, the
    * tasks and the saved position. */
@@ -151,7 +145,6 @@ export class GatewayDiscordApp {
   private readonly live: LiveProgress
   private readonly ledger: LedgerResponses
   private readonly output: DiscordOutput
-  private readonly lifecycle: LifecycleCards
   private readonly acp: GatewayAcpClient
   constructor(options: GatewayDiscordAppOptions) {
     const acpBaseUrl = normalizeBaseUrl(options.acpBaseUrl)
@@ -185,9 +178,6 @@ export class GatewayDiscordApp {
       options.jobRunsChannelId !== undefined && options.jobRunsChannelId.trim().length > 0
         ? options.jobRunsChannelId.trim()
         : undefined
-    const jobRunsPollMs = options.jobRunsPollMs ?? this.deliveryPollMs
-    const jobRunFailureCardLimiter =
-      options.jobRunFailureCardLimiter ?? new JobRunFailureCardLimiter()
     this.discordToken = options.discordToken
     this.createdClient = options.client === undefined
     const webhooks = createWebhookManager({
@@ -241,16 +231,6 @@ export class GatewayDiscordApp {
       pending: this.pending,
       renderOptions: renderOptions,
       retainTurnProgress: retainTurnProgress,
-      webhooks: webhooks,
-    })
-    this.lifecycle = new LifecycleCards({
-      acp: this.acp,
-      deliveryIdleMs: this.deliveryIdleMs,
-      gatewayId: this.gatewayId,
-      jobRunFailureCardLimiter: jobRunFailureCardLimiter,
-      jobRunsChannelId: this.jobRunsChannelId,
-      jobRunsPollMs: jobRunsPollMs,
-      output: this.output,
       webhooks: webhooks,
     })
     const workActivityChannelId = options.workActivityChannelId?.trim()
@@ -380,30 +360,11 @@ export class GatewayDiscordApp {
     }
 
     this.workCards?.start()
-
-    if (this.jobRunsChannelId !== undefined) {
-      // Prime the cursor to the current tail so a (re)start never floods a channel
-      // with historical cards. Best-effort: events that occurred while the gateway
-      // was down are skipped.
-      this.lifecycle.systemEventsCursor = await this.lifecycle.primeSystemEventsCursor()
-      this.lifecycle.systemEventsLoopStopped = false
-      this.lifecycle.systemEventsLoopPromise = this.lifecycle.runSystemEventsLoop()
-      log.info('gw.system_events.enabled', {
-        message: 'system-events lifecycle egress enabled',
-        trace: { gatewayId: this.gatewayId },
-        data: {
-          jobRunsChannelId: this.jobRunsChannelId,
-          fromEventId: this.lifecycle.systemEventsCursor,
-        },
-      })
-    }
   }
 
   async stop(): Promise<void> {
     this.deliveryLoopStopped = true
     this.deliveryLoopAbort.abort()
-    this.lifecycle.systemEventsAbort.abort()
-    this.lifecycle.systemEventsLoopStopped = true
     this.ledgerHumanEgressLoopStopped = true
     this.ledgerHumanEgressAbort.abort()
     this.live.stopped = true
@@ -421,11 +382,6 @@ export class GatewayDiscordApp {
     }
 
     await this.workCards?.stop()
-
-    if (this.lifecycle.systemEventsLoopPromise) {
-      await this.lifecycle.systemEventsLoopPromise
-      this.lifecycle.systemEventsLoopPromise = undefined
-    }
 
     if (this.ledgerHumanEgressLoopPromise) {
       await this.ledgerHumanEgressLoopPromise
@@ -543,9 +499,6 @@ export class GatewayDiscordApp {
   }
   handleMessageReactionAdd(reaction: DiscordReaction, user: DiscordReactionUser): Promise<void> {
     return this.ingress.handleMessageReactionAdd(reaction, user)
-  }
-  pollSystemEventsOnce(): Promise<number> {
-    return this.lifecycle.pollSystemEventsOnce()
   }
 }
 

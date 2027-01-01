@@ -1,6 +1,6 @@
 /**
  * The Bun.serve `fetch` + `websocket` handlers for one ACP TCP listener: the
- * plugin-events and mobile WebSocket upgrades, island CORS, `/v1/cap/rpc`, and
+ * mobile WebSocket upgrades, island CORS, `/v1/cap/rpc`, and
  * the HTTP router, each logging its request line (request-log.ts) with the
  * route template of whichever branch matched.
  */
@@ -20,15 +20,6 @@ import {
   handleMobileWebSocketMessage,
   openMobileWebSocket,
 } from './handlers/mobile.js'
-import {
-  PLUGIN_EVENTS_WS_PATH,
-  buildPluginEventsUpgradeData,
-  closePluginEventsWebSocket,
-  handlePluginEventsWebSocketMessage,
-  isPluginEventsWebSocketData,
-  isPluginEventsWebSocketPath,
-  openPluginEventsWebSocket,
-} from './handlers/plugin-events-ws.js'
 import { islandCorsOrigin, islandPreflight, withIslandCors } from './island-cors.js'
 import { discardUnreadRequestBody } from './mobile-apis.js'
 import { authorizeMobileRequest, mobileAuthRefusalResponse } from './mobile-auth/gate.js'
@@ -98,10 +89,6 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
       const onDiscardRequestBody = () => server.timeout?.(request, DISCARDED_UPLOAD_IDLE_SECONDS)
       const requestLog = startRequestLog(request, url, peer?.address, listener)
       const isWebSocketUpgrade = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
-      if (isWebSocketUpgrade && isPluginEventsWebSocketPath(url.pathname)) {
-        requestLog.route = PLUGIN_EVENTS_WS_PATH
-        return upgrade(server, request, buildPluginEventsUpgradeData(deps, request.url), requestLog)
-      }
       const mobileWsMatch = isWebSocketUpgrade ? parseMobileRouteKind(url.pathname) : undefined
       if (mobileWsMatch !== undefined) {
         requestLog.route = mobileWsMatch.route
@@ -198,10 +185,6 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
     },
     websocket: {
       open(ws: ServerWebSocket<unknown>) {
-        if (isPluginEventsWebSocketData(ws.data)) {
-          void openPluginEventsWebSocket(ws as never)
-          return
-        }
         void openMobileWebSocket(ws as never).catch((error) => {
           try {
             ws.send(
@@ -220,19 +203,11 @@ export function createAcpListenerHandlers(options: AcpListenerOptions) {
         })
       },
       message(ws: ServerWebSocket<unknown>, message: string | Buffer) {
-        if (isPluginEventsWebSocketData(ws.data)) {
-          handlePluginEventsWebSocketMessage(ws as never, message as never)
-          return
-        }
         handleMobileWebSocketMessage(ws as never, message as never)
       },
       close(ws: ServerWebSocket<unknown>, code: number) {
         const tracked = openWebSockets.get(ws.data as object)
         if (tracked !== undefined) logWebSocketClose(tracked, code)
-        if (isPluginEventsWebSocketData(ws.data)) {
-          closePluginEventsWebSocket(ws as never)
-          return
-        }
         closeMobileWebSocket(ws as never)
       },
     },

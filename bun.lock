@@ -20,19 +20,6 @@
         "typescript": "^5.7.2",
       },
     },
-    "packages/acp-admin-store": {
-      "name": "acp-admin-store",
-      "version": "0.1.0",
-      "dependencies": {
-        "acp-core": "*",
-        "better-sqlite3": "^11.10.0",
-      },
-      "devDependencies": {
-        "@types/better-sqlite3": "^7.6.12",
-        "@types/bun": "1.4.5",
-        "typescript": "^5.8.3",
-      },
-    },
     "packages/acp-capability-host": {
       "name": "acp-capability-host",
       "version": "0.1.0",
@@ -54,7 +41,6 @@
       },
       "dependencies": {
         "@wrkq/client": "latest",
-        "acp-admin-store": "*",
         "acp-core": "*",
         "acp-interface-store": "*",
         "acp-server": "*",
@@ -124,7 +110,6 @@
       "dependencies": {
         "@praesidium/c2-core": "0.15.0",
         "@wrkq/client": "latest",
-        "acp-admin-store": "*",
         "acp-capability-host": "*",
         "acp-core": "*",
         "acp-interface-store": "*",
@@ -443,8 +428,6 @@
     "@vladfrangu/async_event_emitter": ["@vladfrangu/async_event_emitter@2.4.7", "http://mini:4873/@vladfrangu/async_event_emitter/-/async_event_emitter-2.4.7.tgz", {}, "sha512-Xfe6rpCTxSxfbswi/W/Pz7zp1WWSNn4A0eW4mLkQUewCrXXtMj31lCg+iQyTkh/CkusZSq9eDflu7tjEDXUY6g=="],
 
     "@wrkq/client": ["@wrkq/client@0.1.0-dev.20261230105412", "http://mini:4873/@wrkq/client/-/client-0.1.0-dev.20261230105412.tgz", {}, "sha512-yTpUsKcz95e0lawrEeW8TVbwAdzsuKM0c0rmdC94YgyL6c1mTpM4bhEr6frOLn2TheP/mEg0Sp5R+1AUKPEJSQ=="],
-
-    "acp-admin-store": ["acp-admin-store@workspace:packages/acp-admin-store"],
 
     "acp-capability-host": ["acp-capability-host@workspace:packages/acp-capability-host"],
 

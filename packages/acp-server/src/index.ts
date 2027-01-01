@@ -46,10 +46,6 @@ export {
   createWrkqClientLifecycle,
   type WrkqClientLifecycle,
 } from './wrkq-client-lifecycle.js'
-export type {
-  AdminAgentDetailResponse,
-  AdminProjectDetailResponse,
-} from './handlers/admin-detail-response-types.js'
 export { callCardScope, type CardScope } from './seat-restart-client.js'
 
 export { WrkqCommitWaker, type CommitWaker } from './wrkq-commit-waker.js'

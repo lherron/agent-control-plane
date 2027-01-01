@@ -268,7 +268,12 @@ describe('enforced gate: bearer tier', () => {
 
   test('non-mobile routes never answer the mobile 401 to a tokenless tailnet caller', async () => {
     await withArmedServer(async ({ request }) => {
-      for (const path of ['/v1/sessions', '/v1/admin/agents', '/v1/mobile', '/mobile/dashboard']) {
+      for (const path of [
+        '/v1/sessions',
+        '/v1/interface/bindings',
+        '/v1/mobile',
+        '/mobile/dashboard',
+      ]) {
         const response = await request({ method: 'GET', path, peer: TAILSCALE })
         const body = await response.text()
         expect({ path, body }).not.toEqual({ path, body: JSON.stringify(UNAUTHORIZED_BODY) })

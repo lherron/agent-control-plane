@@ -6,12 +6,7 @@ import type { AcpHrcClient, AcpRuntimePlacement, InputAttemptStore } from './dep
 import { createEchoLauncher } from './echo-launcher.js'
 import { AcpHrcSdkClient } from './hrc-client.js'
 import { lastObservedActivityMs } from './integration/interface-run-dispatcher.js'
-import {
-  type FetchPlacementResolution,
-  type FetchRunPreview,
-  fetchPlacementResolution,
-  fetchRunPreview,
-} from './placement-resolution.js'
+import { type FetchPlacementResolution, fetchPlacementResolution } from './placement-resolution.js'
 import { createRealLauncher } from './real-launcher.js'
 import { ACP_SERVER_USER_AGENT } from './user-agent.js'
 
@@ -20,7 +15,6 @@ export interface ResolveLauncherDepsOptions {
   inputAttemptStore?: InputAttemptStore | undefined
   placementSocketPath?: string | undefined
   placementFetch?: FetchPlacementResolution | undefined
-  runPreviewFetch?: FetchRunPreview | undefined
 }
 
 export async function resolveRealLauncherAgentRoot(
@@ -157,15 +151,6 @@ export function resolveLauncherDeps(
           fetchPlacement: placementFetch,
         }),
       placementFetch,
-      runPreviewFetch:
-        _options.runPreviewFetch ??
-        ((input, opts = {}) =>
-          fetchRunPreview(input, {
-            ...opts,
-            ...(placementSocketOpts.socketPath !== undefined
-              ? { socketPath: placementSocketOpts.socketPath }
-              : {}),
-          })),
       hrcClient,
       sessionResolver: async (sessionRef) => {
         const result = await hrcClient.resolveSession({

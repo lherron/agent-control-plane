@@ -6,38 +6,26 @@ import { followLifecycle } from '../follow-lifecycle.js'
 import type { ResolvedAcpServerDeps } from '../deps.js'
 import { hasHrcEvidenceOrigin } from '../hrc-evidence-origin.js'
 import { admissionStatusForQueueStatus } from './admission-status.js'
-import { recordInputAdmissionEvent } from './input-admission-events.js'
 
 /**
  * Expire one queued input whose session context was dropped: the queue item,
- * its run and its admission all move to expired, and the expiry is recorded.
+ * its run and its admission all move to expired.
  * Shared by the reset route and the HRC generation follower.
  */
 export function expireQueuedInput(
-  deps: Pick<ResolvedAcpServerDeps, 'inputQueueStore' | 'runStore' | 'inputAdmissionStore'> &
-    Parameters<typeof recordInputAdmissionEvent>[0],
+  deps: Pick<ResolvedAcpServerDeps, 'inputQueueStore' | 'runStore' | 'inputAdmissionStore'>,
   item: InputQueueItem,
   errorMessage: string
 ): void {
-  const expiredItem = deps.inputQueueStore.update(item.queueItemId, { status: 'expired' })
-  const expiredRun = deps.runStore.updateRun(item.runId, {
+  deps.inputQueueStore.update(item.queueItemId, { status: 'expired' })
+  deps.runStore.updateRun(item.runId, {
     status: 'cancelled',
     errorCode: 'reset_expired',
     errorMessage,
   })
-  const expiredAdmission = deps.inputAdmissionStore.update(item.inputAttemptId, {
+  deps.inputAdmissionStore.update(item.inputAttemptId, {
     status: admissionStatusForQueueStatus('expired'),
     currentState: { queueStatus: 'expired', reason: 'reset_policy', seq: item.seq },
-  })
-  recordInputAdmissionEvent(deps, {
-    eventKind: 'input.queue.expired',
-    scopeRef: item.scopeRef,
-    laneRef: item.laneRef,
-    inputAttemptId: item.inputAttemptId,
-    admission: expiredAdmission,
-    run: expiredRun,
-    queueItem: expiredItem,
-    reason: 'reset_policy',
   })
 }
 
