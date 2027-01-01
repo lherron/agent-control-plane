@@ -44,6 +44,7 @@ import {
   handleMintMobilePairingCode,
   handleRevokeMobileAuthDevice,
   handleSetMobileAuthEnforce,
+  handleSetMobileDeviceSessions,
 } from '../handlers/mobile-auth-admin.js'
 import { handleMobileDashboard } from '../handlers/mobile-dashboard.js'
 import { handleMobileFoundryJobs } from '../handlers/mobile-foundry-jobs.js'
@@ -229,6 +230,7 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('POST', '/v1/mobile/auth/pairing-code')]: handleMintMobilePairingCode,
     [exactRouteKey('GET', '/v1/mobile/auth/devices')]: handleListMobileAuthDevices,
     [exactRouteKey('POST', '/v1/mobile/auth/devices/revoke')]: handleRevokeMobileAuthDevice,
+    [exactRouteKey('POST', '/v1/mobile/auth/devices/sessions')]: handleSetMobileDeviceSessions,
     [exactRouteKey('POST', '/v1/mobile/auth/enforce')]: handleSetMobileAuthEnforce,
     [exactRouteKey('GET', '/v1/wrkq/tasks')]: handleListWrkqTasks,
     // Loopback-trusted webhook ingest (no actor/authz wrapper).

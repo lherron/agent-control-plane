@@ -48,6 +48,8 @@ export type MobileAuthDevice = {
   scope?: string
   tag?: string
   pairedAt: string
+  /** The operator allowed this device to use agent sessions. Only the boolean `true` counts. */
+  sessions?: boolean
 }
 
 export type MobileAuthState = {
@@ -61,6 +63,7 @@ export type MobileAuthPublicDevice = {
   scope?: string
   tag?: string
   pairedAt: string
+  sessions?: true
 }
 
 export type MintedPairingCode = {
@@ -97,6 +100,8 @@ export interface MobileAuthStore {
     expectedScope?: string
   ): RedeemedPairing | undefined
   revokeDevice(deviceId: string): MobileAuthPublicDevice | undefined
+  /** Allow or deny one device the agent-session routes. The caller checks that its scope may have them. */
+  setDeviceSessions(deviceId: string, allow: boolean): MobileAuthPublicDevice | undefined
   /** Throws `MobileAuthEmptyRosterError` when enabling against an empty roster without `force`. */
   setEnforce(enforce: boolean, options?: { force?: boolean | undefined }): { enforce: boolean }
 }
@@ -225,6 +230,7 @@ export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): Mob
       ...(device.scope !== undefined ? { scope: device.scope } : {}),
       ...(device.tag !== undefined ? { tag: device.tag } : {}),
       pairedAt: device.pairedAt,
+      ...(device.sessions === true ? { sessions: true } : {}),
     }
   }
 
@@ -311,6 +317,21 @@ export function createMobileAuthStore(options: MobileAuthStoreOptions = {}): Mob
       state = { ...state, devices: state.devices.filter((device) => device !== found) }
       persist()
       return publicDevice(found)
+    },
+
+    setDeviceSessions(deviceId, allow) {
+      const found = state.devices.find((device) => device.deviceId === deviceId)
+      if (found === undefined) {
+        return undefined
+      }
+      const { sessions: _, ...rest } = found
+      const updated: MobileAuthDevice = allow ? { ...rest, sessions: true } : rest
+      state = {
+        ...state,
+        devices: state.devices.map((device) => (device === found ? updated : device)),
+      }
+      persist()
+      return publicDevice(updated)
     },
 
     setEnforce(enforce, setOptions = {}) {

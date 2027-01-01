@@ -28,6 +28,7 @@ type MobileAuthDevice = {
   scope?: string
   tag?: string
   pairedAt: string
+  sessions?: true
 }
 
 type MobileAuthStateResponse = {
@@ -49,13 +50,14 @@ function renderDevices(response: MobileAuthStateResponse): string {
 
   const showScope = response.devices.some((device) => device.scope !== undefined)
   const showTag = response.devices.some((device) => device.tag !== undefined)
+  const showSessions = response.devices.some((device) => device.sessions === true)
   lines.push(
     '',
-    `DEVICE ID     PAIRED AT                 NAME${showScope ? '  SCOPE' : ''}${showTag ? '  TAG' : ''}`
+    `DEVICE ID     PAIRED AT                 NAME${showScope ? '  SCOPE' : ''}${showTag ? '  TAG' : ''}${showSessions ? '  SESSIONS' : ''}`
   )
   for (const device of response.devices) {
     lines.push(
-      `${device.deviceId.padEnd(13)} ${device.pairedAt.padEnd(25)} ${device.deviceName ?? '-'}${showScope ? `  ${device.scope ?? '-'}` : ''}`
+      `${device.deviceId.padEnd(13)} ${device.pairedAt.padEnd(25)} ${device.deviceName ?? '-'}${showScope ? `  ${device.scope ?? '-'}` : ''}${showTag ? `  ${device.tag ?? '-'}` : ''}${showSessions ? `  ${device.sessions === true ? 'allowed' : '-'}` : ''}`
     )
   }
   return lines.join('\n')
@@ -68,7 +70,7 @@ export async function runMobileCommand(
   const [group, subcommand] = args
   const rest = args.slice(group === 'pairing-code' ? 1 : 2)
   const parsed = parseArgs(rest, {
-    booleanFlags: ['--json', '--table', '--force'],
+    booleanFlags: ['--json', '--table', '--force', '--allow', '--deny'],
     stringFlags: [
       '--server',
       '--actor',
@@ -117,6 +119,27 @@ export async function runMobileCommand(
       })
       return renderJsonOrTable(parsed, response, () =>
         [`revoked ${response.revoked.deviceId}`, '', renderDevices(response)].join('\n')
+      )
+    }
+
+    if (subcommand === 'sessions') {
+      const allow = hasFlag(parsed, '--allow')
+      if (allow === hasFlag(parsed, '--deny')) {
+        throw new CliUsageError('give exactly one of --allow or --deny')
+      }
+      const response = await requester.requestJson<
+        MobileAuthStateResponse & { device: MobileAuthDevice }
+      >({
+        method: 'POST',
+        path: '/v1/mobile/auth/devices/sessions',
+        body: { deviceId: requireStringFlag(parsed, '--device'), allow },
+      })
+      return renderJsonOrTable(parsed, response, () =>
+        [
+          `agent sessions ${allow ? 'allowed' : 'denied'} for ${response.device.deviceId}`,
+          '',
+          renderDevices(response),
+        ].join('\n')
       )
     }
 

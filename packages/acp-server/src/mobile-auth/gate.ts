@@ -15,8 +15,9 @@ import { isLoopbackPeer } from '../routing/peer.js'
 import {
   FOUNDRY_UI_SCOPE,
   VOX_SCOPE,
+  appSessionRoute,
+  mayUseSessions,
   nativeMobileFeedbackProject,
-  voxSessionRoute,
 } from './scopes.js'
 
 import type { RequestPeer } from '../routing/peer.js'
@@ -145,7 +146,7 @@ export function authorizeMobileRequest(input: MobileAuthorizeInput): MobileAuthD
       : nativeMethod !== undefined
         ? scope !== FOUNDRY_UI_SCOPE || input.method !== nativeMethod
         : scope !== undefined &&
-          !(scope === VOX_SCOPE && voxSessionRoute(input.method, input.pathname)) &&
+          !(mayUseSessions(device) && appSessionRoute(input.method, input.pathname)) &&
           !(nativeProject === undefined && matchesMobileApiScope(input.pathname, scope)) &&
           (feedbackProject === undefined ||
             feedbackProject !== (nativeProject ?? mobileApiIdForScope(scope)))
