@@ -111,8 +111,15 @@ Seat images require a local seat because its runtime reads local upload paths.
 For a remote seat, ACP returns 422 with `remote_seat_images_unsupported`.
 A pre-delivery refusal has `outcome: refused` with a reason.
 Retry Send unchanged. A changed payload conflicts. On `uncertain`, show “may
-have arrived” and open the seat. The mobile input ledger's `route_sends` row
-links the decision to the thread, comment or exact host input receipt.
+have arrived” and open the seat.
+
+The kernel's `threads.deliver` sends to seats and creates threads without
+images, and keeps those outcomes. ACP waits up to 55 seconds for its answer,
+then answers `uncertain`. If the kernel can't be reached and nothing was sent,
+ACP answers `outcome: refused` with `thread_service_unavailable`. ACP itself
+saves a message to an open thread and attaches a new thread's images. The `route_sends`
+row in the mobile input ledger ties each request id to its message, destination
+and pick. It holds a receipt only for what ACP delivered.
 
 ### Subscription quota
 

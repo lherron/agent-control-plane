@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto'
-import { HrcDomainError } from 'hrc-core'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
 import { canonicalRequest } from '../handlers/mobile-input-outcomes.js'
-import { deliverRemoteMobileInput } from '../handlers/mobile-remote-input.js'
 import type { MobileImageInputStore } from '../mobile-image-input-store.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
 import { SeatRestartRefusal, routeAnswers } from '../seat-restart-client.js'
 import { DEFAULT_MAIN_AGENT, readMainAgents } from './main-agents.js'
 import { renderImageMessage } from './message-images.js'
+import { type Answer, unsent } from './routed-delivery.js'
 import { threadCreateUploadScope } from './thread-note-images.js'
 import { ThreadRequestError, readThread } from './thread-records.js'
+import { ThreadsUnavailable } from './thread-requests.js'
 import { sequenceThread } from './thread-sequence.js'
 import { parseThoughtImageUploads } from './thread-thought-images.js'
 import { parseFixture, validThreadRequestId } from './thread-workspace-routes.js'
@@ -62,7 +62,6 @@ function destination(
     id,
     seat,
     displayName: seat,
-    sessionRef: `agent:${agent}:project:${project}:task:${task}/lane:main`,
   }
 }
 
@@ -178,41 +177,6 @@ function pick(input: Input) {
   })
 }
 
-type Target = { sessionRef: string; hostSessionId: string; generation: number }
-async function resolveTarget(
-  deps: RouteContext['deps'],
-  sessionRef: string,
-  hasImages: boolean
-): Promise<Target> {
-  const hrc = deps.hrcClient
-  if (!hrc) throw new ThreadRequestError('hrc_unavailable', 503)
-  const current = await hrc.resolveSession({ sessionRef })
-  // Seat image references are paths in this ACP's local upload spool.
-  if (hasImages && current.found && current.homeNodeId)
-    throw new ThreadRequestError('remote_seat_images_unsupported', 422)
-  const prior = current.session?.lastAppliedIntentJson
-  if (current.found && current.session.status === 'active' && prior) {
-    return { sessionRef, hostSessionId: current.hostSessionId, generation: current.generation }
-  }
-  // A bare session has no launch intent. HRC also selects the successor of an
-  // archived conversation here, before we persist the first delivery fence.
-  if (!hrc.ensureTarget) throw new ThreadRequestError('seat_unavailable', 503)
-  const runtimeIntent =
-    prior ??
-    (
-      await hrc.resolveRuntimeIntent({
-        scopeRef: sessionRef.split('/lane:')[0] as string,
-        runMode: 'task',
-        interactive: true,
-        preferredMode: 'headless',
-      })
-    ).intent
-  const target = await hrc.ensureTarget({ sessionRef, runtimeIntent })
-  if (!target.activeHostSessionId || !target.generation)
-    throw new ThreadRequestError('seat_unavailable', 503)
-  return { sessionRef, hostSessionId: target.activeHostSessionId, generation: target.generation }
-}
-
 async function deliver(input: Input, raw: Fields) {
   const { deps, store, draft, hash } = input
   const { requestId, text, uploadIds, context } = draft
@@ -220,89 +184,52 @@ async function deliver(input: Input, raw: Fields) {
   const fixture = parseFixture(raw['fixture'])
   const pickRef = raw['pickRef'] ?? null
   const signature = fingerprint({ hash, destination: id, pickRef, fixture })
-  let row = store.routeSend(requestId)
-  const agents =
-    !row && typeof id === 'string' && id.startsWith('main:') ? await mainAgents(deps) : undefined
-  const accepted = destination(id, agents)
+  const accepted = destination(id)
+  const saved = store.routeSend(requestId)
+  const threads = createThreads(deps, 'mobile')
+  let row = saved
   if (!row) {
     const pick = typeof pickRef === 'string' ? store.routePick(pickRef, hash) : null
     if (pickRef !== null && !pick) throw new ThreadRequestError('pick_mismatch', 409)
-    let target: Target | undefined
-    if (accepted.sessionRef) {
-      try {
-        target = await resolveTarget(deps, accepted.sessionRef, uploadIds.length > 0)
-      } catch (error) {
-        // No message has been attempted or reserved yet.
-        const reason =
-          error instanceof HrcDomainError
-            ? error.code
-            : error instanceof ThreadRequestError
-              ? error.message
-              : 'seat_unavailable'
-        return Response.json(
-          { ok: false, outcome: 'refused', destination: accepted.id, reason },
-          {
-            status:
-              error instanceof ThreadRequestError
-                ? error.status
-                : error instanceof HrcDomainError
-                  ? 422
-                  : 503,
-          }
-        )
-      }
-    }
-    row = store.reserveRoute(
-      requestId,
-      signature,
-      { pick, context, imageUploadIds: uploadIds, destination: accepted.id },
-      target
-    )
+    // A repeat needs the same words, even after the uploads have expired.
+    const message =
+      accepted.seat && uploadIds.length ? renderImageMessage(text, imagePaths(input)) : undefined
+    row = store.reserveRoute(requestId, signature, {
+      pick,
+      context,
+      imageUploadIds: uploadIds,
+      destination: accepted.id,
+      message,
+    })
   }
   if (!row || row.fingerprint !== signature)
     throw new ThreadRequestError('request_id_conflict', 409)
   if (row.receipt) return Response.json(JSON.parse(row.receipt))
+  const answer = ({ status, body, unsent }: Answer) => {
+    if (unsent && !saved) store.releaseRoute(requestId)
+    return Response.json(body, { status })
+  }
+  if (accepted.seat || (!accepted.thread && !uploadIds.length)) {
+    const { message } = JSON.parse(row.decision) as { message?: string }
+    return answer(
+      await threads.deliver(
+        {
+          requestId,
+          destination: accepted.id,
+          text: message ?? renderImageMessage(text, imagePaths(input)),
+          ...(accepted.seat && uploadIds.length ? { localFiles: true } : {}),
+          ...(!accepted.seat && fixture ? { fixture } : {}),
+        },
+        saved !== null
+      )
+    )
+  }
   const done = (data: Fields) => {
     const result = { ok: true, destination: accepted.id, ...data }
     store.finishRoute(requestId, result)
     return Response.json(result)
   }
   const key = `route-${fingerprint({ requestId })}`
-  if (row.target) {
-    const target = JSON.parse(row.target) as Target
-    const { hostSessionId, sessionRef, generation } = target
-    const hrc = deps.hrcClient
-    if (!hrc) throw new ThreadRequestError('hrc_unavailable', 503)
-    const saved = store.lookup(hostSessionId, key)
-    if (saved?.outcome.state !== 'accepted') {
-      const message = saved?.outcome.text ?? renderImageMessage(text, imagePaths(input))
-      await deliverRemoteMobileInput(
-        hrc,
-        store,
-        hostSessionId,
-        {
-          sessionRef,
-          text: message.trim(),
-          fences: { expectedHostSessionId: hostSessionId, expectedGeneration: generation },
-        },
-        key
-      )
-    }
-    const record = store.lookup(hostSessionId, key)
-    if (record?.outcome.state === 'accepted')
-      return done({ ...target, outcome: 'delivered', clientInputId: key, runId: record.ownerRunId })
-    const state = record?.outcome.state
-    return Response.json(
-      {
-        ok: false,
-        ...target,
-        destination: accepted.id,
-        outcome: state === 'not_admitted' || state === 'refused' ? state : 'uncertain',
-      },
-      { status: state === 'refused' ? 422 : 503 }
-    )
-  }
-  const threads = createThreads(deps, 'mobile')
   if (accepted.thread) {
     const threadId = accepted.thread
     const work = await threads.client()
@@ -328,15 +255,21 @@ async function deliver(input: Input, raw: Fields) {
     return done({ outcome: 'delivered', threadId, commentId: result.comment.id })
   }
   const title = text.trim().split(/\s+/).slice(0, 10).join(' ').slice(0, 100) || '[Attached images]'
-  const created = await threads.createMobile({
-    requestId,
-    title,
-    note: text,
-    uploadIds,
-    imageStore: store,
-    ...(accepted.project ? { routedProject: accepted.project } : {}),
-    ...(fixture ? { fixture } : {}),
-  })
+  const created = await threads
+    .createMobile({
+      requestId,
+      title,
+      note: text,
+      uploadIds,
+      imageStore: store,
+      ...(accepted.project ? { routedProject: accepted.project } : {}),
+      ...(fixture ? { fixture } : {}),
+    })
+    .catch((error) => {
+      if (error instanceof ThreadsUnavailable && !saved) return null
+      throw error
+    })
+  if (!created) return answer(unsent(accepted.id))
   if (!created.ok || !('threadId' in created))
     return Response.json({ ...created, destination: accepted.id }, { status: 503 })
   return done({

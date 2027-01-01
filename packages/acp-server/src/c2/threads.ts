@@ -3,6 +3,7 @@
  * out everything that creates, opens, closes, moves or edits a thread.
  */
 import type { KernelCaller } from '../kernel-client.js'
+import { type RoutedMessage, deliverRouted } from './routed-delivery.js'
 import { creationOptions, threadOptions } from './thread-composer.js'
 import { type ThreadsDeps, threadContext } from './thread-context.js'
 import { createMobileThread, createThread } from './thread-create.js'
@@ -51,6 +52,8 @@ export function createThreads(deps: ThreadsDeps, client: keyof typeof WAIT_MS = 
     createMobile: (input: Parameters<typeof createMobileThread>[1]) =>
       createMobileThread(ctx, input, deadline()),
     create: (input: Parameters<typeof createThread>[1]) => createThread(ctx, input, deadline()),
+    deliver: (message: RoutedMessage, repeat: boolean) =>
+      deliverRouted(message, repeat, deadline()),
     edit: (id: string, body: Parameters<typeof editThread>[1]) => editThread(id, body, deadline()),
     open: async (id: string, requestId: string) => {
       const { session: _, ...opened } = await openThread(id, requestId, deadline())

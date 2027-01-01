@@ -33,7 +33,7 @@ export class ThreadOutcomeUnknown extends Error {
   }
 }
 
-type Operation = 'create' | 'open' | 'close' | 'reopen' | 'rebind' | 'edit'
+type Operation = 'create' | 'open' | 'close' | 'reopen' | 'rebind' | 'edit' | 'deliver'
 type Args = { requestId: string; thread?: string } & Record<string, unknown>
 type Job =
   | { status: 'running' | 'unknown' }

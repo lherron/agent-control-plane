@@ -410,18 +410,23 @@ export class MobileImageInputStore {
 
   routeSend(id: string) {
     return this.db
-      .query<{ fingerprint: string; target: string | null; receipt: string | null }, [string]>(
-        'SELECT fingerprint,target,receipt FROM route_sends WHERE request_id=?'
+      .query<{ fingerprint: string; decision: string; receipt: string | null }, [string]>(
+        'SELECT fingerprint,decision,receipt FROM route_sends WHERE request_id=?'
       )
       .get(id)
   }
 
-  reserveRoute(id: string, fingerprint: string, decision: object, target?: object) {
+  reserveRoute(id: string, fingerprint: string, decision: object) {
     this.db.run(
-      'INSERT OR IGNORE INTO route_sends(request_id,fingerprint,decision,target) VALUES(?,?,?,?)',
-      [id, fingerprint, JSON.stringify(decision), target ? JSON.stringify(target) : null]
+      'INSERT OR IGNORE INTO route_sends(request_id,fingerprint,decision) VALUES(?,?,?)',
+      [id, fingerprint, JSON.stringify(decision)]
     )
     return this.routeSend(id)
+  }
+
+  /** Forget a request that was refused before anything was sent for it. */
+  releaseRoute(id: string) {
+    this.db.run('DELETE FROM route_sends WHERE request_id=? AND receipt IS NULL', [id])
   }
 
   finishRoute(id: string, receipt: object) {
