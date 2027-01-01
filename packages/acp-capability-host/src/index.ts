@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import { Database } from 'bun:sqlite'
-import { clientFromUserAgent, writeLogLine } from 'acp-core'
+import { callerFromHeader, clientFromUserAgent, writeLogLine } from 'acp-core'
 import { createDefaultDeps, newServer } from 'cap-service'
 import type { CatalogStore } from 'catalog-store'
 
@@ -529,7 +529,7 @@ async function serveCapSocket(
 
 /**
  * One `rpc.request` line per cap.sock frame at completion (logging.md L3): the
- * method as received, `ok` or the refusal code, and the frame's `client` token.
+ * method as received, `ok` or the refusal code, and the frame's client and caller.
  * Frames and bodies never reach the log.
  */
 function logRpcRequest(line: string, response: JsonRpcResponse, startedAt: number): void {
@@ -544,6 +544,11 @@ function logRpcRequest(line: string, response: JsonRpcResponse, startedAt: numbe
   }
   const op = typeof frame['method'] === 'string' ? frame['method'].slice(0, 128) : 'unknown'
   const client = clientFromUserAgent(typeof frame['client'] === 'string' ? frame['client'] : null)
+  const rawCaller = frame['caller']
+  const caller =
+    rawCaller === undefined || typeof rawCaller === 'string'
+      ? callerFromHeader(rawCaller)
+      : 'invalid'
   const outcome =
     response.error === undefined
       ? 'ok'
@@ -561,6 +566,7 @@ function logRpcRequest(line: string, response: JsonRpcResponse, startedAt: numbe
         outcome,
         durationMs: Math.round(performance.now() - startedAt),
         client,
+        caller,
       },
     },
     'stdout'

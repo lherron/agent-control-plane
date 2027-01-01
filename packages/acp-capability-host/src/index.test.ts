@@ -119,21 +119,25 @@ describe('acp-capability-host', () => {
         },
       })
       socket.write(
-        `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'cap.provider.list', client: 'cap/0.3.0 (darwin)' })}\n`
+        `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'cap.provider.list', client: 'cap/0.3.0 (darwin)', caller: 'cap:test' })}\n`
       )
       socket.write(
         `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'cap.provider.describe', params: { provider: 'no.such.cap' } })}\n`
       )
+      socket.write('{}\n')
+      socket.write(`${JSON.stringify({ caller: 'bad caller' })}\n`)
+      socket.write(`${JSON.stringify({ caller: 42 })}\n`)
       const deadline = Date.now() + 3000
-      while (received.split('\n').length < 3 && Date.now() < deadline) await Bun.sleep(5)
+      while (received.split('\n').length < 6 && Date.now() < deadline) await Bun.sleep(5)
       socket.end()
     } finally {
       console.log = originalLog
     }
 
-    expect(lines).toHaveLength(2)
+    expect(lines).toHaveLength(5)
     expect(lines[0]).toMatchObject({ component: 'rpc', event: 'rpc.request' })
     expect(Object.keys(lines[0]?.data ?? {}).sort()).toEqual([
+      'caller',
       'client',
       'durationMs',
       'listener',
@@ -145,12 +149,18 @@ describe('acp-capability-host', () => {
       op: 'cap.provider.list',
       outcome: 'ok',
       client: 'cap/0.3.0',
+      caller: 'cap:test',
     })
     expect(lines[1]?.data).toMatchObject({
       listener: 'cap',
       op: 'cap.provider.describe',
       client: 'unknown',
+      caller: 'unknown',
     })
+    expect(lines[2]?.data).toMatchObject({ op: 'unknown', outcome: '-32600', caller: 'unknown' })
+    expect(lines[3]?.data['caller']).toBe('invalid')
+    expect(lines[4]?.data['caller']).toBe('invalid')
+    expect(JSON.stringify(lines)).not.toContain('bad caller')
     expect(lines[1]?.data['outcome']).toBe('cap.not_found')
     expect(JSON.stringify(lines)).not.toContain('no.such.cap')
   })
