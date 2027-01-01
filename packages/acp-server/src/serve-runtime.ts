@@ -8,6 +8,7 @@ import { createAspcService } from 'spaces-aspc'
 import { createCollaborationLedger } from 'wrkq-lib'
 import { createAccessLogger } from './access-log.js'
 import { createAcpListenerHandlers } from './acp-listener.js'
+import { c2ConfigFromEnv } from './c2/config.js'
 import { createAcpServer } from './create-acp-server.js'
 import { resolveAcpServerDeps } from './deps.js'
 import { Foundry, foundryDirect } from './fitkit/foundry.js'
@@ -127,7 +128,7 @@ export async function startAcpServeBin(options: AcpServerCliOptions): Promise<{
     stateStore,
     ...launcherDeps,
     // T-12207: the C2 cards host is always on where this instance has HRC.
-    ...(launcherDeps.hrcClient !== undefined ? { c2: {} } : {}),
+    ...(launcherDeps.hrcClient !== undefined ? { c2: c2ConfigFromEnv() } : {}),
     ...(inputQueueMaxDepth !== undefined || inputQueueTtlMs !== undefined
       ? {
           inputQueuePolicy: {

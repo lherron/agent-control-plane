@@ -15,9 +15,6 @@ export class SeatRestartRefusal extends Error {
 
 export class SeatRestartUnanswered extends Error {}
 
-/** The kernel refused the connection, so it never saw the call. */
-export class KernelUnreachable extends Error {}
-
 export class KernelProtocolError extends SeatRestartUnanswered {}
 export class KernelRequestTimeout extends SeatRestartUnanswered {}
 
@@ -50,7 +47,7 @@ export function kernelSocket(): string {
  * A refusal rejects with {@link SeatRestartRefusal} (the module's HTTP status
  * travels in `detail.status`); a call that may have committed but never
  * answered rejects with {@link SeatRestartUnanswered}; a failure to connect
- * at all rejects with {@link KernelUnreachable}, so callers can tell "nothing was sent"
+ * at all rejects with a plain `Error`, so callers can tell "nothing was sent"
  * from "outcome unknown".
  */
 export function kernelCall(
@@ -102,7 +99,7 @@ export function kernelCall(
       }
     })
     socket.on('error', (error) => {
-      reject(new (sent ? SeatRestartUnanswered : KernelUnreachable)(error.message))
+      reject(sent ? new SeatRestartUnanswered(error.message) : new Error(error.message))
     })
     socket.on('close', () => {
       clearTimeout(timeout)

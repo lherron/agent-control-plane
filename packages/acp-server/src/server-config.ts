@@ -241,6 +241,7 @@ export function renderHelp(): string {
     `  ACP_ACTOR         Defaults to WRKQ_ACTOR or ${DEFAULT_ACTOR}`,
     '  WRKF_BIN          Defaults to wrkf',
     '  ACP_WRKF_DISABLED Set to 1 or true to bypass wrkf startup in local dev/test',
+    '  ACP_C2_VESTA_SEAT  Vesta seat whose C2 scope row and asks this instance serves; defaults to agent:vesta:project:c2:task:primary',
   ].join('\n')
 }
 

@@ -223,8 +223,11 @@ export async function withC2Acp<T>(
     userAgent: 'acp-c2-reds',
   })
   const c2: AcpC2Config = {
+    vestaSeat,
+    node: NODE,
     artifactRoots: [roots.wrkqArtifacts, roots.scratchC2],
     pollMs: 50,
+    literalInputTimeoutMs: 250,
     ...options.config,
   }
   const overrides: Partial<AcpServerDeps> = {
