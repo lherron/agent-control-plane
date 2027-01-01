@@ -14,23 +14,6 @@ export type HrcHostSessionReadItem =
   | HrcSessionRecord
   | { hostSessionId: string; error: { code: string; message?: string | undefined } }
 
-/** One seat handoff as `GET /v1/seat-handoffs` lists it (max3 HRC 57000d0a, 2026-11-07). */
-export type HrcSeatHandoff = {
-  id: string
-  scopeRef: string
-  laneRef: string
-  state: string
-  createdAt: string
-  acknowledgedAt?: string | null | undefined
-}
-
-export type ListSeatHandoffsQuery = {
-  scopeRef?: string | undefined
-  project?: string | undefined
-  /** Acknowledged ones too; HRC lists only pending ones otherwise. */
-  all?: boolean | undefined
-}
-
 /** Independently fenced HRC continuity work register (`/v1/sessions/work`). */
 export type SessionWork =
   | { kind: 'none' }
@@ -139,15 +122,6 @@ export class AcpHrcSdkClient extends HrcClient {
     })
     if (!response.ok) await this.throwTypedError(response)
     return (await response.json()) as SessionWorkState
-  }
-
-  /** `GET /v1/seat-handoffs` (T-12715): what `prae seat handoff find` reads. */
-  listSeatHandoffs(query: ListSeatHandoffsQuery): Promise<{ handoffs: HrcSeatHandoff[] }> {
-    const params = new URLSearchParams()
-    if (query.scopeRef !== undefined) params.set('scopeRef', query.scopeRef)
-    if (query.project !== undefined) params.set('project', query.project)
-    if (query.all === true) params.set('all', 'true')
-    return this.getJson(`/v1/seat-handoffs?${params}`)
   }
 
   /**

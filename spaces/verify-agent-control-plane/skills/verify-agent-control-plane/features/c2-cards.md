@@ -2,9 +2,10 @@
 
 ## Sub-features
 
-The kernel's c2 module (praesidium-kernel `modules/c2`) is the card controller: it builds the view, carries out every action and does the background work (T-18443). ACP is the phone's transport to it and writes no c2 or `hrc/asks` record (T-18501). The law is c2 `docs/card-contract.md`, §12 "Mobile wire" for the phone and §17 for the module. `controller-host.ts`, `hrc-adapter.ts` and the rest of the old controller stay in the tree, out of use, until T-18442 deletes them with c2-core.
+The kernel's c2 module (praesidium-kernel `modules/c2`) is the card controller: it builds the view, carries out every action and does the background work (T-18443). ACP is the phone's transport to it and writes no c2 or `hrc/asks` record (T-18501). The law is c2 `docs/card-contract.md`, §12 "Mobile wire" for the phone and §17 for the module.
 
 What ACP adds to an action (`src/c2/card-actions.ts`), within 28 s in all:
+- a malformed request is 400 `invalid_request` with the reason, and never reaches the module (`src/c2/card-request.ts`);
 - it asks `c2.check`, and a finished answer that isn't allowed goes to the phone, a repeat's recorded result included;
 - when the check says `openSeatFirst`, it opens the thread's own stopped seat under the thread lock and names that runtime in `c2.act`. The open has its own HRC key: under the requestId, HRC would take the answer for a repeat of the open and drop it. A refused open is `not_submitted {start_failed}`, an unconfirmed one `unknown_outcome`, and neither calls `c2.act`;
 - it asks `c2.result` every 100 ms. 503 `not_submitted` needs a finished answer or a refused open. 503 `home_unavailable` means the kernel refused the connection or serves no such operation. Everything else, a lost reply and `program_unavailable` included, is `unknown_outcome`;
@@ -14,7 +15,7 @@ The transport is:
 - the card source. ACP follows the `seat`, `seat.ext`, `workstream` and `feed` rows and calls `c2.view` on a change, at most once per 2 s, at `nextChangeAt`, every 30 s and after an action. While the kernel or module is away it serves the last view with `home.stale`, or 503 `home_unavailable` when it has none. `src/c2/card-wire.ts` names every field that may leave ACP: `detailRef` is a private path and becomes an opaque artifact id, and the module's `member`, `complete`, `nextChangeAt` and document revision stay inside. The wire `revision` is a hash of the outgoing card content alone;
 - the v2 snapshot and long poll. `view=waiting` selects waiting and answerable feed items and their live dependencies, with exact entries and the same global revision. Repeated `retain` values use the URL-encoded `<seat.sessionRef>#<itemId>` from the mobile feed. The client clears `after` when selection changes. More than 32 distinct retained identities selects full;
 - the paint trace. The snapshot logs aggregate fence readiness, the module's `home.state` as `homeState` and its `complete` as `memberOwnersComplete`, and `traceId` (or a UUID `X-Request-Id`) joins the applied snapshot to its paint report;
-- actions with receipts and replay. `capabilities.actions` is the module's list (answer, compose, jump, delegate, rotate, elucidate, release, delete, snooze). only the fields of §12.4's Response and `started` reach the phone;
+- actions with receipts and replay. `capabilities.actions` is the module's list (answer, compose, jump, delegate, rotate, elucidate, release, delete, snooze). Only the fields of §12.4's Response that the module sends, and `started`, reach the phone;
 - photos on an `answer` or `compose` (T-17773). `imageUploadIds` name uploads staged under the action's `requestId`; ACP appends their local paths to the text before c2 admission. A missing photo, a remote seat or an absent image store is `not_submitted` with the reason;
 - read-only reconciliation;
 - row explanations (`c2.detail` HTML);
@@ -22,7 +23,7 @@ The transport is:
 
 The v1 card routes remain registered and answer 410 `wire_version_unsupported`, so an old phone build fails closed. Row policy, receipts and outcomes belong to the module. HRC annotations are the only store.
 
-Source anchors (repo-relative): packages/acp-server/src/c2 (card-actions, cards, routes, artifacts, config); packages/acp-cli/src/commands/c2.ts; packages/acp-server/test/c2. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
+Source anchors (repo-relative): packages/acp-server/src/c2 (card-actions, card-request, card-wire, cards, routes, artifacts, config); packages/acp-cli/src/commands/c2.ts; packages/acp-server/test/c2. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
 - Surface: `cli:acp c2 []`
 - Surface: `cli:acp c2 scope []`
@@ -52,14 +53,13 @@ The loopback member supplement uses `GET /v1/c2/cards/members?v=2`. Follow its c
 
 ## Driving it
 
-Route behavior is proven by `bun test packages/acp-server/test/c2`. That runs the real router and listener on Bun.serve and a real hrc-sdk client over a unix-socket HRC double. The double mirrors rusthrc's annotation admission, attention, sessions, runtimes and fenced literal input. A kernel socket double (`fake-kernel.ts`) projects the HRC double's rows and carries out actions with c2-core, in the shapes a real kernel answered with. The suite covers:
+Route behavior is proven by `bun test packages/acp-server/test/c2`. That runs the real router and listener on Bun.serve. A kernel socket double (`fake-kernel.ts`) answers with what the real c2 module said on an isolated kernel, kept in `golden/c2-module.json`. To record it again after the module's answers change, run `var/wrkq-artifacts/T-18442/capture.py`. The suite covers:
 - the v2 snapshot and long poll, and the v1 410s (no write, no send);
-- answer round trip: the question in the text, `sent` stamped per row, the row claim's outcome and one ledger act per row;
-- replay and mismatch, a two-client race on one row, reconciliation;
+- an answer's calls to the module, a repeat, the module's refusals, every malformed request, reconciliation;
 - ACP's own rules for an action: call order, the open, and what each kernel error tells the phone (`card-actions.test.ts`);
 - explanation artifact refusals.
 
-The module's own tests cover claims, recovery, the nudge, wakes and the rotated line (`modules/c2/test_cards.py`).
+The module's own tests cover delivery, the stamp, claims, races, recovery, the nudge, wakes and the rotated line (`modules/c2/test_cards.py`).
 
 End to end, `var/wrkq-artifacts/T-18501/rig.py` starts an isolated HRC, wrkqd, kernel and ACP. Its `a1` to `a5` scripts answer live and stopped seats through the routes, and take ACP or the kernel away in the middle.
 
@@ -101,7 +101,7 @@ A positive scratch snapshot or action needs that flag and an isolated kernel wit
 
 ## Proven when
 
-`bun test packages/acp-server/test/c2` green proves ACP's routes against the HRC and kernel doubles only.
+`bun test packages/acp-server/test/c2` green proves ACP's routes against the kernel double only.
 
 Installed proof is owner-driven and recorded on c2 T-12239. It covers card contract rev 4.1 §11 and seat-asks §8, against installed max3 on a fixture seat the C2 owner cleared. The live readback of one fixture answer must show:
 - the seat transcript with the exact text, including the question;

@@ -34,7 +34,7 @@ export interface AcpServer {
   handler(request: Request, options?: AcpServerHandlerOptions): Promise<Response>
   /** The template `method pathname` would route to, without running it. */
   routeTemplate(method: string, pathname: string): string
-  /** Stop instance-owned background work (the C2 controller host). */
+  /** Stop instance-owned background work (the card service). */
   close?(): Promise<void>
 }
 
