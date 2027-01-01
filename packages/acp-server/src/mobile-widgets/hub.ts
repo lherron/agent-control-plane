@@ -113,8 +113,6 @@ export class WidgetEventHub {
   private following = false
   private followAbort: AbortController | undefined
   private fallbackTimer: ReturnType<typeof setInterval> | undefined
-  private lastRecordSeq = -1
-  private lastRecordEpoch = ''
 
   constructor(client: WidgetsClient = kernelWidgetsClient, options?: WidgetHubOptions) {
     this.client = client
@@ -231,9 +229,9 @@ export class WidgetEventHub {
     if (!this.readRecord) return
     const record = await this.readRecord()
     if (!record) return
-    if (record.epoch === this.lastRecordEpoch && record.seq === this.lastRecordSeq) return
-    this.lastRecordEpoch = record.epoch
-    this.lastRecordSeq = record.seq
+    // Compare with the hub's own position only: if this sync fails, or
+    // joins one already in flight from before the change, the next commit
+    // still sees the record ahead and retries.
     if (record.epoch !== this.moduleEpoch || record.seq !== this.seq) {
       await this.sync().catch(() => undefined)
     }
@@ -281,9 +279,10 @@ export class WidgetEventHub {
       }
     })()
     this.syncPromise = run
-    void run.finally(() => {
+    const clear = () => {
       if (this.syncPromise === run) this.syncPromise = null
-    })
+    }
+    run.then(clear, clear)
     return run
   }
 
