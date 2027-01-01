@@ -1160,6 +1160,7 @@
         "InMemoryInputQueueStore",
         "InMemoryRunStore",
         "InMemorySessionAdmissionSequenceStore",
+        "kernelSocket",
         "parseCliArgs",
         "renderAcpServerHelp",
         "resolveCliOptions",

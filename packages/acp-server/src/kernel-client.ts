@@ -1,6 +1,4 @@
 import { createConnection } from 'node:net'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 
 export class SeatRestartRefusal extends Error {
   constructor(
@@ -38,11 +36,12 @@ export type KernelReply =
       feed?: unknown
     }
 
+/**
+ * Only the `acp` command fills in the live kernel. Code that runs any other way must name one,
+ * because a call here creates real threads and starts real seats.
+ */
 export function kernelSocket(): string {
-  return (
-    process.env['PRAESIDIUM_KERNEL_SOCKET'] ??
-    join(homedir(), 'praesidium/var/run/praesidium/kernel.sock')
-  )
+  return process.env['PRAESIDIUM_KERNEL_SOCKET'] ?? '/PRAESIDIUM_KERNEL_SOCKET/is-not-set'
 }
 
 /** Lance through one of his own clients, or a live seat of this node. */

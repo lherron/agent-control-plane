@@ -93,8 +93,10 @@ taking precedence over Consul so a local override never needs a KV write:
 - `#work-activity` channel: `ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID` env, else
   the equivalent `cfg/dev/_global/discord/work_activity_channel_id` Consul
   key. Unset disables only that egress. The cards come from the kernel's
-  `task.events` source on `PRAESIDIUM_KERNEL_SOCKET` (default
-  `~/praesidium/var/run/praesidium/kernel.sock`).
+  `task.events` source on `PRAESIDIUM_KERNEL_SOCKET`. The `acp`
+  command fills in `~/praesidium/var/run/praesidium/kernel.sock`. Tests and
+  scripts that import ACP have no default, because a call there can create
+  real threads and start real seats.
 - Virtu test-bot token (for scripted Discord testing, not production):
   `cfg/dev/_global/discord/virtu_bot_token`, read directly by
   `scripts/virtu-send.sh`.

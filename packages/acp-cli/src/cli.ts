@@ -1,5 +1,8 @@
 #!/usr/bin/env bun
 
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
 import { repeatable } from 'cli-kit'
 import { Command, CommanderError } from 'commander'
 
@@ -448,6 +451,11 @@ export async function main(
 }
 
 if (import.meta.main) {
+  // The one place that names the live kernel; see kernelSocket in acp-server.
+  process.env['PRAESIDIUM_KERNEL_SOCKET'] ??= join(
+    homedir(),
+    'praesidium/var/run/praesidium/kernel.sock'
+  )
   try {
     const cliArgs = process.argv.slice(2)
     const program = buildProgram({}, cliArgs)

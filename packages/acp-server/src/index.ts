@@ -46,6 +46,7 @@ export {
   createWrkqClientLifecycle,
   type WrkqClientLifecycle,
 } from './wrkq-client-lifecycle.js'
+export { kernelSocket } from './kernel-client.js'
 export { callCardScope, type CardScope } from './seat-restart-client.js'
 
 export { WrkqCommitWaker, type CommitWaker } from './wrkq-commit-waker.js'

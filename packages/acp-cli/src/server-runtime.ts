@@ -1,14 +1,18 @@
 import { openSync, readFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
-import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { createClient } from '@wrkq/client'
 import { writeLogLine } from 'acp-core'
 import { openInterfaceStore } from 'acp-interface-store'
-import { type AcpServerCliOptions, resolveCliOptions, startAcpServeBin } from 'acp-server'
+import {
+  type AcpServerCliOptions,
+  kernelSocket,
+  resolveCliOptions,
+  startAcpServeBin,
+} from 'acp-server'
 import {
   DEFAULT_BINDINGS_REFRESH_MS,
   DEFAULT_DELIVERY_IDLE_MS,
@@ -535,9 +539,7 @@ async function startGatewayInProcess(
     deliveryIdleMs: envNumber(['ACP_DELIVERY_IDLE_MS'], DEFAULT_DELIVERY_IDLE_MS),
     ...(jobRunsChannelId !== undefined ? { jobRunsChannelId } : {}),
     ...(workActivityChannelId !== undefined ? { workActivityChannelId } : {}),
-    kernelSocketPath:
-      optionalEnvValue(env, 'PRAESIDIUM_KERNEL_SOCKET') ??
-      join(homedir(), 'praesidium/var/run/praesidium/kernel.sock'),
+    kernelSocketPath: kernelSocket(),
     ...(controlPlaneChannelId !== undefined ? { controlPlaneChannelId } : {}),
     maxDeliveryAttempts: envNumber(
       ['ACP_DISCORD_LEDGER_MAX_DELIVERY_ATTEMPTS'],
