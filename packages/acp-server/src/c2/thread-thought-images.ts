@@ -3,6 +3,7 @@ import { type WorkClient, WorkRpcError, type WrkqAttachment } from '@wrkq/client
 import {
   MOBILE_IMAGE_INPUT,
   type MobileImageInputStore,
+  type MobileImageType,
   THOUGHT_UPLOAD_SCOPE_PREFIX,
   type ThoughtImagePlan,
 } from '../mobile-image-input-store.js'
@@ -218,6 +219,42 @@ function plan({ bytes: _bytes, ...descriptor }: FittedThoughtImage): ThoughtImag
   return descriptor
 }
 
+/** Re-derive an unsaved upload's plan, from its stored attachment if staged bytes are gone. */
+async function refitStaged(
+  work: WorkClient,
+  thread: Thread,
+  attachments: ReadonlyMap<string, WrkqAttachment>,
+  key: string,
+  index: number,
+  store: MobileImageInputStore,
+  scope: string,
+  uploadId: string
+): Promise<FittedThoughtImage> {
+  try {
+    const staged = upload(store, scope, uploadId)
+    return await originalThoughtImage(staged.bytes, staged.contentType)
+  } catch (error) {
+    if (!(error instanceof ThreadRequestError && error.status === 404)) throw error
+    for (const ext of ['png', 'jpg'] as const) {
+      const candidate = [...attachments.values()].find(
+        (item) => item.filename === `thought-${sha256(key)}-${index + 1}.${ext}`
+      )
+      if (!candidate) continue
+      const contentType = candidate.mimeType as MobileImageType
+      const bytes = await readAttachmentBytes(work, thread, {
+        id: candidate.id,
+        contentType,
+        sizeBytes: candidate.sizeBytes,
+        checksum: candidate.checksum,
+        width: 1,
+        height: 1,
+      })
+      return await originalThoughtImage(bytes, contentType)
+    }
+    throw error
+  }
+}
+
 function filename(key: string, index: number, expected: ThoughtImagePlan): string {
   const ext = expected.contentType === 'image/png' ? 'png' : 'jpg'
   return `thought-${sha256(key)}-${index + 1}.${ext}`
@@ -317,8 +354,10 @@ export async function prepareThoughtImages(
     JSON.stringify(feedback ? [body, uploadIds, thread.id] : [body, uploadIds])
   )
   const fitted = new Map<number, FittedThoughtImage>()
+  let keyChecked = false
   if (!reservation) {
     await requireUnusedKey(work, idempotencyKey)
+    keyChecked = true
     for (const [index, uploadId] of uploadIds.entries()) {
       const staged = upload(store, scope, uploadId)
       fitted.set(index, await originalThoughtImage(staged.bytes, staged.contentType))
@@ -335,26 +374,37 @@ export async function prepareThoughtImages(
     return { name, expected, saved: savedImage(attachments, name, expected) }
   })
   if (pending.some(({ saved }) => !saved) && !fitted.size) {
-    // An occupied key here is already published. Never replace a deleted attachment.
-    await requireUnusedKey(work, idempotencyKey)
     for (const [index, uploadId] of uploadIds.entries()) {
       if (pending[index]?.saved) continue
-      const staged = upload(store, scope, uploadId)
-      fitted.set(index, await originalThoughtImage(staged.bytes, staged.contentType))
+      fitted.set(
+        index,
+        await refitStaged(work, thread, attachments, idempotencyKey, index, store, scope, uploadId)
+      )
     }
   }
   for (const [index, image] of fitted) {
-    const expected = pending[index]?.expected
+    const item = pending[index]
+    if (!item) thoughtConflict()
     if (
-      !expected ||
-      image.checksum !== expected.checksum ||
-      image.contentType !== expected.contentType ||
-      image.sizeBytes !== expected.sizeBytes ||
-      image.width !== expected.width ||
-      image.height !== expected.height
+      image.checksum === item.expected.checksum &&
+      image.contentType === item.expected.contentType &&
+      image.sizeBytes === item.expected.sizeBytes &&
+      image.width === item.expected.width &&
+      image.height === item.expected.height
     )
-      thoughtConflict()
+      continue
+    // A reservation made before originals were kept holds the shrunken plan
+    // for a staged upload that was never attached. Adopt the original plan
+    // for that upload rather than failing its thought.
+    if (item.saved) thoughtConflict()
+    const expected = plan(image)
+    item.expected = expected
+    item.name = filename(idempotencyKey, index, expected)
+    item.saved = savedImage(attachments, item.name, expected)
   }
+  // An occupied key here is already published. Never replace a deleted attachment.
+  if (!keyChecked && pending.some(({ saved }) => !saved))
+    await requireUnusedKey(work, idempotencyKey)
   const images: StoredImage[] = []
   for (const [index, item] of pending.entries()) {
     let attachment = item.saved
