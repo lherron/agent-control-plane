@@ -78,8 +78,15 @@ export function outputText(text: string): string {
     .filter((line) => !/^\s*(?:[-*]\s*)?(?:revision|commit|pin|sha)(?: hash)?\s*[:=]/i.test(line))
     .join('\n')
     .replace(
-      /`?\b([\w.-]+@`?)?\b(?=[0-9a-f]{7,64}\b)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b`?(,?[ \t]*)/gi,
-      (_match, repo, separator) => (repo ? '' : separator)
+      /([ \t]*)`?\b([\w.-]+@`?)?\b(?=[0-9a-f]{7,64}\b)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b`?(,?[ \t]*)/gi,
+      (
+        match,
+        lead: string,
+        repo: string | undefined,
+        separator: string,
+        at: number,
+        line: string
+      ) => (repo ? lead : separator || (/[.,;:)]/.test(line[at + match.length] ?? '') ? '' : lead))
     )
 }
 

@@ -266,12 +266,24 @@ test('activity fences its cursor on separate records and maps their history', as
       resource_id: 'W-00001',
       timestamp: '2026-11-23T00:00:00Z',
       principal_ref: 'agent:cody',
-      payload: JSON.stringify({ ns: 'acp', kind: 'thread.output', id: 'o-new' }),
+      payload: JSON.stringify({ ns: 'acp', kind: 'thread.output', id: 'o-59' }),
+    },
+    {
+      id: 2,
+      event_type: 'task.ext.delete',
+      resource_id: 'W-00001',
+      timestamp: '2026-11-23T00:01:00Z',
+      principal_ref: 'agent:cody',
+      payload: JSON.stringify({ ns: 'acp', kind: 'thread.output', id: 'o-gone' }),
     },
   ]
   const { work, seed } = surfaceOwner({ v: 1, outputs, pins: [] }, history)
   const first = await workspaceActivity(work, thread, null)
-  expect(first.items.some((item) => item.kind === 'output' && item.ref === 'event:1')).toBe(true)
+  // A stored result shows once, as itself; its removal shows as an event.
+  const events = first.items.filter((item) => item.ref.startsWith('event:'))
+  expect(events.map(({ kind, ref }) => ({ kind, ref }))).toEqual([
+    { kind: 'output', ref: 'event:2' },
+  ])
   expect(first.nextCursor).not.toBeNull()
   seed('thread.output', 'o-new', { v: 1, ...output('o-new', 'new', '2026-11-23T01:00:00Z') })
   await expect(workspaceActivity(work, thread, first.nextCursor)).rejects.toMatchObject({

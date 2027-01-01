@@ -205,16 +205,11 @@ export async function workspaceActivity(work: WorkClient, thread: Thread, cursor
     if (/^task\.ext\.(put|delete)$/.test(event.event_type) && ref === thread.id) {
       const change = historyPayload(event)
       if (!change) return null
-      const kind =
-        change['ns'] === 'acp' && change['kind'] === 'thread.output'
-          ? 'output'
-          : change['ns'] === 'acp' && change['kind'] === 'thread'
-            ? change['id'] === 'evidence'
-              ? 'output'
-              : change['id'] === 'progress'
-                ? 'progress'
-                : 'system'
-            : 'system'
+      const own = change['ns'] === 'acp' ? `${change['kind']}/${change['id']}` : ''
+      const result = own === 'thread/evidence' || own.startsWith('thread.output/')
+      // The feed already has the result itself.
+      if (result && event.event_type === 'task.ext.put') return null
+      const kind = result ? 'output' : own === 'thread/progress' ? 'progress' : 'system'
       return {
         kind,
         author: event.principal_ref ?? null,
