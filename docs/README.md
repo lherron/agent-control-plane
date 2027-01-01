@@ -23,7 +23,7 @@ validation.
 | [Suppression guard](SUPPRESSION_GUARD.md) | guide | | |
 | [Agent enablement changelog](agent-enablement-changelog.md) | record | | |
 | [ACP CLI usage](../packages/acp-cli/README.md) | guide | | |
-| [ACP server usage](../packages/acp-server/README.md) | guide | `packages/acp-server/src/wrkf/**`, `packages/acp-server/src/server-config.ts`, `packages/acp-server/src/handlers/wrkq-tasks.ts`, `packages/acp-server/src/handlers/wrkq-project-timeline.ts`, `packages/acp-server/src/handlers/workflow-participant-runs.ts` | `packages/acp-server/test/wrkq-tasks-list.test.ts` |
+| [ACP server usage](../packages/acp-server/README.md) | guide | `packages/acp-server/src/wrkq-client-lifecycle.ts`, `packages/acp-server/src/server-config.ts`, `packages/acp-server/src/handlers/wrkq-tasks.ts`, `packages/acp-server/src/handlers/wrkq-project-timeline.ts` | `packages/acp-server/test/wrkq-tasks-list.test.ts` |
 | [Workflow kernel conformance suite](../tests/conformance/acp-workflow/README.md) | guide | | |
 | [Flow preset scenarios](../scenarios/flow-presets/README.md) | guide | | |
 

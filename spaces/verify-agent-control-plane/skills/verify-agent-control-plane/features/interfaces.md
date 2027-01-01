@@ -22,7 +22,7 @@ Discord ingress/replies/lifecycle cards, mobile auth/history/timeline, interface
 - **Partial timelines.** When HRC reports partial input presentation, ACP serves its classic projection and adds `inputPresentationGap` to the snapshot and history.
 - **New Session project picker.** `GET /v1/mobile/projects` returns `{projects: string[]}` from the paged wrkq project registry. It trims the slugs, drops blanks and returns them sorted and deduplicated. Projects are eligible without any recorded session. With the wrkq client disabled, the route returns 503 `wrkq_unavailable`.
 
-Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-ios/src/routes.ts; packages/acp-server/src/routing. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
+Source anchors (repo-relative): packages/gateway-discord/src; packages/acp-server/src/routing. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
 - Surface: `cli:acp admin interface []`
 - Surface: `cli:acp admin interface binding []`
@@ -42,10 +42,8 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `cli:acp mobile devices list [--actor --json --server --table]`
 - Surface: `cli:acp mobile devices revoke [--actor --device --json --server --table]`
 - Surface: `cli:acp mobile pairing-code [--actor --json --scope --server --table --tag]`
-- Surface: `package:acp-conversation`
 - Surface: `package:acp-interface-store`
 - Surface: `package:gateway-discord`
-- Surface: `package:gateway-ios`
 - Surface: `route:GET /v1/mobile/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:GET /v1/mobile/c2/threads/options @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/c2/threads @ packages/acp-server/src/routing/exact-routes.ts`
@@ -141,15 +139,9 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/gateway-i
 - Surface: `cli:acp run attachment list [--actor --json --project --run --server]`
 - Surface: `route:GET /v1/gateway/:gatewayId/deliveries/stream @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/gateway/deliveries @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:GET /v1/health @ packages/gateway-ios/src/routes.ts`
-- Surface: `route:GET /v1/history @ packages/gateway-ios/src/routes.ts`
 - Surface: `route:GET /v1/runs/:runId/outbound-attachments @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:GET /v1/sessions @ packages/gateway-ios/src/routes.ts`
-- Surface: `route:POST /v1/input @ packages/gateway-ios/src/routes.ts`
-- Surface: `route:POST /v1/interrupt @ packages/gateway-ios/src/routes.ts`
 - Surface: `route:POST /v1/runs/:runId/outbound-attachments @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/runs/:runId/outbound-messages @ packages/acp-server/src/routing/param-routes.ts`
-- Surface: `route:POST /v1/sessions/refresh @ packages/gateway-ios/src/routes.ts`
 
 ## How to get to it
 

@@ -2,19 +2,14 @@
 
 ## Sub-features
 
-Admin, conversation, interface, state and coordination SQLite stores; operator reducer/projection, dashboard and HRC terminal viewer.
+Admin, interface and state SQLite stores.
 
-Source anchors (repo-relative): packages/acp-state-store/src; packages/acp-ops-projection/src; packages/acp-ops-reducer/src; packages/acp-viewer; packages/hrc-viewer. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
+Source anchors (repo-relative): packages/acp-state-store/src; packages/acp-admin-store/src; packages/acp-interface-store/src. Exact tracked surface inventory follows; a mapping is not a behavioral assertion.
 
 - Surface: `cli:acp render [--actor --json --lane-ref --project --scope-ref --server --session --source --table]`
 - Surface: `cli:acp tail [--actor --from-seq --json --lane-ref --project --scope-ref --server --session --table]`
 - Surface: `package:acp-admin-store`
-- Surface: `package:acp-ops-projection`
-- Surface: `package:acp-ops-reducer`
 - Surface: `package:acp-state-store`
-- Surface: `package:acp-viewer`
-- Surface: `package:coordination-substrate`
-- Surface: `package:hrc-viewer`
 - Surface: `package:wrkq-lib`
 
 ## How to get to it

@@ -15,7 +15,6 @@ Source anchors (repo-relative): justfile; .githooks; .github/workflows; launchd.
 - Surface: `file:.github/workflows/post-push-verify.yml`
 - Surface: `file:.github/workflows/publish.yml`
 - Surface: `file:launchd/com.praesidium.acp-server.plist`
-- Surface: `file:launchd/com.praesidium.hrc-viewer.plist`
 - Surface: `file:launchd/com.praesidium.log-rotation.plist`
 - Surface: `recipe:advance-producers`
 - Surface: `recipe:build`
@@ -36,7 +35,6 @@ Source anchors (repo-relative): justfile; .githooks; .github/workflows; launchd.
 - Surface: `recipe:env-up`
 - Surface: `recipe:info`
 - Surface: `recipe:install`
-- Surface: `recipe:install-hrc-viewer-launchd`
 - Surface: `recipe:install-log-rotation`
 - Surface: `recipe:launchd-install`
 - Surface: `recipe:launchd-uninstall`
@@ -48,7 +46,6 @@ Source anchors (repo-relative): justfile; .githooks; .github/workflows; launchd.
 - Surface: `recipe:publish-worktree-dry-run`
 - Surface: `recipe:pull-deps`
 - Surface: `recipe:rebuild`
-- Surface: `recipe:serve-dashboard`
 - Surface: `recipe:test`
 - Surface: `recipe:test-integration`
 - Surface: `recipe:typecheck`

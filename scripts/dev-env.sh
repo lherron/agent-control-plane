@@ -563,11 +563,9 @@ start_acp() {
     ACP_PORT="${port}" \
     ACP_WRKQ_DB="${WRKQ_DB_FILE}" \
     ACP_MOBILE_AUTH_PATH="${MOBILE_AUTH_FILE}" \
-    ACP_COORD_DB_PATH="${DB_DIR}/acp-coordination.db" \
     ACP_INTERFACE_DB_PATH="${DB_DIR}/acp-interface.db" \
     ACP_STATE_DB_PATH="${DB_DIR}/acp-state.db" \
     ACP_ADMIN_DB_PATH="${DB_DIR}/acp-admin.db" \
-    ACP_CONVERSATION_DB_PATH="${DB_DIR}/acp-conversation.db" \
     ACP_RUNTIME_DIR="${ACP_RUN_DIR}" \
     ACP_CAP_CATALOG_STATE_DIR="${ROOT}/cap-catalog" \
     ACP_MEDIA_STATE_DIR="${ROOT}" \
@@ -647,7 +645,6 @@ export ACP_BASE_URL='http://127.0.0.1:${port}'
 export ACP_PORT='${port}'
 export ACP_INTERFACE_DB_PATH='${DB_DIR}/acp-interface.db'
 export ACP_STATE_DB_PATH='${DB_DIR}/acp-state.db'
-export ACP_COORD_DB_PATH='${DB_DIR}/acp-coordination.db'
 export ACP_MEDIA_STATE_DIR='${ROOT}'
 export ACP_RUNTIME_DIR='${ACP_RUN_DIR}'
 EOF

@@ -67,7 +67,6 @@ Repo-relative executable helpers used here:
 - `scripts/verify-feature-map.ts`: source inventory, map/index/link checks; `--inventory`, `--self-test`, and `--map-root <scratch-copy>` for isolated map validation. Reuse existing route/CLI/package discovery; does not read live DBs.
 - `scripts/verify-acp-scratch.ts`: narrow real source CLI/HTTP/admin SQLite drive inside an already owned dev-env; refuses unsafe/missing overrides and writes scratch evidence.
 - `packages/acp-cli/src/cli.ts`: source CLI used by the scratch helper; explicit server/actor/project overrides.
-- `packages/wlearn/src/cli.ts`: local draft construction commands from the capabilities/learning map; no activation.
 - `scripts/dev-env.sh`: existing owned scratch provisioning/teardown; use `run --` instead of leaving daemons running.
 - `scripts/discover-acp.ts`: source surface lookup (`packages`, `cli`, `routes`, `all`). `adoption` requires explicit scratch path overrides for the state and interface stores; defaults address live data.
 

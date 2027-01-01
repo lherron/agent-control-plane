@@ -20,9 +20,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `cli:acp membership []`
 - Surface: `cli:acp membership add [--actor --agent --json --project --role --server]`
 - Surface: `cli:acp membership list [--actor --json --project --server]`
-- Surface: `cli:acp message []`
-- Surface: `cli:acp message broadcast [--actor --coordination-only --dispatch --from-agent --from-human --from-lane-ref --from-session --from-system --json --project --server --table --text --to-agent --to-human --to-lane-ref --to-session --to-system --wake]`
-- Surface: `cli:acp message send [--actor --coordination-only --dispatch --from-agent --from-human --from-lane-ref --from-session --from-system --json --project --server --table --text --to-agent --to-human --to-lane-ref --to-session --to-system --wake]`
 - Surface: `cli:acp project []`
 - Surface: `cli:acp project create [--actor --display-name --home-dir --json --project --root-dir --server]`
 - Surface: `cli:acp project default-agent [--actor --agent --json --project --server]`
@@ -76,7 +73,6 @@ Source anchors (repo-relative): packages/acp-cli/src/cli.ts; packages/acp-server
 - Surface: `route:POST /v1/admin/projects/:projectId/default-agent @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/admin/system-events @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/agent-pulpit/messages @ packages/acp-server/src/routing/exact-routes.ts`
-- Surface: `route:POST /v1/coordination/messages @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/inputs @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/runs/:runId/cancel @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/runtime/resolve @ packages/acp-server/src/routing/exact-routes.ts`
