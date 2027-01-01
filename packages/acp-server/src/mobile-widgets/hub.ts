@@ -5,6 +5,7 @@ import type {
   WidgetSendState,
 } from 'acp-state-store'
 
+import { SeatRestartRefusal } from '../kernel-client.js'
 import {
   type WidgetChange,
   type WidgetsClient,
@@ -12,6 +13,17 @@ import {
   kernelWidgetsClient,
   widgetsUnavailable,
 } from './widgets-client.js'
+
+/** Only a 404 from the module proves a change has nothing to fetch. */
+function isNotFound(error: unknown): boolean {
+  return (
+    error instanceof SeatRestartRefusal &&
+    (error.detail['status'] === 404 ||
+      error.code === 'widget_not_found' ||
+      error.code === 'send_not_found' ||
+      error.code === 'version_not_found')
+  )
+}
 
 const MAX_EVENT_RING = 500
 const EXT_POLL_MS = 1_000
@@ -188,7 +200,13 @@ export class WidgetEventHub {
           return
         }
         for (const change of answer.changes) {
-          await this.applyChange(change)
+          try {
+            await this.applyChange(change)
+          } catch {
+            // A read failed without proving the change is gone: keep the
+            // position so the next poll retries this change.
+            return
+          }
           this.seq = change.seq
         }
         if (answer.changes[answer.changes.length - 1]?.seq === answer.seq) return
@@ -204,20 +222,16 @@ export class WidgetEventHub {
   private async applyChange(change: WidgetChange): Promise<void> {
     const event = await this.rebuild(change)
     if (!event) return
+    let catalog: MobileWidgetSummary[] | undefined
+    if (event.type === 'widget.updated' || event.type === 'widget.archived') {
+      catalog = (await this.client.list({ includeArchived: false })).widgets
+    }
     this.ring.push(event)
     if (this.ring.length > MAX_EVENT_RING) {
       const removed = this.ring.splice(0, this.ring.length - MAX_EVENT_RING)
       const lastRemoved = removed[removed.length - 1]
       if (lastRemoved !== undefined) {
         this.evictedThroughSeq = Math.max(this.evictedThroughSeq, lastRemoved.seq)
-      }
-    }
-    let catalog: MobileWidgetSummary[] | undefined
-    if (event.type === 'widget.updated' || event.type === 'widget.archived') {
-      try {
-        catalog = (await this.client.list({ includeArchived: false })).widgets
-      } catch {
-        catalog = undefined
       }
     }
     for (const listener of this.listeners) {
@@ -305,8 +319,11 @@ export class WidgetEventHub {
         default:
           return null
       }
-    } catch {
-      return null
+    } catch (error) {
+      // Skip only when the module says the widget or send is not there;
+      // any other failure retries on the next sync.
+      if (isNotFound(error)) return null
+      throw error
     }
   }
 
