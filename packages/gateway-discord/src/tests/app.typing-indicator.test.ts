@@ -28,7 +28,7 @@ describe('GatewayDiscordApp Discord typing indicator', () => {
       })
     )
     // With a 5ms refresh the timer keeps pinging while the turn is live.
-    await waitFor(() => harness.channel.typingPings.length >= 3, 400)
+    await waitFor(() => harness.channel.typingPings.length >= 3)
     expect(harness.channel.typingPings.length).toBeGreaterThanOrEqual(3)
 
     harness.emit(hrcEvent(2, { type: 'turn_end' }))
@@ -47,7 +47,7 @@ describe('GatewayDiscordApp Discord typing indicator', () => {
     await harness.app.handleMessageCreate(harness.inboundMessage())
 
     // With a 5ms refresh the timer keeps pinging while the placeholder is live.
-    await waitFor(() => harness.channel.typingPings.length >= 3, 400)
+    await waitFor(() => harness.channel.typingPings.length >= 3)
     expect(harness.channel.typingPings.length).toBeGreaterThanOrEqual(3)
 
     harness.enqueueDelivery('final answer; placeholder is gone now.')

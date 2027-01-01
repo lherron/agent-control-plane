@@ -540,7 +540,7 @@ describe('GatewayDiscordApp live progress assistant text and tool lines', () => 
         message: { role: 'assistant', content: 'STREAMED-ONCE' },
       })
     )
-    await waitFor(() => latestEdit(webhook).includes('📖 Read: /after.ts'), 1000)
+    await waitFor(() => latestEdit(webhook).includes('📖 Read: /after.ts'))
     await new Promise((resolve) => setTimeout(resolve, 50))
 
     expect(occurrences(latestEdit(webhook), 'STREAMED-ONCE')).toBe(1)
@@ -578,7 +578,7 @@ describe('GatewayDiscordApp live progress assistant text and tool lines', () => 
       })
     )
     harness.emit(toolStart(5, 'tool_after', 'Read', { file_path: '/after.ts' }))
-    await waitFor(() => latestEdit(webhook).includes('📖 Read: /after.ts'), 1000)
+    await waitFor(() => latestEdit(webhook).includes('📖 Read: /after.ts'))
 
     expect(occurrences(latestEdit(webhook), 'CUMULATIVE-ONCE')).toBe(1)
   })
@@ -605,7 +605,7 @@ describe('GatewayDiscordApp live progress assistant text and tool lines', () => 
       })
     )
     harness.emit(toolStart(6, 'tool_last', 'Read', { file_path: '/last.ts' }))
-    await waitFor(() => latestEdit(webhook).includes('📖 Read: /last.ts'), 1000)
+    await waitFor(() => latestEdit(webhook).includes('📖 Read: /last.ts'))
 
     const content = latestEdit(webhook)
     expect(occurrences(content, 'NOID-BEFORE')).toBe(1)
@@ -628,7 +628,7 @@ describe('GatewayDiscordApp live progress assistant text and tool lines', () => 
     harness.emit(
       hrcTurnEvent(4, 'turn_end', { type: 'turn_end', payload: { finalOutput: 'CODEX-FINAL' } })
     )
-    await waitFor(() => latestEdit(webhook).includes('CODEX-FINAL'), 1000)
+    await waitFor(() => latestEdit(webhook).includes('CODEX-FINAL'))
     await new Promise((resolve) => setTimeout(resolve, 50))
 
     const content = latestEdit(webhook)
@@ -655,7 +655,7 @@ describe('GatewayDiscordApp live progress assistant text and tool lines', () => 
     rows.forEach(([toolName, input], index) => {
       harness.emit(toolStart(index + 1, `tool_${index}`, toolName, input))
     })
-    await waitFor(() => latestEdit(webhook).includes('⚙️ CustomTool: /foo'), 2000)
+    await waitFor(() => latestEdit(webhook).includes('⚙️ CustomTool: /foo'))
 
     const lines = latestEdit(webhook).split('\n')
     for (const [, , expected] of rows) {
@@ -676,7 +676,7 @@ describe('GatewayDiscordApp live progress assistant text and tool lines', () => 
       harness.emit(notice(index + 4, 'info', `extra notice ${index}`))
     }
     harness.emit(notice(15, 'info', `LONG-NOTICE ${'x'.repeat(200)}`))
-    await waitFor(() => latestEdit(webhook).includes('LONG-NOTICE'), 1000)
+    await waitFor(() => latestEdit(webhook).includes('LONG-NOTICE'))
 
     const content = latestEdit(webhook)
     expect(content).toContain('_... +3 earlier tools_')

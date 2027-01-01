@@ -46,7 +46,7 @@ describe('GatewayDiscordApp live progress run claiming', () => {
       command: 'missing timestamp',
     })
     harness.emit(withoutTs)
-    await waitFor(() => harness.webhook().edits.length > 0, 400)
+    await Bun.sleep(400) // No edit may come in this time.
     expect(harness.webhook().edits).toHaveLength(0)
   })
 
@@ -108,7 +108,7 @@ describe('GatewayDiscordApp live progress run claiming', () => {
     )
 
     // A claimed placeholder would get its first progress edit within this window.
-    await waitFor(() => harness.webhook().edits.length > 0, 400)
+    await Bun.sleep(400)
 
     expect(harness.webhook().edits).toHaveLength(0)
   })

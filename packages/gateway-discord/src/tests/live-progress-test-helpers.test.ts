@@ -482,11 +482,11 @@ export function finalDeliveryBody(text: string) {
   }
 }
 
-export async function waitFor(predicate: () => boolean, timeoutMs = 250): Promise<void> {
+export async function waitFor(predicate: () => boolean, timeoutMs = 4_000): Promise<void> {
   const startedAt = Date.now()
   while (!predicate()) {
     if (Date.now() - startedAt > timeoutMs) {
-      return
+      throw new Error(`waitFor: nothing after ${timeoutMs} ms: ${predicate}`)
     }
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
