@@ -3,7 +3,6 @@ import type { WorkClient } from '@wrkq/client'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
 import type { RequestLogFields } from '../routing/route-context.js'
 import { callWorkstreamSeats } from '../seat-restart-client.js'
-import { recognizedReadyRow } from './card-origins.js'
 import type { C2Service } from './cards.js'
 import { mapLimit } from './map-limit.js'
 import { threadArtifactExists } from './thread-artifacts.js'
@@ -15,28 +14,30 @@ import {
   readThreadListExtensions,
   workspaceExtension,
 } from './thread-extensions.js'
-import { readThreadListSummaries, timeThreadListRead } from './thread-list-summary.js'
 import { threadNoteAttachments } from './thread-note-images.js'
-import { observeTrackedSeats } from './thread-observed-seat.js'
 import {
   type ProjectedThreadSeat,
   THREAD_WINDOW_MS,
-  desktopThreadSeatState,
   projectThreadSeats,
   rankedThreadSeats,
-  readThreadSeatInventory,
   threadSeatState,
 } from './thread-projection.js'
 import {
   type Thread,
   type ThreadExtensionLookup,
-  knownRefusal,
   listWorkstreams,
   missingThreadRecord,
   readThread,
   threadNoteManifest,
 } from './thread-records.js'
-import { threadStatus } from './thread-status.js'
+import {
+  completedStatus,
+  openRowFields,
+  readThreadStatuses,
+  rowSummary,
+  workspaceSeat,
+  workspaceStatus,
+} from './thread-status.js'
 import { encodeWorkspaceCursor, workspaceCursor } from './thread-workspace-cursor.js'
 import { workspaceDetail } from './thread-workspace.js'
 
@@ -74,75 +75,46 @@ function completedBoundary(value: unknown): CompletedBoundary | null {
     : null
 }
 
+/**
+ * List rows. The kernel's c2 module answers for open threads, HRC for completed ones' seats.
+ */
 async function visibleRows(
   ctx: ThreadContext,
   work: WorkClient,
   threads: Thread[],
-  view?: 'mobile' | 'desktop',
-  shared?: {
-    inventory: ReturnType<typeof readThreadSeatInventory>
-    extensions: ThreadExtensionLookup | undefined
-  }
+  view: 'mobile' | 'desktop' = 'mobile',
+  extensions?: ThreadExtensionLookup
 ) {
-  const now = Date.now()
-  const [owned, registry] = await Promise.all([
-    mapLimit(threads, 8, (thread) => readSeatRecord(work, thread.id, shared?.extensions)),
+  const [bindings, registry, statuses] = await Promise.all([
+    mapLimit(threads, 8, (thread) => readSeatRecord(work, thread.id, extensions)),
     loadWrkqProjectRegistry(work),
+    readThreadStatuses(ctx, threads, 'list'),
   ])
-  const hrc = ctx.host()
-  const inventory = shared?.inventory ?? readThreadSeatInventory(hrc)
-  const [seats, runtimeInventory] = await Promise.all([
-    projectThreadSeats(
-      hrc,
-      new Set(owned.flatMap((binding) => (binding ? [binding.scope] : []))),
-      new Set(threads.filter((_, index) => !owned[index]).map((thread) => thread.id)),
-      now,
-      inventory
-    ),
-    inventory,
-  ])
-  const byScope = new Map(seats.map((seat) => [seat.scopeRef, seat]))
-  const bookmarks = new Set(seats.map((seat) => seat.workstreamId))
-  const observed = view
-    ? await observeTrackedSeats(
-        hrc,
-        threads
-          .filter(
-            (thread, index) => thread.state === 'open' && !owned[index] && !bookmarks.has(thread.id)
-          )
-          .map((thread) => thread.id),
-        runtimeInventory
-      )
-    : undefined
+  const rows = threads.map((thread, index) => ({ thread, binding: bindings[index] ?? null }))
+  const seats = await completedSeats(
+    ctx,
+    rows.filter(({ thread }) => thread.state !== 'open')
+  )
   const byProject = new Map(registry.map((project) => [project.id, project.slug]))
   for (const project of registry) byProject.set(project.slug, project.slug)
 
-  return threads.map((thread, index) => {
-    const binding = owned[index]
+  return rows.map(({ thread, binding }) => {
     const own = binding?.scope ?? null
-    const assigned = own
-      ? [
-          byScope.get(own) ??
-            ({
-              scopeRef: own,
-              agentId: own.split(':')[1] ?? '',
-              laneRef: 'main',
-              runtimeStatus: null,
-            } satisfies ProjectedThreadSeat),
-        ]
-      : rankedThreadSeats(seats.filter((seat) => seat.workstreamId === thread.id))
-    const first = assigned[0]
     const closed = thread.state !== 'open'
-    const observedSeat = observed?.get(thread.id)
-    const lastActivityAt = new Date(
-      Math.max(
-        Date.parse(thread.createdAt),
-        Date.parse(thread.updatedAt),
-        ...assigned.flatMap((seat) =>
-          seat.lastActivityAt ? [Date.parse(seat.lastActivityAt)] : []
-        )
-      )
-    ).toISOString()
+    const assigned = seats(thread.id, own)
+    const fields = closed
+      ? {
+          state: null,
+          seatKind: own ? 'own' : assigned.length ? 'bookmark' : 'none',
+          canOpen: false,
+          seats: assigned,
+        }
+      : openRowFields(statuses.get(thread.id), own, view)
+    const times = [
+      thread.createdAt,
+      thread.updatedAt,
+      ...fields.seats.flatMap(({ lastActivityAt }) => lastActivityAt ?? []),
+    ]
     return {
       id: thread.id,
       title: thread.title,
@@ -152,31 +124,44 @@ async function visibleRows(
       createdAt: thread.createdAt,
       updatedAt: thread.updatedAt,
       completedAt: thread.completedAt ?? null,
-      lastActivityAt,
-      state: closed
-        ? null
-        : first
-          ? view === 'desktop'
-            ? desktopThreadSeatState(first)
-            : threadSeatState(first)
-          : observedSeat
-            ? `Vesta tracking · ${observedSeat.state}`
-            : 'No seat',
-      ...(observedSeat && { observedSeat }),
+      lastActivityAt: new Date(Math.max(...times.map((at) => Date.parse(at)))).toISOString(),
       closed,
-      seatKind: own ? 'own' : first ? 'bookmark' : 'none',
-      canOpen:
-        !closed &&
-        /^W-\d+$/.test(thread.id) &&
-        (Boolean(own) || assigned.some((seat) => seat.session)),
-      seats: assigned.map(({ scopeRef, agentId, laneRef, runtimeStatus }) => ({
+      ...fields,
+      seats: fields.seats.map(({ scopeRef, runtimeStatus }) => ({
         scopeRef,
-        agentId,
-        laneRef,
+        agentId: scopeRef.split(':')[1] ?? '',
+        laneRef: 'main',
         runtimeStatus,
       })),
+      ...(view === 'mobile' && !closed && rowSummary(statuses.get(thread.id))),
     }
   })
+}
+
+/** The seats of completed threads, by thread: its own seat, or the standing seats still on it. */
+async function completedSeats(
+  ctx: ThreadContext,
+  rows: { thread: Thread; binding: { scope: string } | null }[]
+) {
+  const seats = rows.length
+    ? await projectThreadSeats(
+        ctx.host(),
+        new Set(rows.flatMap(({ binding }) => binding?.scope ?? [])),
+        new Set(rows.flatMap(({ thread, binding }) => (binding ? [] : thread.id))),
+        Date.now()
+      )
+    : []
+  return (id: string, own: string | null): ProjectedThreadSeat[] =>
+    own
+      ? [
+          seats.find((seat) => seat.scopeRef === own) ?? {
+            scopeRef: own,
+            agentId: own.split(':')[1] ?? '',
+            laneRef: 'main',
+            runtimeStatus: null,
+          },
+        ]
+      : rankedThreadSeats(seats.filter((seat) => seat.workstreamId === id))
 }
 
 async function visibleThreads(
@@ -221,22 +206,15 @@ function activeBoundary(value: unknown): ActiveBoundary | null {
     : null
 }
 
-function withQuestions<T extends { id: string; state: string | null }>(
-  row: T,
-  cards: Awaited<ReturnType<ThreadCardsReader>> | undefined
-) {
-  return cards?.get(row.id)?.questions ? { ...row, state: 'Waiting on you' } : row
-}
-
 /** Open threads and those completed inside the window, oldest first. */
 async function activeThreads(
   work: WorkClient,
   includeFixtures: boolean,
-  extensionRead?: Promise<ThreadExtensionLookup | undefined>
+  extensionRead: Promise<ThreadExtensionLookup | undefined>
 ) {
   const oldestClosed = Date.now() - THREAD_WINDOW_MS
   const [workstreams, extensions] = await Promise.all([
-    listWorkstreams(work, extensionRead ? { summary: true } : {}),
+    listWorkstreams(work, { summary: true }),
     extensionRead,
   ])
   const threads = workstreams
@@ -249,73 +227,56 @@ async function activeThreads(
   return visibleThreads(work, threads, includeFixtures, extensions)
 }
 
+async function timed<T>(
+  field: string,
+  logFields: ((fields: RequestLogFields) => void) | undefined,
+  read: Promise<T>
+): Promise<T> {
+  const start = performance.now()
+  try {
+    return await read
+  } finally {
+    logFields?.({ [field]: Math.round(performance.now() - start) })
+  }
+}
+
+/** The phone's list. */
 export async function listThreads(
   ctx: ThreadContext,
   includeFixtures = false,
-  summary?: {
-    readCards: ThreadCardsReader | undefined
-    logFields: ((fields: RequestLogFields) => void) | undefined
-    legacy?: boolean
-  }
+  logFields?: (fields: RequestLogFields) => void
 ) {
   const work = await ctx.client()
-  if (!summary || summary.legacy) {
-    const visible = await activeThreads(work, includeFixtures)
-    if (!visible.length) return []
-    const [rows, cards] = await Promise.all([
-      visibleRows(ctx, work, visible, 'mobile'),
-      summary?.readCards?.(
-        visible.filter((thread) => thread.state === 'open'),
-        'list'
-      ),
-    ])
-    return rows.map((row) => withQuestions(row, cards))
-  }
-  const extensionRead = timeThreadListRead(
+  const extensionRead = timed(
     'threadListExtensionsMs',
-    summary.logFields,
+    logFields,
     readThreadListExtensions(work)
   ).catch(() => undefined)
-  const visible = await timeThreadListRead(
+  const visible = await timed(
     'threadListVisibilityMs',
-    summary.logFields,
+    logFields,
     activeThreads(work, includeFixtures, extensionRead)
   )
   if (!visible.length) return []
-  const open = visible.filter((thread) => thread.state === 'open')
-  const inventory = readThreadSeatInventory(ctx.host())
-  const extensions = await extensionRead
-  const [rows, result] = await Promise.all([
-    timeThreadListRead(
-      'threadListRowsMs',
-      summary.logFields,
-      visibleRows(ctx, work, visible, 'mobile', { inventory, extensions })
-    ),
-    open.length
-      ? readThreadListSummaries(work, open, inventory, summary.readCards, summary.logFields)
-      : undefined,
-  ])
-  const summaries = result?.summaries
-  const available = [...(summaries?.values() ?? [])]
-  summary.logFields?.({
-    threadListOpenRows: open.length,
-    threadListSummaryRows: available.filter((row) => row.summaryAvailability !== 'unavailable')
-      .length,
-    threadListPartialRows: available.filter((row) => row.summaryAvailability === 'partial').length,
+  const rows = await timed(
+    'threadListRowsMs',
+    logFields,
+    visibleRows(ctx, work, visible, 'mobile', await extensionRead)
+  )
+  const count = (availability: string) =>
+    rows.filter((row) => 'summaryAvailability' in row && row.summaryAvailability === availability)
+      .length
+  logFields?.({
+    threadListOpenRows: rows.filter((row) => !row.closed).length,
+    threadListSummaryRows: count('complete') + count('partial'),
+    threadListPartialRows: count('partial'),
   })
-  return rows.map((row) => {
-    const summary = summaries?.get(row.id)
-    return summary
-      ? {
-          ...withQuestions(row, result?.cards),
-          ...summary,
-        }
-      : row
-  })
+  return rows
 }
 
 type ThreadCardsReader = C2Service['threadCards']
 
+/** The Mac's list. */
 export async function activeThreadPage(
   ctx: ThreadContext,
   cursor: string | null,
@@ -325,19 +286,20 @@ export async function activeThreadPage(
   const filter = includeFixtures ? 'include' : 'exclude'
   const boundary = workspaceCursor('active', filter, cursor, activeBoundary)
   const work = await ctx.client()
-  const rows = (await activeThreads(work, includeFixtures)).filter(
+  const extensionRead = readThreadListExtensions(work).catch(() => undefined)
+  const rows = (await activeThreads(work, includeFixtures, extensionRead)).filter(
     (thread) => !boundary || compareActive(thread, boundary) > 0
   )
   const page = rows.slice(0, 50)
   const [visible, cards] = await Promise.all([
-    page.length ? visibleRows(ctx, work, page, 'desktop') : [],
+    page.length ? visibleRows(ctx, work, page, 'desktop', await extensionRead) : [],
     readCards?.(page.filter((thread) => thread.state === 'open')),
   ])
   const last = page.at(-1)
   return {
     ok: true,
     threads: visible.map((row) => {
-      const scoped = cards?.get(row.id)?.cards
+      const scoped = cards?.get(row.id)
       const status = row.closed ? 'ready' : (scoped?.status ?? 'unavailable')
       const answerable = new Set<string>()
       for (const entry of scoped?.entries ?? []) {
@@ -390,10 +352,10 @@ export async function completedThreads(
 }
 
 /** One list row with the note, outcome and covered tasks. */
-export async function threadDetail(ctx: ThreadContext, id: string, readCards?: ThreadCardsReader) {
+export async function threadDetail(ctx: ThreadContext, id: string) {
   const work = await ctx.client()
   const thread = await readThread(work, id)
-  const [rows, coveredTasks, noteAttachments, cards] = await Promise.all([
+  const [rows, coveredTasks, noteAttachments] = await Promise.all([
     visibleRows(ctx, work, [thread]),
     mapLimit(thread.covers?.tasks ?? [], 8, async (taskId) => {
       try {
@@ -405,10 +367,9 @@ export async function threadDetail(ctx: ThreadContext, id: string, readCards?: T
       }
     }),
     threadNoteAttachments(work, thread),
-    readCards?.([thread], 'detail'),
   ])
   return {
-    ...(rows[0] && withQuestions(rows[0], cards)),
+    ...rows[0],
     note: thread.description,
     ...(noteAttachments && { noteAttachments }),
     outcome: thread.outcome ?? null,
@@ -416,130 +377,37 @@ export async function threadDetail(ctx: ThreadContext, id: string, readCards?: T
   }
 }
 
-/** The seat's unsent ready-to-complete ask for this thread, while the seat is still on it. */
-async function readyToComplete(
-  ctx: ThreadContext,
-  work: WorkClient,
-  thread: Thread,
-  scopeRef: string | null,
-  dedicated: boolean
-) {
-  const { hrc } = ctx
-  if (thread.state !== 'open' || !scopeRef || !hrc?.listSessionAnnotations) return null
-  const isBound = async () => {
-    if (dedicated) return (await seatRecord(work, thread.id)) === scopeRef
-    const binding = (await hrc.getSessionWork?.(scopeRef))?.work
-    return binding?.kind === 'workstream' && binding.workstreamId === thread.id
-  }
-  try {
-    if (!dedicated && !(await isBound())) return null
-    const { annotations } = await hrc.listSessionAnnotations({
-      scopeRef,
-      laneRef: 'main',
-      subject: 'seat',
-      ns: 'hrc',
-      kind: 'asks',
-    })
-    const asks = annotations.find(
-      (row) =>
-        row.scopeRef === scopeRef &&
-        (row.laneRef ?? 'main') === 'main' &&
-        row.subject === 'seat' &&
-        row.ns === 'hrc' &&
-        row.kind === 'asks' &&
-        row.id === 'open'
-    )
-    const ready = recognizedReadyRow(thread.id, scopeRef, asks)
-    if (!ready?.problem || !(await isBound())) return null
-    return { rowId: ready.id, draftOutcome: ready.problem }
-  } catch (error) {
-    if (knownRefusal(error)) return null
-    throw error
-  }
-}
-
-const WORKSPACE_SEAT_STATES: Record<string, string> = {
-  'Remote seat': 'remote',
-  Parked: 'parked',
-  'Session needs input': 'needs_input',
-  'No runtime': 'no_runtime',
-  Working: 'working',
-  'Seat idle': 'idle',
-}
-
+/** The thread's project and working seat, and for an open thread the module's whole answer. */
 async function workspacePresentation(ctx: ThreadContext, work: WorkClient, thread: Thread) {
-  const { hrc } = ctx
-  const bindingRead = readSeatRecord(work, thread.id)
-  const inventory = hrc ? readThreadSeatInventory(hrc) : undefined
-  const [binding, registry, seats, runtimeInventory] = await Promise.all([
-    bindingRead,
+  const open = thread.state === 'open'
+  const [binding, registry, statuses] = await Promise.all([
+    readSeatRecord(work, thread.id),
     loadWrkqProjectRegistry(work),
-    hrc
-      ? bindingRead.then((binding) =>
-          projectThreadSeats(
-            hrc,
-            new Set(binding ? [binding.scope] : []),
-            new Set(binding ? [] : [thread.id]),
-            Date.now(),
-            inventory
-          )
-        )
-      : [],
-    inventory,
+    readThreadStatuses(ctx, [thread], 'detail'),
   ])
-  const bare = binding?.scope ?? null
-  const seat = bare
-    ? seats.find((entry) => entry.scopeRef === bare)
-    : rankedThreadSeats(seats.filter((entry) => entry.workstreamId === thread.id))[0]
-  const scopeRef = seat?.scopeRef ?? bare
-  const projected = scopeRef
-    ? {
-        scopeRef,
-        state:
-          seat?.disposition === 'archived'
-            ? 'archived'
-            : seat
-              ? (WORKSPACE_SEAT_STATES[threadSeatState(seat)] ?? 'no_runtime')
-              : 'no_runtime',
-        canOpen: thread.state === 'open' && (Boolean(bare) || Boolean(seat?.session)),
-      }
-    : null
+  const own = binding?.scope ?? null
+  const answer = statuses.get(thread.id)
+  const seat = open
+    ? workspaceSeat(answer, own)
+    : ctx.hrc
+      ? completedSeat((await completedSeats(ctx, [{ thread, binding }]))(thread.id, own)[0])
+      : null
   const project = registry.find(
     (row) => row.id === thread.covers?.container || row.slug === thread.covers?.container
   )
   return {
     project:
-      project?.slug ?? (binding?.coverageFromOwner ? null : (scopeRef?.split(':')[3] ?? null)),
+      project?.slug ?? (binding?.coverageFromOwner ? null : (seat?.scopeRef.split(':')[3] ?? null)),
     projects: registry,
-    seat: projected,
-    runtimeInventory,
-    dedicated: Boolean(bare),
-    observedSeat:
-      !projected && thread.state === 'open' && hrc && runtimeInventory
-        ? observeTrackedSeats(hrc, [thread.id], runtimeInventory).then((rows) =>
-            rows.get(thread.id)
-          )
-        : undefined,
+    seat,
+    answer,
   }
 }
 
-function workspaceBody(ctx: ThreadContext, work: WorkClient, thread: Thread, paged: boolean) {
-  const presentation = workspacePresentation(ctx, work, thread)
-  return Promise.all([
-    workspaceDetail(
-      work,
-      thread,
-      presentation,
-      (ref, task) => threadArtifactExists(work, thread, ref, task),
-      paged,
-      true
-    ),
-    presentation.then(({ seat, dedicated }) =>
-      readyToComplete(ctx, work, thread, seat?.scopeRef ?? null, dedicated)
-    ),
-    presentation.then(({ observedSeat }) => observedSeat),
-    presentation.then(({ runtimeInventory }) => runtimeInventory),
-  ])
+function completedSeat(seat: ProjectedThreadSeat | undefined) {
+  if (!seat) return null
+  const state = seat.disposition === 'archived' ? 'archived' : threadSeatState(seat)
+  return { scopeRef: seat.scopeRef, state, canOpen: false }
 }
 
 /** The workspace view. */
@@ -551,24 +419,25 @@ export async function threadWorkspace(
 ) {
   const work = await ctx.client('thread-workspace')
   const thread = await readThread(work, id)
-  const [[{ statusInputs, ...detail }, ready, observedSeat, inventory], cards, seatRoster] =
-    await Promise.all([
-      workspaceBody(ctx, work, thread, paged),
-      readCards?.([thread], 'detail'),
-      (ctx.deps.workstreamSeats ?? callWorkstreamSeats)(thread.id),
-    ])
-  const threadCards = cards?.get(thread.id)
-  const questions = threadCards?.questions || (ready ? 1 : 0)
-  const status =
-    statusInputs &&
-    threadStatus(statusInputs.tasks, seatRoster.seats, inventory, questions, statusInputs.latest)
+  const presentation = workspacePresentation(ctx, work, thread)
+  const [{ openTasks, last, ...detail }, { answer }, cards, seatRoster] = await Promise.all([
+    workspaceDetail(
+      work,
+      thread,
+      presentation,
+      (ref, task, cited) => threadArtifactExists(work, thread, ref, task, cited),
+      paged
+    ),
+    presentation,
+    readCards?.([thread], 'detail'),
+    (ctx.deps.workstreamSeats ?? callWorkstreamSeats)(thread.id),
+  ])
   return {
     ...detail,
-    seat: questions && detail.seat ? { ...detail.seat, state: 'waiting' } : detail.seat,
     seatRoster,
-    ...(status && { status }),
-    readyToComplete: ready,
-    ...(observedSeat && { observedSeat }),
-    ...(cards && { cards: threadCards?.cards }),
+    ...(thread.state === 'open'
+      ? workspaceStatus(answer, last)
+      : { status: completedStatus(openTasks, last), readyToComplete: null }),
+    ...(cards && { cards: cards.get(thread.id) }),
   }
 }

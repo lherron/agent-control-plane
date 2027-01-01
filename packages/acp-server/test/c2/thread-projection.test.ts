@@ -26,5 +26,5 @@ test('a remote thread seat without a local runtime is marked remote', async () =
     }),
   } as unknown as AcpHrcClient
   const seats = await projectThreadSeats(hrc, new Set([scopeRef]), new Set(), Date.now())
-  expect(seats.map(threadSeatState)).toEqual(['Remote seat'])
+  expect(seats.map(threadSeatState)).toEqual(['remote'])
 })

@@ -7,7 +7,7 @@ export type ThreadsDeps = Pick<
   ResolvedAcpServerDeps,
   'hrcClient' | 'workClientForPrincipal' | 'agentInspectionAuthority'
 > &
-  Partial<Pick<ResolvedAcpServerDeps, 'interfaceStore' | 'c2' | 'workstreamSeats'>>
+  Partial<Pick<ResolvedAcpServerDeps, 'interfaceStore' | 'c2' | 'workstreamSeats' | 'threadStatus'>>
 
 export type ThreadContext = {
   deps: ThreadsDeps

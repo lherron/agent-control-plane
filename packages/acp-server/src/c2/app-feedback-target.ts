@@ -1,5 +1,6 @@
 import type { WorkClient } from '@wrkq/client'
-import { ThreadRequestError, missingThreadRecord, readThread } from './thread-records.js'
+import { callThreadTarget } from '../seat-restart-client.js'
+import { ThreadRequestError, readThread } from './thread-records.js'
 
 export class NoOpenFeedbackThread extends ThreadRequestError {
   constructor(readonly projectTitle: string) {
@@ -7,29 +8,30 @@ export class NoOpenFeedbackThread extends ThreadRequestError {
   }
 }
 
-export async function readAppFeedbackTarget(work: WorkClient, slug: string) {
-  let projectTitle = slug === 'hrc-ios' ? 'HRC Mobile' : slug
+const unavailable = () => new ThreadRequestError('feedback_target_unavailable', 503)
+
+/** The open thread that takes an app's feedback, as the kernel's c2 module names it. */
+export async function appFeedbackTarget(slug: string) {
+  const target = await callThreadTarget(slug, 'feedback').catch(() => {
+    throw unavailable()
+  })
+  const projectTitle = slug === 'hrc-ios' ? 'HRC Mobile' : target.projectTitle
+  if (target.refusal === 'no_open_feedback_thread') throw new NoOpenFeedbackThread(projectTitle)
+  if (target.refusal !== undefined) throw unavailable()
+  return { threadId: target.threadId, title: target.title, projectTitle }
+}
+
+/** That thread's record and the project whose id keys the saved thought. */
+export async function readAppFeedbackThread(work: WorkClient, slug: string) {
+  const { threadId, projectTitle } = await appFeedbackTarget(slug)
   try {
-    const project = await work.wrkq.container.show({ project: slug })
-    if (project.kind !== 'project' || project.path !== slug)
-      throw new NoOpenFeedbackThread(projectTitle)
-    if (slug !== 'hrc-ios') projectTitle = project.title
-    const { ext } = await work.wrkq.ext.show({
-      subject: { container: project.id },
-      ns: 'acp',
-      kind: 'app',
-      id: 'feedback-thread',
-    })
-    const { v, workstreamId } = ext.body
-    if (v !== 1 || typeof workstreamId !== 'string' || !/^W-\d{5,}$/.test(workstreamId))
-      throw new ThreadRequestError('feedback_target_unavailable', 503)
-    const thread = await readThread(work, workstreamId)
-    if (thread.state !== 'open') throw new NoOpenFeedbackThread(projectTitle)
+    const [thread, project] = await Promise.all([
+      readThread(work, threadId),
+      work.wrkq.container.show({ project: slug }),
+    ])
     return { thread, projectId: project.id, projectTitle }
-  } catch (error) {
-    if (error instanceof NoOpenFeedbackThread) throw error
-    if (missingThreadRecord(error)) throw new NoOpenFeedbackThread(projectTitle)
-    throw new ThreadRequestError('feedback_target_unavailable', 503)
+  } catch {
+    throw unavailable()
   }
 }
 

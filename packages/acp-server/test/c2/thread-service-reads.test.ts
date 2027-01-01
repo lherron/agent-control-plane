@@ -2,8 +2,68 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from 'bun:test'
 import { join } from 'node:path'
 import { createThreads } from '../../src/c2/threads.js'
+import type { ModuleThreadStatus, SeatState } from '../../src/seat-restart-client.js'
 
-import { CLOCK, OWN, golden, seededWorld } from './thread-service-world.js'
+import { CLOCK, MABLE, OWN, golden, seededWorld } from './thread-service-world.js'
+
+/** One thread as the kernel's c2 module answers it (praesidium-kernel modules/c2/threadstatus.py). */
+function answer(
+  scopeRef: string | null,
+  state: SeatState = 'idle',
+  kind: 'own' | 'bookmark' = 'own',
+  lastActivityAt: string | null = CLOCK.toISOString()
+): ModuleThreadStatus {
+  const runtimeStatus = state === 'idle' ? 'ready' : null
+  return {
+    availability: 'complete',
+    coverageEtag: 1,
+    status: {
+      kind: 'quiet',
+      heading: 'Nothing in flight',
+      questions: 0,
+      openTaskCount: 0,
+      workingTaskCount: 0,
+      rows: [],
+    },
+    seat: scopeRef
+      ? { scopeRef, kind, state, attention: null, canOpen: kind === 'own' || state === 'idle' }
+      : { kind: 'none' },
+    seats: scopeRef ? [{ scopeRef, runtimeStatus, lastActivityAt }] : [],
+    observedSeat: null,
+    readyToComplete: null,
+  }
+}
+
+const ANSWERS: Record<string, ModuleThreadStatus> = {
+  'W-00001': {
+    ...answer(OWN('W-00001')),
+    status: {
+      kind: 'needs_you',
+      heading: 'Needs you · 1 question',
+      questions: 1,
+      openTaskCount: 1,
+      workingTaskCount: 1,
+      rows: [
+        {
+          taskId: 'T-00010',
+          project: null,
+          title: 'Covered task',
+          state: 'in_progress',
+          seatScopeRef: OWN('T-00010'),
+          seatStatus: 'busy',
+          changedAt: CLOCK.toISOString(),
+        },
+      ],
+    },
+    readyToComplete: { rowId: 'ready-to-complete', draftOutcome: 'Draft outcome' },
+  },
+  'W-00002': answer(MABLE, 'idle', 'bookmark'),
+  'W-00003': answer(OWN('W-00003'), 'no_runtime', 'own', '2026-11-30T11:30:00.000Z'),
+  'W-00004': answer(OWN('W-00004'), 'no_runtime', 'own', null),
+  'W-00006': answer(null),
+  'W-00008': answer(null),
+  'W-00009': answer('agent:vesta:project:c2:task:W-00009', 'no_runtime', 'own', null),
+}
 
 beforeAll(() => setSystemTime(CLOCK))
 afterAll(() => setSystemTime())
@@ -23,6 +83,10 @@ test('read, list, completed, detail, workspace and composer options', async () =
   ]
   const s = createThreads({
     ...w.deps,
+    threadStatus: async (ids) => {
+      w.calls.push(`kernel.c2.threadStatus(${ids.join()})`)
+      return Object.fromEntries(ids.map((id) => [id, ANSWERS[id] as ModuleThreadStatus]))
+    },
     workstreamSeats: async (id) => {
       w.calls.push(`kernel.workstream.seats(${id})`)
       if (id !== 'W-00001') return { seats: [], feed: [], reason: 'owner_unreachable' }

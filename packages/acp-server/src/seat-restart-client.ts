@@ -135,30 +135,6 @@ export async function callWorkstreamSeats(
   }
 }
 
-export const WORKSTREAM_ROSTER_IDS_LIMIT = 128
-export const WORKSTREAM_ROSTER_SCOPES_LIMIT = 512
-
-/** Read workstream ties and exact claimed seat facts from one committed projection. */
-export async function callThreadListSeats(workstreamIds: string[], scopeRefs: string[]) {
-  const snapshot = (await kernelCall(
-    'workstream.seats.batch',
-    { workstreamIds, scopeRefs },
-    500
-  )) as {
-    result?: { workstreams?: unknown; seats?: unknown; bootstrapping?: boolean }
-    feed?: unknown
-  } | null
-  if (
-    !Array.isArray(snapshot?.result?.workstreams) ||
-    !Array.isArray(snapshot.result.seats) ||
-    !Array.isArray(snapshot.feed) ||
-    snapshot.result.bootstrapping !== false
-  ) {
-    throw new KernelProtocolError('invalid or unavailable workstream roster projection')
-  }
-  return { workstreams: snapshot.result.workstreams, seats: snapshot.result.seats }
-}
-
 const CARD_READ_MS = 5_000
 
 /** The kernel's c2 module answers from memory; it refuses until it has read Vesta's scope. */
@@ -182,6 +158,105 @@ export async function callCardThreads(
     throw new KernelProtocolError('invalid c2.threads result')
   }
   return threads
+}
+
+export type SeatState = 'remote' | 'parked' | 'needs_input' | 'no_runtime' | 'working' | 'idle'
+
+/** One open thread in the answer of `c2.threadStatus`. */
+export type ModuleThreadStatus = {
+  availability: 'complete' | 'partial' | 'unavailable'
+  /** The thread's etag that `status` was worked out from. */
+  coverageEtag: number | null
+  status: {
+    kind: 'needs_you' | 'working' | 'waiting' | 'quiet'
+    heading: string
+    questions: number
+    openTaskCount: number
+    workingTaskCount: number
+    rows: {
+      taskId: string
+      project: string | null
+      title: string
+      state: string
+      seatScopeRef: string | null
+      seatStatus: 'busy' | 'idle' | 'inactive' | null
+      changedAt: string
+      waitingFor?: string
+    }[]
+  } | null
+  /** Null until the module has read which seat is the thread's. */
+  seat:
+    | { kind: 'none' }
+    | {
+        kind: 'own' | 'bookmark'
+        scopeRef: string
+        state: SeatState
+        attention: string | null
+        canOpen: boolean
+      }
+    | null
+  seats: { scopeRef: string; runtimeStatus: string | null; lastActivityAt: string | null }[]
+  observedSeat: {
+    scopeRef: string
+    laneRef: 'main'
+    state: 'parked' | 'needs_input' | 'working' | 'idle'
+    session: Record<string, unknown>
+  } | null
+  readyToComplete: { rowId: string; draftOutcome: string } | null
+}
+
+export async function callThreadStatus(
+  ids: readonly string[],
+  timeoutMs: number
+): Promise<Record<string, ModuleThreadStatus>> {
+  const threads = (await kernelCall('c2.threadStatus', { ids }, timeoutMs)) as Record<
+    string,
+    ModuleThreadStatus
+  > | null
+  if (!threads || ids.some((id) => !Array.isArray(threads[id]?.seats))) {
+    throw new KernelProtocolError('invalid c2.threadStatus result')
+  }
+  return threads
+}
+
+/** Where an app's feedback or design comments go, or the reason they can't. */
+export type ThreadTarget = { projectTitle: string } & (
+  | { refusal: string }
+  | {
+      refusal?: undefined
+      threadId: string
+      threadUuid: string
+      title: string
+      commentsTask?: string
+      commentsTaskUuid?: string
+      /** Why a design thread that can be opened takes no comments. */
+      commentsRefusal?: string
+    }
+)
+
+const TARGET = { everyMs: 25, limitMs: 15_000 }
+
+/** The module reads wrkq afresh for each target, so the call is repeated until it is finished. */
+export async function callThreadTarget(
+  project: string,
+  use: 'feedback' | 'design'
+): Promise<ThreadTarget> {
+  const deadline = Date.now() + TARGET.limitMs
+  for (;;) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) throw new KernelRequestTimeout('c2.threadTarget did not finish')
+    const answer = (await kernelCall('c2.threadTarget', { project, use }, remaining)) as
+      | (ThreadTarget & { status: 'running' | 'finished' })
+      | null
+    if (answer?.status === 'finished') {
+      if (!answer.refusal && !('threadId' in answer))
+        throw new KernelProtocolError('invalid c2.threadTarget result')
+      return answer
+    }
+    if (answer?.status !== 'running')
+      throw new KernelProtocolError('invalid c2.threadTarget result')
+    await new Promise((resolve) => setTimeout(resolve, TARGET.everyMs))
+  }
 }
 
 /** The runtime ACP opened for a stopped thread seat. The module sends to no other. */

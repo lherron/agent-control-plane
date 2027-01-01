@@ -1,7 +1,6 @@
 import { mobileUnauthorizedResponse } from '../mobile-auth/gate.js'
 import { MOBILE_IMAGE_INPUT } from '../mobile-image-input-store.js'
 import type { RouteContext, RouteHandler } from '../routing/route-context.js'
-import { existingC2Service } from './cards.js'
 import { ThreadRequestError, knownRefusal, missingThreadRecord, reason } from './thread-records.js'
 import { parseThoughtImageUploads } from './thread-thought-images.js'
 import {
@@ -67,17 +66,9 @@ function mobileThreadRoute(
       if (operation === 'list')
         return Response.json({
           ok: true,
-          threads: await threads.list(url.searchParams.get('fixtures') === 'include', {
-            readCards: existingC2Service(deps)?.threadCards,
-            logFields,
-            legacy: url.searchParams.get('v') !== '2',
-          }),
+          threads: await threads.list(url.searchParams.get('fixtures') === 'include', logFields),
         })
-      if (operation === 'read')
-        return Response.json({
-          ok: true,
-          thread: await threads.detail(id, existingC2Service(deps)?.threadCards),
-        })
+      if (operation === 'read') return Response.json({ ok: true, thread: await threads.detail(id) })
       if (operation === 'options')
         return Response.json(
           await threads.creationOptions(url.searchParams.get('project') ?? undefined)

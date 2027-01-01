@@ -1,9 +1,11 @@
 import type { WorkClient } from '@wrkq/client'
 import { writeLogLine } from 'acp-core'
 import { formatScopeHandle, formatScopeRef, parseScopeHandle, parseScopeRef } from 'agent-scope'
+import { type HrcRuntimeSnapshot, isTerminalRuntimeStatus } from 'hrc-core'
 import { loadWrkqProjectRegistry } from '../handlers/agent-inspection.js'
 import { callWorkstreamSeats } from '../seat-restart-client.js'
 import type { ThreadsDeps } from './thread-context.js'
+import { loadThreadEvidence, outputText } from './thread-extensions.js'
 import { readThreadSeatInventory } from './thread-projection.js'
 import {
   type Thread,
@@ -13,9 +15,9 @@ import {
   record,
   unlessMissing,
 } from './thread-records.js'
-import { liveRuntimes } from './thread-status.js'
 import { taskRecord } from './thread-task-reports.js'
 import { normalizeAt } from './thread-timeline.js'
+import { parseWorkspaceSource } from './thread-workspace-sources.js'
 import { taskProject } from './thread-workspace-timeline.js'
 
 async function assignments(work: WorkClient, task: string) {
@@ -40,6 +42,39 @@ async function assignments(work: WorkClient, task: string) {
 
 function text(value: unknown) {
   return typeof value === 'string' && value ? value : null
+}
+
+/** One live runtime for each scope: the main lane's, then the newest generation. */
+function liveRuntimes(rows: readonly HrcRuntimeSnapshot[]) {
+  const runtimes = new Map<string, HrcRuntimeSnapshot>()
+  for (const runtime of rows) {
+    if (isTerminalRuntimeStatus(runtime.status)) continue
+    const prior = runtimes.get(runtime.scopeRef)
+    if (
+      !prior ||
+      (prior.laneRef !== 'main' && runtime.laneRef === 'main') ||
+      (prior.laneRef === runtime.laneRef && prior.generation < runtime.generation)
+    )
+      runtimes.set(runtime.scopeRef, runtime)
+  }
+  return runtimes
+}
+
+/** The task's results stored under the thread, newest first, whether or not it is finished. */
+async function taskResults(work: WorkClient, thread: Thread, id: string) {
+  const { outputs } = await loadThreadEvidence(work, thread)
+  return outputs
+    .filter((output) => output.task === id)
+    .sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))
+    .map(({ build: _build, ...output }) => ({
+      ...output,
+      sources: output.sources.flatMap((value) => {
+        const source = parseWorkspaceSource(value)
+        return source && source.kind !== 'revision'
+          ? [{ ...source, label: outputText(source.label) }]
+          : []
+      }),
+    }))
 }
 
 async function taskSeats(deps: ThreadsDeps, work: WorkClient, threadId: string, task: Thread) {
@@ -115,9 +150,10 @@ export async function workspaceTask(
   const task = await taskRecord(work, id)
   if (!task || task.kind === 'workstream' || task.state === 'deleted') throw missing
   // The owner's cat view includes resolution and the full non-deleted comment count.
-  const [view, projects, seats] = await Promise.all([
+  const [view, projects, results, seats] = await Promise.all([
     unlessMissing(work.call<TaskView>('wrkq.task.catView', { task: id, includeComments: true })),
     loadWrkqProjectRegistry(work),
+    taskResults(work, thread, id),
     taskSeats(deps, work, thread.id, task).catch((error: unknown) => {
       writeLogLine(
         {
@@ -161,6 +197,7 @@ export async function workspaceTask(
       completedAt: task.completedAt || null,
       dueAt: task.dueAt || null,
       seats,
+      results,
       comments: {
         total: comments.length,
         items: comments

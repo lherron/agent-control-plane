@@ -170,6 +170,12 @@
             "deletedAt": null
           }
         ],
+        "latestKey": {
+          "id": "task_done:T-00012",
+          "kind": "task_done",
+          "at": "2026-11-22T09:00:00.000Z",
+          "ownerId": "T-00012"
+        },
         "page": {
           "items": [
             {
@@ -340,6 +346,21 @@
         "author": "agent:cody",
         "at": "2026-11-21T11:00:00.000Z",
         "text": "Done: built it at abc1234def\nrevision: deadbeefcafe\nshipped",
+        "truncated": false
+      }
+    },
+    {
+      "label": "source cited",
+      "ok": {
+        "source": {
+          "kind": "review",
+          "ref": "C-20",
+          "label": "C-20",
+          "resolved": true
+        },
+        "author": "agent:cody",
+        "at": "2026-11-21T11:00:00.000Z",
+        "text": "Foreign task",
         "truncated": false
       }
     },
@@ -520,6 +541,27 @@
             "evidence": null
           }
         ],
+        "openTasks": [
+          {
+            "id": "T-00011",
+            "kind": "task",
+            "state": "in_progress",
+            "title": "Pin 0123abcdef9 next",
+            "path": "acp/rev1/T-00011",
+            "createdAt": "2026-11-20T10:00:00Z",
+            "updatedAt": "2026-11-20T10:00:00Z",
+            "etag": 1,
+            "labels": [],
+            "meta": {},
+            "assigneePrincipalRef": "agent:cody",
+            "project": "acp"
+          }
+        ],
+        "last": {
+          "at": "2026-11-22T09:00:00.000Z",
+          "kind": "task_done",
+          "ownerId": "T-00012"
+        },
         "outputs": [
           {
             "task": {
@@ -612,7 +654,7 @@
                     "kind": "review",
                     "ref": "C-20",
                     "label": "foreign",
-                    "resolved": false
+                    "resolved": true
                   }
                 ]
               }
@@ -688,7 +730,6 @@
             }
           ]
         },
-        "readyToComplete": null,
         "truncated": {
           "thoughts": false,
           "outputs": false,
@@ -859,6 +900,21 @@
             "evidence": null
           }
         ],
+        "openTasks": [
+          {
+            "id": "T-00011",
+            "title": "Pin 0123abcdef9 next",
+            "state": "in_progress",
+            "project": "acp",
+            "updatedAt": "2026-11-20T10:00:00Z"
+          }
+        ],
+        "last": {
+          "id": "task_done:T-00012",
+          "kind": "task_done",
+          "at": "2026-11-22T09:00:00.000Z",
+          "ownerId": "T-00012"
+        },
         "doneCount": 2,
         "timelineRevision": "rev-1",
         "timelineNextCursor": null,
@@ -919,7 +975,6 @@
             }
           ]
         },
-        "readyToComplete": null,
         "truncated": {
           "thoughts": false,
           "outputs": true,
@@ -1422,6 +1477,27 @@
             "children": []
           }
         ],
+        "openTasks": [
+          {
+            "id": "T-00011",
+            "kind": "task",
+            "state": "in_progress",
+            "title": "Pin 0123abcdef9 next",
+            "path": "acp/rev1/T-00011",
+            "createdAt": "2026-11-20T10:00:00Z",
+            "updatedAt": "2026-11-20T10:00:00Z",
+            "etag": 1,
+            "labels": [],
+            "meta": {},
+            "assigneePrincipalRef": "agent:cody",
+            "project": "acp"
+          }
+        ],
+        "last": {
+          "at": "2026-12-01T12:00:00.000Z",
+          "kind": "thought",
+          "ownerId": "C-107"
+        },
         "outputs": [
           {
             "task": {
@@ -1514,7 +1590,7 @@
                     "kind": "review",
                     "ref": "C-20",
                     "label": "foreign",
-                    "resolved": false
+                    "resolved": true
                   }
                 ]
               }
@@ -1596,7 +1672,6 @@
             }
           ]
         },
-        "readyToComplete": null,
         "truncated": {
           "thoughts": false,
           "outputs": false,
@@ -1635,6 +1710,7 @@
     "wrkq.comment.show",
     "wrkq.comment.show",
     "wrkq.comment.show",
+    "wrkq.comment.show",
     "wrkq.envelope.listView",
     "wrkq.envelope.listView",
     "wrkq.envelope.show",
@@ -1646,6 +1722,16 @@
     "wrkq.envelope.show",
     "wrkq.envelope.show",
     "wrkq.envelope.show",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
+    "wrkq.ext.listView",
     "wrkq.ext.listView",
     "wrkq.ext.listView",
     "wrkq.ext.listView",
@@ -1667,6 +1753,11 @@
     "wrkq.ext.listView",
     "wrkq.ext.listView",
     "wrkq.ext.put",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
+    "wrkq.ext.show",
     "wrkq.ext.show",
     "wrkq.ext.show",
     "wrkq.ext.show",

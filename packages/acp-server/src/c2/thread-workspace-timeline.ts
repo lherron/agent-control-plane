@@ -181,8 +181,10 @@ export async function readWorkspaceTimeline(
   work: WorkClient,
   thread: Thread,
   cursor: string | null,
-  includeLatest = false
+  evidenceRead = loadThreadEvidence(work, thread)
 ) {
+  // Awaited last; a refusal before that must not leave its failure unhandled.
+  evidenceRead.catch(() => undefined)
   const position = workspaceCursor('timeline', thread.id, cursor, timelinePosition)
   const keys = await work.wrkq.workstream.timelineKeys({ workstreamId: thread.id })
   checkWorkstreamCoverage(thread, keys.workstreamId, keys.coverageEtag)
@@ -224,7 +226,7 @@ export async function readWorkspaceTimeline(
   ).filter((comment): comment is ReadComment => comment !== null)
   const byComment = new Map(projected.map((comment) => [comment.id, comment]))
   const byTask = new Map(hydrated.tasks.map((row) => [row.id, row]))
-  const evidence = timelineEvidence((await loadThreadEvidence(work, thread)).outputs)
+  const evidence = timelineEvidence((await evidenceRead).outputs)
 
   function nextCursor(next: TimelinePosition | null) {
     return next ? encodeWorkspaceCursor('timeline', thread.id, { ...next, revision }) : null
@@ -268,12 +270,10 @@ export async function readWorkspaceTimeline(
   })
   return {
     comments: projected,
-    ...(includeLatest && {
-      latestKey: [plan.roots.at(-1), ...[...plan.children.values()].map((rows) => rows.at(-1))]
-        .filter((row) => row !== undefined)
-        .sort(timelineOrder)
-        .at(-1),
-    }),
+    latestKey: [plan.roots.at(-1), ...[...plan.children.values()].map((rows) => rows.at(-1))]
+      .filter((row) => row !== undefined)
+      .sort(timelineOrder)
+      .at(-1),
     page: {
       items,
       nextCursor: nextCursor(page.next),

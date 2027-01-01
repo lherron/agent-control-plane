@@ -69,8 +69,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-12-01T12:00:00.000Z",
-            "state": "Seat idle",
             "closed": false,
+            "state": "Waiting on you",
             "seatKind": "own",
             "canOpen": true,
             "seats": [
@@ -80,7 +80,21 @@
                 "laneRef": "main",
                 "runtimeStatus": "ready"
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "needs_you",
+              "openTaskCount": 1,
+              "workingTaskCount": 1,
+              "tasks": [
+                {
+                  "taskId": "T-00010",
+                  "title": "Covered task",
+                  "state": "in_progress",
+                  "seatStatus": "busy"
+                }
+              ]
+            }
           },
           {
             "id": "W-00002",
@@ -90,8 +104,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-12-01T12:00:00.000Z",
-            "state": "Seat idle",
             "closed": false,
+            "state": "Seat idle",
             "seatKind": "bookmark",
             "canOpen": true,
             "seats": [
@@ -101,7 +115,14 @@
                 "laneRef": "main",
                 "runtimeStatus": "ready"
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00003",
@@ -111,8 +132,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T11:30:00.000Z",
-            "state": "No runtime",
             "closed": false,
+            "state": "No runtime",
             "seatKind": "own",
             "canOpen": true,
             "seats": [
@@ -122,7 +143,14 @@
                 "laneRef": "main",
                 "runtimeStatus": null
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00004",
@@ -132,8 +160,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T10:00:00.000Z",
-            "state": "No runtime",
             "closed": false,
+            "state": "No runtime",
             "seatKind": "own",
             "canOpen": true,
             "seats": [
@@ -143,7 +171,14 @@
                 "laneRef": "main",
                 "runtimeStatus": null
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00008",
@@ -153,11 +188,18 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T10:00:00.000Z",
-            "state": "No seat",
             "closed": false,
+            "state": "No seat",
             "seatKind": "none",
             "canOpen": false,
-            "seats": []
+            "seats": [],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00009",
@@ -167,8 +209,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T10:00:00.000Z",
-            "state": "No runtime",
             "closed": false,
+            "state": "No runtime",
             "seatKind": "own",
             "canOpen": true,
             "seats": [
@@ -178,39 +220,22 @@
                 "laneRef": "main",
                 "runtimeStatus": null
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           }
         ]
       },
       "calls": [
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:cody:project:acp:task:W-00003\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00003\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00004\",\"laneRef\":\"main\"}]) -> {\"error\":\"HrcDomainError\",\"code\":\"unknown_session\"}",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"laneRef\":\"main\"}]) -> {\"error\":\"HrcDomainError\",\"code\":\"unknown_session\"}",
-        "hrc.getSessionWork([\"agent:cody:project:acp:task:primary\"]) -> ok",
-        "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
-        "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
-        "hrc.listSessions([{\"latestGeneration\":true,\"laneRef\":\"main\",\"updatedSince\":\"2026-11-30T12:00:00.000Z\"}]) -> ok",
-        "hrc.locateScope([\"agent:cody:project:acp:task:W-00003\"]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00003\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00003\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00004\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00004\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
+        "kernel.c2.threadStatus(W-00001,W-00002,W-00003,W-00004,W-00008,W-00009)",
+        "wrkq.ext.listView([{\"ns\":\"acp\",\"kind\":\"thread\",\"limit\":500}]) -> ok",
         "wrkq.project.listView([{}]) -> ok",
-        "wrkq.task.list([{\"kind\":\"workstream\",\"limit\":200}]) -> ok"
+        "wrkq.task.list([{\"kind\":\"workstream\",\"summary\":true,\"limit\":200}]) -> ok"
       ]
     },
     {
@@ -225,8 +250,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-12-01T12:00:00.000Z",
-            "state": "Seat idle",
             "closed": false,
+            "state": "Waiting on you",
             "seatKind": "own",
             "canOpen": true,
             "seats": [
@@ -236,7 +261,21 @@
                 "laneRef": "main",
                 "runtimeStatus": "ready"
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "needs_you",
+              "openTaskCount": 1,
+              "workingTaskCount": 1,
+              "tasks": [
+                {
+                  "taskId": "T-00010",
+                  "title": "Covered task",
+                  "state": "in_progress",
+                  "seatStatus": "busy"
+                }
+              ]
+            }
           },
           {
             "id": "W-00002",
@@ -246,8 +285,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-12-01T12:00:00.000Z",
-            "state": "Seat idle",
             "closed": false,
+            "state": "Seat idle",
             "seatKind": "bookmark",
             "canOpen": true,
             "seats": [
@@ -257,7 +296,14 @@
                 "laneRef": "main",
                 "runtimeStatus": "ready"
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00003",
@@ -267,8 +313,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T11:30:00.000Z",
-            "state": "No runtime",
             "closed": false,
+            "state": "No runtime",
             "seatKind": "own",
             "canOpen": true,
             "seats": [
@@ -278,7 +324,14 @@
                 "laneRef": "main",
                 "runtimeStatus": null
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00004",
@@ -288,8 +341,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T10:00:00.000Z",
-            "state": "No runtime",
             "closed": false,
+            "state": "No runtime",
             "seatKind": "own",
             "canOpen": true,
             "seats": [
@@ -299,7 +352,14 @@
                 "laneRef": "main",
                 "runtimeStatus": null
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00006",
@@ -309,11 +369,18 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T10:00:00.000Z",
-            "state": "No seat",
             "closed": false,
+            "state": "No seat",
             "seatKind": "none",
             "canOpen": false,
-            "seats": []
+            "seats": [],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00008",
@@ -323,11 +390,18 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T10:00:00.000Z",
-            "state": "No seat",
             "closed": false,
+            "state": "No seat",
             "seatKind": "none",
             "canOpen": false,
-            "seats": []
+            "seats": [],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           },
           {
             "id": "W-00009",
@@ -337,8 +411,8 @@
             "updatedAt": "2026-11-30T10:00:00.000Z",
             "completedAt": null,
             "lastActivityAt": "2026-11-30T10:00:00.000Z",
-            "state": "No runtime",
             "closed": false,
+            "state": "No runtime",
             "seatKind": "own",
             "canOpen": true,
             "seats": [
@@ -348,34 +422,22 @@
                 "laneRef": "main",
                 "runtimeStatus": null
               }
-            ]
+            ],
+            "summaryAvailability": "complete",
+            "summary": {
+              "statusKind": "quiet",
+              "openTaskCount": 0,
+              "workingTaskCount": 0,
+              "tasks": []
+            }
           }
         ]
       },
       "calls": [
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:cody:project:acp:task:W-00003\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00003\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00004\",\"laneRef\":\"main\"}]) -> {\"error\":\"HrcDomainError\",\"code\":\"unknown_session\"}",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:vesta:project:c2:task:W-00009\",\"laneRef\":\"main\"}]) -> {\"error\":\"HrcDomainError\",\"code\":\"unknown_session\"}",
-        "hrc.getSessionWork([\"agent:cody:project:acp:task:primary\"]) -> ok",
-        "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
-        "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
-        "hrc.listSessions([{\"latestGeneration\":true,\"laneRef\":\"main\",\"updatedSince\":\"2026-11-30T12:00:00.000Z\"}]) -> ok",
-        "hrc.locateScope([\"agent:cody:project:acp:task:W-00003\"]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00003\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00004\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00006\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00008\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00009\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
+        "kernel.c2.threadStatus(W-00001,W-00002,W-00003,W-00004,W-00006,W-00008,W-00009)",
+        "wrkq.ext.listView([{\"ns\":\"acp\",\"kind\":\"thread\",\"limit\":500}]) -> ok",
         "wrkq.project.listView([{}]) -> ok",
-        "wrkq.task.list([{\"kind\":\"workstream\",\"limit\":200}]) -> ok"
+        "wrkq.task.list([{\"kind\":\"workstream\",\"summary\":true,\"limit\":200}]) -> ok"
       ]
     },
     {
@@ -392,8 +454,8 @@
               "updatedAt": "2026-11-30T10:00:00.000Z",
               "completedAt": "2026-11-30T09:00:00.000Z",
               "lastActivityAt": "2026-11-30T11:30:00.000Z",
-              "state": null,
               "closed": true,
+              "state": null,
               "seatKind": "own",
               "canOpen": false,
               "seats": [
@@ -414,8 +476,8 @@
               "updatedAt": "2026-11-30T10:00:00.000Z",
               "completedAt": "2026-10-01T09:00:00.000Z",
               "lastActivityAt": "2026-11-30T10:00:00.000Z",
-              "state": null,
               "closed": true,
+              "state": null,
               "seatKind": "none",
               "canOpen": false,
               "seats": [],
@@ -453,8 +515,8 @@
           "updatedAt": "2026-11-30T10:00:00.000Z",
           "completedAt": null,
           "lastActivityAt": "2026-12-01T12:00:00.000Z",
-          "state": "Seat idle",
           "closed": false,
+          "state": "Waiting on you",
           "seatKind": "own",
           "canOpen": true,
           "seats": [
@@ -465,6 +527,20 @@
               "runtimeStatus": "ready"
             }
           ],
+          "summaryAvailability": "complete",
+          "summary": {
+            "statusKind": "needs_you",
+            "openTaskCount": 1,
+            "workingTaskCount": 1,
+            "tasks": [
+              {
+                "taskId": "T-00010",
+                "title": "Covered task",
+                "state": "in_progress",
+                "seatStatus": "busy"
+              }
+            ]
+          },
           "note": "note one",
           "outcome": null,
           "coveredTasks": [
@@ -482,10 +558,7 @@
         }
       },
       "calls": [
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
+        "kernel.c2.threadStatus(W-00001)",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.project.listView([{}]) -> ok",
         "wrkq.task.show([{\"task\":\"T-00010\"}]) -> ok",
@@ -579,10 +652,6 @@
               }
             ]
           },
-          "readyToComplete": {
-            "rowId": "ready-to-complete",
-            "draftOutcome": "Draft outcome"
-          },
           "truncated": {
             "thoughts": false,
             "outputs": false,
@@ -652,17 +721,17 @@
                 "changedAt": "2026-12-01T12:00:00.000Z"
               }
             ]
+          },
+          "readyToComplete": {
+            "rowId": "ready-to-complete",
+            "draftOutcome": "Draft outcome"
           }
         }
       },
       "calls": [
         "call([\"wrkq.comment.listView\",{\"task\":\"T-00010\",\"desc\":true,\"limit\":250}]) -> ok",
         "call([\"wrkq.comment.listView\",{\"task\":\"W-00001\",\"desc\":true,\"limit\":250}]) -> ok",
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
-        "hrc.listSessionAnnotations([{\"scopeRef\":\"agent:cody:project:acp:task:W-00001\",\"laneRef\":\"main\",\"subject\":\"seat\",\"ns\":\"hrc\",\"kind\":\"asks\"}]) -> ok",
+        "kernel.c2.threadStatus(W-00001)",
         "kernel.workstream.seats(W-00001)",
         "wrkq.ext.listView([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread.output\",\"limit\":500}]) -> ok",
         "wrkq.ext.listView([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread.pin\",\"limit\":500}]) -> ok",
@@ -670,7 +739,6 @@
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"evidence\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"fixture\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"progress\"}]) -> {\"error\":\"WorkRpcError\",\"code\":\"WRKQ_NOT_FOUND\"}",
-        "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.ext.show([{\"subject\":{\"task\":\"W-00001\"},\"ns\":\"acp\",\"kind\":\"thread\",\"id\":\"seat\"}]) -> ok",
         "wrkq.project.listView([{}]) -> ok",
         "wrkq.room.logView([{\"room\":\"T-00010\",\"task\":\"T-00010\",\"limit\":80}]) -> ok",
@@ -723,7 +791,6 @@
           "attention": {
             "outstandingTasks": []
           },
-          "readyToComplete": null,
           "truncated": {
             "thoughts": false,
             "outputs": false,
@@ -739,20 +806,13 @@
             "kind": "quiet",
             "heading": "Nothing in flight",
             "rows": []
-          }
+          },
+          "readyToComplete": null
         }
       },
       "calls": [
         "call([\"wrkq.comment.listView\",{\"task\":\"W-00002\",\"desc\":true,\"limit\":250}]) -> ok",
-        "hrc.getSessionAttention([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionByContinuity([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\"}]) -> ok",
-        "hrc.getSessionWork([\"agent:cody:project:acp:task:primary\"]) -> ok",
-        "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
-        "hrc.getSessionWork([\"agent:mable:project:acp:task:primary\"]) -> ok",
-        "hrc.getStatus([{\"includeSessions\":false}]) -> ok",
-        "hrc.listRuntimes([{\"omitState\":true}]) -> ok",
-        "hrc.listSessionAnnotations([{\"scopeRef\":\"agent:mable:project:acp:task:primary\",\"laneRef\":\"main\",\"subject\":\"seat\",\"ns\":\"hrc\",\"kind\":\"asks\"}]) -> ok",
-        "hrc.listSessions([{\"latestGeneration\":true,\"laneRef\":\"main\",\"updatedSince\":\"2026-11-30T12:00:00.000Z\"}]) -> ok",
+        "kernel.c2.threadStatus(W-00002)",
         "kernel.workstream.seats(W-00002)",
         "wrkq.ext.listView([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread.output\",\"limit\":500}]) -> ok",
         "wrkq.ext.listView([{\"subject\":{\"task\":\"W-00002\"},\"ns\":\"acp\",\"kind\":\"thread.pin\",\"limit\":500}]) -> ok",
