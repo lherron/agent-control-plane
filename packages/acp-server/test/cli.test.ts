@@ -27,7 +27,6 @@ describe('acp-server cli helpers', () => {
     expect(resolved.help).toBe(false)
     expect(resolved.options).toEqual({
       wrkqDbLocator: '/tmp/wrkq.db',
-      coordDbPath: '/Users/lherron/praesidium/var/db/acp-coordination.db',
       interfaceDbPath: '/Users/lherron/praesidium/var/db/acp-interface.db',
       stateDbPath: '/Users/lherron/praesidium/var/db/acp-state.db',
       host: '127.0.0.1',
@@ -41,8 +40,6 @@ describe('acp-server cli helpers', () => {
       [
         '--wrkq-db-path',
         '/tmp/override-wrkq.db',
-        '--coord-db-path',
-        '/tmp/coord.db',
         '--interface-db-path',
         '/tmp/interface.db',
         '--state-db-path',
@@ -56,7 +53,6 @@ describe('acp-server cli helpers', () => {
       ],
       {
         WRKQ_DB_PATH: '/tmp/wrkq.db',
-        ACP_COORD_DB_PATH: '/tmp/env-coord.db',
         ACP_INTERFACE_DB_PATH: '/tmp/env-interface.db',
         ACP_STATE_DB_PATH: '/tmp/env-state.db',
         ACP_HOST: '127.0.0.9',
@@ -67,7 +63,6 @@ describe('acp-server cli helpers', () => {
 
     expect(resolved.options).toEqual({
       wrkqDbLocator: '/tmp/override-wrkq.db',
-      coordDbPath: '/tmp/coord.db',
       interfaceDbPath: '/tmp/interface.db',
       stateDbPath: '/tmp/state.db',
       host: '127.0.0.1,100.73.60.81',
@@ -260,7 +255,6 @@ describe('acp-server cli helpers', () => {
     expect(
       formatStartupConfig({
         wrkqDbLocator: 'rpc://mini:7171',
-        coordDbPath: '/tmp/coord.db',
         interfaceDbPath: '/tmp/interface.db',
         stateDbPath: '/tmp/state.db',
         host: '127.0.0.1,100.73.60.81',
@@ -270,7 +264,6 @@ describe('acp-server cli helpers', () => {
     ).toEqual({
       endpoints: ['http://127.0.0.1:18470', 'http://100.73.60.81:18470'],
       wrkqLocator: 'rpc://mini:7171',
-      coordDb: '/tmp/coord.db',
       interfaceDb: '/tmp/interface.db',
       stateDb: '/tmp/state.db',
     })
