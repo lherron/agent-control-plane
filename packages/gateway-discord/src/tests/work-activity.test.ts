@@ -59,7 +59,12 @@ describe('buildWorkCard', () => {
     ['task.created', { title: 't', slug: 's' }, '✦ created', 'slug, title'],
     ['task.copied', { source_uuid: 'u' }, '✦ created', 'source_uuid'],
     ['task.updated', { title: 't' }, '◆ updated', 'title'],
-    ['task.restored', { action: 'restored', target_state: 'open' }, '◆ restored → open', undefined],
+    [
+      'task.restored',
+      { target_state: 'open', state_from: 'archived', changed: ['state', 'archived_at'] },
+      '◆ archived → open',
+      'archived_at, state',
+    ],
     ['task.moved', { old_slug: 'a', slug: 'b' }, '⇄ moved', 'container_path, project_uuid, slug'],
     ['task.archived', { slug: 's' }, '▽ archived', 'archived_at, state'],
     ['comment.created', { comment_id: 'C-1' }, '❝ comment', undefined],
@@ -104,6 +109,12 @@ describe('buildWorkCard', () => {
     expect(transitioned.embed.color).toBe(0x3ba55d)
     const suspended = { ...step, type: 'workflow.suspended' }
     expect(build(row('task.updated', { workflow_event: suspended })).card).toBeUndefined()
+  })
+
+  test("a workflow refresh has no card; a person's meta edit has one", () => {
+    const refresh = row('task.updated', { meta: '{}', workflow_refresh: true })
+    expect(buildWorkCard(refresh, TASK)).toBeUndefined()
+    expect(build(row('task.updated', { meta: '{}' })).fields['Changed']).toBe('meta')
   })
 
   test('a comment on a container has no card', () => {

@@ -79,6 +79,10 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+function asStrings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []
+}
+
 function asRecord(value: unknown): Fields | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Fields)
@@ -145,6 +149,8 @@ function taskHeadline(kind: string, payload: Fields, subject: string): Headline 
     case 'task.copied':
       return { title: `✦ created · ${subject}`, color: COLOR_NEUTRAL, changed: ['source_uuid'] }
     case 'task.updated': {
+      // The workflow engine refreshing its copy in the task's meta; nobody edited the task.
+      if (payload['workflow_refresh'] === true) return undefined
       const from = asString(payload['state_from'])
       const to = asString(payload['state'])
       const changed = changedFields(payload)
@@ -157,10 +163,12 @@ function taskHeadline(kind: string, payload: Fields, subject: string): Headline 
         : { title: `◆ updated · ${subject}`, color: COLOR_NEUTRAL, changed }
     }
     case 'task.restored': {
+      const from = asString(payload['state_from']) ?? EM_DASH
       const to = asString(payload['target_state']) ?? EM_DASH
       return {
-        title: `◆ restored → ${to} · ${subject}`,
+        title: `◆ ${from} → ${to} · ${subject}`,
         color: COLOR_BY_STATE[to] ?? COLOR_NEUTRAL,
+        changed: asStrings(payload['changed']).sort(),
       }
     }
     case 'task.moved':

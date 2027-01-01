@@ -64,7 +64,7 @@ embed, plus `JobRunFailureCardLimiter`) and `lifecycle-cards.ts` (`resolveCardTa
 
 - **One event, one card.** `WORK_CARD_KINDS` lists the kinds requested. A
   `task.updated` row with `workflow_event` makes one workflow card and no
-  "updated" card.
+  "updated" card. One with `workflow_refresh` makes none.
 - **Where the text comes from.** The row says what happened. wrkq's task read
   gives the title, slug, path and labels as they are now. A purged task's row
   describes itself.
