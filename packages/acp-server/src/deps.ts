@@ -45,7 +45,7 @@ import type { Foundry } from './fitkit/foundry.js'
 import type { AcpHrcSdkClient } from './hrc-client.js'
 import { type MobileAuthStore, resolveMobileAuthStore } from './mobile-auth/store.js'
 import type { MobileImageInputStore } from './mobile-image-input-store.js'
-import { WidgetEventHub } from './mobile-widgets/hub.js'
+import { type ChangesRecordReader, WidgetEventHub } from './mobile-widgets/hub.js'
 import { type WidgetsClient, kernelWidgetsClient } from './mobile-widgets/widgets-client.js'
 import { PluginPagesHub } from './plugin-pages/hub.js'
 import type {
@@ -361,6 +361,43 @@ export type AuthorizeFn = (
   resource: { kind: string; id?: string | undefined }
 ) => 'allow' | 'deny'
 
+/**
+ * Reads the loggia project's `widgets/changes/current` record through ACP's
+ * wrkq work client. The kernel refuses `ext.get` for ACP's operator caller
+ * (it requires a seat caller), while wrkq serves the record to ACP's own
+ * work caller, as it does ACP's other extension reads.
+ */
+export function widgetsRecordReader(workClient: WorkClient | undefined): ChangesRecordReader {
+  let projectId: string | null = null
+  return async () => {
+    if (!workClient) return null
+    try {
+      if (!projectId) {
+        const page = await workClient.wrkq.project.listView({ limit: 500 })
+        projectId = page.items.find((entry) => entry.slug === 'loggia')?.id ?? null
+        if (!projectId) return null
+      }
+      const { ext } = await workClient.wrkq.ext.show({
+        subject: { project: projectId } as never,
+        ns: 'widgets',
+        kind: 'changes',
+        id: 'current',
+      })
+      const body: unknown = ext.body
+      const parsed =
+        typeof body === 'string'
+          ? (JSON.parse(body) as Record<string, unknown>)
+          : (body as Record<string, unknown>)
+      if (typeof parsed['epoch'] === 'string' && typeof parsed['seq'] === 'number') {
+        return { epoch: parsed['epoch'], seq: parsed['seq'] }
+      }
+      return null
+    } catch {
+      return null
+    }
+  }
+}
+
 export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps {
   const stateStore = deps.stateStore
   const useStateInputStores = deps.inputAttemptStore === undefined && deps.runStore === undefined
@@ -414,7 +451,12 @@ export function resolveAcpServerDeps(deps: AcpServerDeps): ResolvedAcpServerDeps
     pluginPages: resolvePluginPagesOptions(deps.pluginPages),
     mobileAuthStore: deps.mobileAuthStore ?? resolveMobileAuthStore(),
     widgetsClient: deps.widgetsClient ?? kernelWidgetsClient,
-    widgetHub: deps.widgetHub ?? new WidgetEventHub(deps.widgetsClient ?? kernelWidgetsClient),
+    widgetHub:
+      deps.widgetHub ??
+      new WidgetEventHub(
+        deps.widgetsClient ?? kernelWidgetsClient,
+        widgetsRecordReader(deps.workClient)
+      ),
     pluginPagesHub: deps.pluginPagesHub ?? new PluginPagesHub(),
     foundry: deps.foundry,
   }
