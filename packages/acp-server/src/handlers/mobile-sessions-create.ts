@@ -29,6 +29,7 @@ import {
   unpreservedProvision,
 } from './mobile-provision.js'
 import { restartRefusal } from './mobile-sessions-restart.js'
+import { type StartedFirstMessage, recordStartPhotos } from './mobile-start-photos.js'
 import { formatSessionIdentityHandle } from './shared.js'
 
 const IDEMPOTENCY_KEY_PREFIX = 'acp-mobile-session:v1:'
@@ -262,6 +263,12 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
   const sessionRef = formatSessionRef(baseSession)
   let images: string[] = []
   let forcePrompt = initialPrompt
+  const recordPhotos = async (started: StartedFirstMessage): Promise<void> => {
+    // Checked when the paths were resolved.
+    const uploadIds = (body['imageUploadIds'] ?? []) as string[]
+    if (uploadIds.length === 0) return
+    await recordStartPhotos(deps, { ...started, requestId, uploadIds, text: initialPrompt })
+  }
   try {
     if (force === undefined) images = resolveUploadedImagePaths(deps, body)
     else
@@ -288,6 +295,7 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
       sessionRef,
       initialPrompt: forcePrompt,
       provision,
+      recordPhotos,
     })
   }
 
@@ -334,6 +342,10 @@ export const handleCreateMobileSession: RouteHandler = async ({ deps, request })
         event: 'mobile.session.directives_not_preserved',
         data: { requestId, sessionRef: summoned.session_ref, requested: provision, applied },
       })
+    }
+    const { claim, hostSessionId, initialPrompt: first } = summoned.hrc
+    if (first?.delivered === true && claim !== undefined) {
+      await recordPhotos({ sessionRef: claim.sessionRef, hostSessionId, runId: first.runId })
     }
     return answer(summoned.hrc, applied)
   } catch (caught) {

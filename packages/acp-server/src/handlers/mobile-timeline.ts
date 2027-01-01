@@ -426,6 +426,9 @@ export function projectTimelineEvent(
     const { text } = presentation
     return {
       ...base,
+      // The harness's own prompt row comes later, so the prompt is listed at this one. The
+      // phone finds the message's photos by this number (findMobileTimelineIdentity).
+      sourceEvents: [...base.sourceEvents, { hrcSeq: event.hrcSeq, eventKind: 'turn.user_prompt' }],
       blocks: [
         {
           kind: 'markdown',

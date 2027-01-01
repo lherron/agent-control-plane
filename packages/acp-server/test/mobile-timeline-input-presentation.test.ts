@@ -208,7 +208,10 @@ test('suppresses the proved launch echo independently of the startup placement',
   ).toMatchObject({
     frameKind: 'user_prompt',
     runId: launch.runId,
-    sourceEvents: [{ hrcSeq: 12, eventKind: 'broker.submission.milestone' }],
+    sourceEvents: [
+      { hrcSeq: 12, eventKind: 'broker.submission.milestone' },
+      { hrcSeq: 12, eventKind: 'turn.user_prompt' },
+    ],
     blocks: [{ kind: 'markdown', text: `## Startup prompt\n\n${text}` }],
   })
 })

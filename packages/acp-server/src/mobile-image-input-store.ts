@@ -102,6 +102,8 @@ export type StoredMobileInput = {
   encoded: string
   queue?: { processId?: string; attemptEndedAt?: number }
   remote?: RemoteInputAttempts
+  /** The session this message started. */
+  startedSessionRef?: string
 }
 /** `unsettled`: an earlier attempt may have reached the seat and has no answer yet. */
 export type RemoteInputAttempts = { firstAttemptAt: number; unsettled: boolean }
@@ -129,9 +131,12 @@ function uploadMetadata(row: UploadRow): Upload {
 }
 
 function inputRecord(row: InputRow): StoredMobileInput {
-  const { _queue, _remote, ...outcome } = JSON.parse(row.outcome_json) as MobileInputOutcome & {
+  const { _queue, _remote, _startedSessionRef, ...outcome } = JSON.parse(
+    row.outcome_json
+  ) as MobileInputOutcome & {
     _queue?: NonNullable<StoredMobileInput['queue']>
     _remote?: RemoteInputAttempts
+    _startedSessionRef?: string
   }
   return {
     id: row.id,
@@ -141,6 +146,7 @@ function inputRecord(row: InputRow): StoredMobileInput {
     encoded: row.outcome_json,
     ...(_queue === undefined ? {} : { queue: _queue }),
     ...(_remote === undefined ? {} : { remote: _remote }),
+    ...(_startedSessionRef === undefined ? {} : { startedSessionRef: _startedSessionRef }),
   }
 }
 
@@ -368,6 +374,19 @@ export class MobileImageInputStore {
       .get(host, uploadId, now)
   }
 
+  /** A start's photos are uploaded before their session exists; its input names them. */
+  private findStartUpload(host: string, uploadId: string, now: number): UploadRow | null {
+    return this.db
+      .query<UploadRow, [string, number, string]>(`
+      SELECT * FROM mobile_uploads WHERE upload_id = ? AND expires_at > ? AND EXISTS (
+        SELECT 1 FROM mobile_inputs, json_each(outcome_json, '$.attachments')
+        WHERE host_session_id = ? AND has_attachments = 1
+          AND json_extract(value, '$.uploadId') = upload_id
+      )
+    `)
+      .get(uploadId, now, host)
+  }
+
   saveRoutePick(fingerprint: string, pick: object) {
     const ref = randomUUID()
     this.db.run('DELETE FROM route_picks WHERE expires < ?', [Date.now()])
@@ -446,7 +465,9 @@ export class MobileImageInputStore {
   ): { contentType: MobileImageType; bytes: Buffer } | undefined {
     return this.db
       .transaction(() => {
-        const row = this.findUpload(host, uploadId, Date.now())
+        const now = Date.now()
+        const row =
+          this.findUpload(host, uploadId, now) ?? this.findStartUpload(host, uploadId, now)
         if (row === null) return undefined
         try {
           return {
@@ -576,6 +597,49 @@ export class MobileImageInputStore {
         } as const
       })
       .immediate()
+  }
+
+  /** Record a first message that a start has delivered. Its key is recorded once. */
+  recordStart(
+    host: string,
+    start: {
+      clientInputId: string
+      uploadIds: string[]
+      text: string | null
+      generation: number
+      runId: string
+      sessionRef: string
+    }
+  ): void {
+    const { clientInputId, uploadIds, text, generation, runId, sessionRef } = start
+    const attachments = uploadIds.map((uploadId): MobileImage => {
+      const row = this.db
+        .query<UploadRow, [string]>('SELECT * FROM mobile_uploads WHERE upload_id = ?')
+        .get(uploadId)
+      if (row === null) throw new Error(`upload not found: ${uploadId}`)
+      return { uploadId, contentType: row.content_type, sizeBytes: row.size_bytes }
+    })
+    const outcome: MobileInputOutcome = {
+      clientInputId,
+      state: 'accepted',
+      text,
+      attachments,
+      deliveredText: null,
+      acceptedAt: new Date().toISOString(),
+      generation,
+    }
+    this.db
+      .query(`
+      INSERT OR IGNORE INTO mobile_inputs
+        (host_session_id, client_input_id, has_attachments, request_json, outcome_json, status, owner_run_id)
+      VALUES (?, ?, 1, '{}', ?, 200, ?)
+    `)
+      .run(
+        host,
+        clientInputId,
+        JSON.stringify({ ...outcome, _startedSessionRef: sessionRef }),
+        runId
+      )
   }
 
   private hasOtherInputHost(host: string, key: string, queueOnly: boolean): boolean {

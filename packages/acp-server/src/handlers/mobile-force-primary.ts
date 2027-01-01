@@ -7,6 +7,7 @@ import type { RouteContext } from '../routing/route-context.js'
 import { callSeatRestart, requestSeatRestart } from '../seat-restart-client.js'
 import { type MobileProvision, unpreservedProvision } from './mobile-provision.js'
 import { restartRefusal } from './mobile-sessions-restart.js'
+import type { StartedFirstMessage } from './mobile-start-photos.js'
 import { formatSessionIdentityHandle } from './shared.js'
 
 export type MobileForceRequest =
@@ -69,6 +70,7 @@ export async function handleForcePrimary(input: {
   sessionRef: string
   initialPrompt: string | undefined
   provision: MobileProvision | undefined
+  recordPhotos: (started: StartedFirstMessage) => Promise<void>
 }): Promise<Response> {
   const { force, requestId, initialPrompt, provision } = input
   if (
@@ -114,6 +116,10 @@ export async function handleForcePrimary(input: {
       )
     }
     const { launch, firstTurn } = result
+    if (firstTurn?.delivered === true) {
+      const { sessionRef, hostSessionId, generation } = result
+      await input.recordPhotos({ sessionRef, hostSessionId, generation, runId: firstTurn.runId })
+    }
     // Legacy model preservation is enforced by HRC. Explicit pairs also
     // carry enough owner readback to verify all requested directives here.
     const requested =

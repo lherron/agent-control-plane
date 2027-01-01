@@ -692,6 +692,16 @@ another node. `force` starts with photos keep ACP's preflight check and refuse a
 seat on another node with HTTP 422 `remote_seat_images_unsupported`, because
 they call the seat-restart module.
 
+When the first message is delivered with photos, ACP records it as an accepted
+input named `start:<requestId>`, so `GET /v1/mobile/sessions/:hostSessionId/inputs`
+lists it like a sent message, and `.../uploads/:uploadId` serves ACP's own copy of
+each photo for as long as the upload is kept. This covers `force` starts and seats
+on other nodes. The input's `timelineIdentity.hrcSeq` is the number of the row that
+the timeline shows the message at. For a Claude launch that is the startup row,
+whose frame also lists a `turn.user_prompt` source event at its own number. If
+recording fails, the start still succeeds and ACP logs
+`mobile.session.start_photos_not_recorded`.
+
 HRC's refusals `session_scope_occupied`, `session_scope_confirmation_required`,
 `session_roster_exhausted`, `idempotency_key_conflict` and
 `roster_claim_superseded` are HTTP 409 with a stable message. Any other refusal

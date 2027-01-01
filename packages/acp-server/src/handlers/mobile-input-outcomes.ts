@@ -1,4 +1,10 @@
-import type { HrcFence, HrcRunRecord, HrcSubmissionResponse } from 'hrc-core'
+import {
+  type HrcFence,
+  type HrcLifecycleEvent,
+  type HrcRunRecord,
+  type HrcSubmissionResponse,
+  splitSessionRef,
+} from 'hrc-core'
 import type { AcpHrcClient } from '../deps.js'
 import { isRecoveredPrompt } from '../hrc-evidence-origin.js'
 import { json } from '../http.js'
@@ -10,6 +16,7 @@ import type {
 import { INPUT_UNCERTAIN } from '../mobile-image-input-store.js'
 import { isRecord } from '../parsers/body.js'
 import type { RouteHandler } from '../routing/route-context.js'
+import { projectTimelineEvent } from './mobile-timeline.js'
 
 export const INPUT_UNAVAILABLE: MobileInputFailure = {
   status: 503,
@@ -374,34 +381,67 @@ export function steerReceipt(
   return {}
 }
 
+/**
+ * The rows that can show a start's first message. HRC marks a `startup` row for
+ * some launches, and the timeline then shows the message there and hides the
+ * harness's own prompt row, which comes later.
+ */
+function startSelection(startedSessionRef: string) {
+  const { scopeRef, laneRef } = splitSessionRef(startedSessionRef)
+  return {
+    scopeRef,
+    laneRef: laneRef.replace(/^lane:/, ''),
+    eventKind: ['turn.user_prompt', 'broker.submission.milestone'],
+    inputPresentation: 'v1' as const,
+  }
+}
+
+/** Whether the timeline shows a prompt at this row, under this row's own number. */
+function showsPrompt(event: HrcLifecycleEvent): boolean {
+  const frame = projectTimelineEvent(event)
+  return (
+    frame?.frameKind === 'user_prompt' &&
+    frame.sourceEvents.some(
+      (source) => source.eventKind === 'turn.user_prompt' && source.hrcSeq === event.hrcSeq
+    )
+  )
+}
+
 export async function findMobileTimelineIdentity(
   hrc: AcpHrcClient,
   hostSessionId: string,
   generation: number,
-  runId: string
+  runId: string,
+  startedSessionRef?: string
 ): Promise<{ runId: string; hrcSeq: number } | undefined> {
   let beforeHrcSeq: number | undefined
   let ledgerIncarnationId: string | undefined
   let firstSeq: number | undefined
   try {
     // The original input is the first canonical user event in this broker run.
+    const start = startedSessionRef === undefined ? undefined : startSelection(startedSessionRef)
     while (true) {
       const page = await hrc.tailEvents({
         hostSessionId,
         generation,
         runId,
-        eventKind: 'turn.user_prompt',
+        ...(start ?? { eventKind: 'turn.user_prompt' }),
         limit: 50,
         beforeHrcSeq,
         ledgerIncarnationId,
       })
+      // The timeline then reads this generation without presentation.
+      if (page.inputPresentation?.coverage === 'partial') {
+        return await findMobileTimelineIdentity(hrc, hostSessionId, generation, runId)
+      }
       for (const event of page.events) {
         if (
           event.hostSessionId === hostSessionId &&
           event.generation === generation &&
           event.runId === runId &&
-          event.eventKind === 'turn.user_prompt' &&
-          !isRecoveredPrompt(event)
+          (start === undefined
+            ? event.eventKind === 'turn.user_prompt' && !isRecoveredPrompt(event)
+            : showsPrompt(event))
         ) {
           firstSeq = Math.min(firstSeq ?? event.hrcSeq, event.hrcSeq)
         }
@@ -445,7 +485,8 @@ async function readOutcome(
     hrc,
     hostSessionId,
     outcome.generation,
-    ownerRunId
+    ownerRunId,
+    record.startedSessionRef
   )
   if (identity === undefined) return outcome
   store.saveTimelineIdentity(record.id, identity)
