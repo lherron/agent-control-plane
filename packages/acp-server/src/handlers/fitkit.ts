@@ -1,5 +1,5 @@
 import { admitsFitkitDesktop, fitkitDesktopDenied } from '../fitkit/desktop-admission.js'
-import { type DesktopRead, desktopRead, mobileGrid } from '../fitkit/wire.js'
+import { type DesktopRead, desktopRead } from '../fitkit/wire.js'
 import type { RouteHandler } from '../routing/route-context.js'
 
 export function fitkitDesktop(view: DesktopRead): RouteHandler {
@@ -18,4 +18,3 @@ export const handleFitkitProjects = fitkitDesktop('projects')
 export const handleFitkitHistory = fitkitDesktop('history')
 export const handleFitkitRevisions = fitkitDesktop('revisions')
 export const handleFitkitProject = fitkitDesktop('project')
-export const handleFoundryGrid: RouteHandler = ({ deps }) => mobileGrid(deps.fitkit)

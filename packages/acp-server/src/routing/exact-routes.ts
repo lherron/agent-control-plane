@@ -34,7 +34,6 @@ import {
   handleFitkitPlays,
   handleFitkitProjects,
   handleFitkitStandups,
-  handleFoundryGrid,
 } from '../handlers/fitkit.js'
 import { handleHealth } from '../handlers/health.js'
 import { handleCreateInput } from '../handlers/inputs.js'
@@ -130,7 +129,6 @@ export function buildExactRouteHandlers(_deps: ResolvedAcpServerDeps): ExactRout
     [exactRouteKey('GET', '/v2/mobile/fitkit/measurements/activity')]: handleMeasurementsActivity,
     [exactRouteKey('POST', '/v2/mobile/fitkit/measurements/dispatch')]: handleMeasurementsDispatch,
     [exactRouteKey('POST', '/v2/mobile/fitkit/measurements/waive')]: handleMeasurementsWaive,
-    [exactRouteKey('GET', '/v1/mobile/fitkit/grid')]: handleFoundryGrid,
     [exactRouteKey('GET', '/v1/fitkit/overview')]: handleFitkitOverview,
     [exactRouteKey('GET', '/v1/fitkit/standups')]: handleFitkitStandups,
     [exactRouteKey('GET', '/v1/fitkit/measurements')]: handleFitkitMeasurements,

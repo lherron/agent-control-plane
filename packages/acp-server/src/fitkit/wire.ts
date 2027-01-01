@@ -1,6 +1,6 @@
 import { type Definition, OwnerRefusal, type OwnerRow } from './owner.js'
 import { type FitkitSnapshot, type FitkitSnapshotService, hasUsableRead } from './snapshot.js'
-import { gridView, measurementsView, overviewView, projectView } from './views.js'
+import { measurementsView, overviewView, projectView } from './views.js'
 
 export const FITKIT_STALE_HEADER = 'X-Fitkit-Stale'
 
@@ -161,12 +161,4 @@ export async function desktopRead(
       }
     }
   }
-}
-
-export function mobileGrid(service: FitkitSnapshotService | undefined): Response {
-  const snapshot = service?.read()
-  if (!snapshot || !hasUsableRead(snapshot) || !snapshot.definitions) {
-    return Response.json({ ok: false, code: 'fitkit_snapshot_unavailable' }, { status: 503 })
-  }
-  return Response.json(gridView(snapshot, snapshot.definitions))
 }

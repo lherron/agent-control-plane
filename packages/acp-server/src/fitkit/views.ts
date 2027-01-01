@@ -278,101 +278,6 @@ export function overviewView(
   }
 }
 
-function gridFindings(reading: ResidentRead | undefined) {
-  const findings = (reading?.findings ?? []).flatMap((row) => {
-    const check = string(row['check'])
-    const subject = string(row['subject'])
-    if (!check || !subject) return []
-    return [
-      {
-        check,
-        subject,
-        measured: number(row['measured']) ?? null,
-        threshold: number(row['threshold']) ?? null,
-        mode: string(row['mode']) ?? null,
-        since: string(row['since']) ?? null,
-        waiver: row['waiver'] === true,
-        surface: surfaceOf(row['surface']),
-      },
-    ]
-  })
-  return findings.sort(
-    (left, right) =>
-      left.check.localeCompare(right.check) || left.subject.localeCompare(right.subject)
-  )
-}
-
-function gridDurations(reading: ResidentRead | undefined, series: string) {
-  const best = new Map<string, { group: string; p90Ms: number; n: number; observedAt: string }>()
-  for (const window of reading?.windows ?? []) {
-    if (window['series'] !== series) continue
-    const group = string(window['group'])
-    const p90Ms = number(window['p90'])
-    const n = number(window['n'])
-    const observedAt = string(window['last_at'])
-    if (!group || p90Ms === undefined || n === undefined || !observedAt) continue
-    const existing = best.get(group)
-    if (existing && Date.parse(existing.observedAt) >= Date.parse(observedAt)) continue
-    best.set(group, { group, p90Ms, n, observedAt })
-  }
-  return [...best.values()].sort((left, right) => left.group.localeCompare(right.group))
-}
-
-function gridProject(resident: ResidentSnapshot, catalog: readonly Definition[]) {
-  const { reading } = resident
-  const openFindings = gridFindings(reading)
-  const findingCount = new Map<string, number>()
-  for (const finding of openFindings) {
-    if (!finding.waiver) findingCount.set(finding.check, (findingCount.get(finding.check) ?? 0) + 1)
-  }
-  const adopted = keyed(reading?.adoptions ?? [], 'check')
-  const ownerChecks = keyed(reading?.checks ?? [], 'check')
-  const coverageGaps: Array<{ check: string; coverage: string; reason: string | null }> = []
-  const checks = catalog.map((item) => {
-    const check = item.definition
-    const row = ownerChecks.get(check)
-    const coverage = string(row?.['coverage']) ?? null
-    const stage = string(adopted.get(check)?.['stage']) ?? 'unavailable'
-    const source = adopted.get(check)?.['source']
-    if (
-      coverage === 'pending' ||
-      coverage === 'insufficient' ||
-      coverage === 'unavailable' ||
-      stage === 'unavailable'
-    ) {
-      coverageGaps.push({
-        check,
-        coverage: coverage ?? 'unavailable',
-        reason: string(row?.['coverage_reason']) ?? null,
-      })
-    }
-    return {
-      check,
-      title: string(item.body['title']) ?? check,
-      stage,
-      source: source === 'policy' || source === 'deviation' ? source : null,
-      coverage,
-      openFindingCount:
-        reading === undefined || stage === 'unavailable' ? null : (findingCount.get(check) ?? 0),
-    }
-  })
-  return {
-    project: resident.project,
-    status: resident.observation,
-    readAt: resident.readAt,
-    stale: resident.stale,
-    complete: reading !== undefined,
-    checks,
-    openFindings,
-    coverageGaps,
-    reviewDueCount: reading?.reviewDue.length ?? null,
-    durations: {
-      recipe: gridDurations(reading, 'recipe-duration'),
-      hook: gridDurations(reading, 'hook-duration'),
-    },
-  }
-}
-
 export function latestChecks(definitions: readonly Definition[]): Definition[] {
   const latest = new Map<string, Definition>()
   for (const item of definitions) {
@@ -381,13 +286,4 @@ export function latestChecks(definitions: readonly Definition[]): Definition[] {
     if (!existing || item.version > existing.version) latest.set(item.definition, item)
   }
   return [...latest.values()].sort((left, right) => left.definition.localeCompare(right.definition))
-}
-
-export function gridView(snapshot: FitkitSnapshot, definitions: readonly Definition[]) {
-  const catalog = latestChecks(definitions)
-  return {
-    version: 1,
-    snapshotAt: snapshot.publishedAt,
-    projects: snapshot.residents.map((resident) => gridProject(resident, catalog)),
-  }
 }
