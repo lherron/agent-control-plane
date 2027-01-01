@@ -1,10 +1,10 @@
-/** Per-thread admission shared by route services, the card host and the sweep. */
+/** Per-thread admission shared by route services and the card host. */
 
 // Routes construct short-lived services; share admission across those services and the card host.
 const pendingOpens = new WeakMap<object, Map<string, Promise<unknown>>>()
 const lifecycle = new WeakMap<object, Map<string, Promise<void>>>()
 
-/** Route services and the scheduled sweep share a sequence on the C2 HRC home. */
+/** Route services and close cleanup share a sequence on the C2 HRC home. */
 export async function sequenceThread<T>(
   home: object,
   id: string,

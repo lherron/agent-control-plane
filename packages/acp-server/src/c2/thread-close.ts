@@ -247,6 +247,15 @@ export function recoverThreadCloseCleanup(deps: ThreadsDeps) {
   }
 }
 
+/** Retry interrupted cleanups at start and every 10 minutes. */
+export function startThreadCloseRecovery(deps: ThreadsDeps): () => void {
+  if (!deps.c2 || !deps.hrcClient || !deps.workClientForPrincipal) return () => {}
+  recoverThreadCloseCleanup(deps)
+  const timer = setInterval(() => recoverThreadCloseCleanup(deps), 600_000)
+  timer.unref?.()
+  return () => clearInterval(timer)
+}
+
 async function closeProposals(
   ctx: ThreadContext,
   work: WorkClient,
@@ -406,7 +415,7 @@ async function prepareClose(
   })
   const effects = (committed: Thread, response: CleanupReceipt['response']) => {
     const currentClose = async () => isCurrentClose(await readThread(work, id), committed)
-    // The exact Vesta seat documents the closure before the idle sweep retires it.
+    // The exact Vesta seat documents the closure before seat retirement stops it.
     const wake = response.vestaWake
       ? () => wakeVestaForClose(ctx, work, committed, body.requestId, surface, currentClose)
       : undefined

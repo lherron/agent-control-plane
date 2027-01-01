@@ -13,9 +13,6 @@ import { PRODUCTION_VESTA } from '@praesidium/c2-core'
 export type AcpC2Config = {
   /** Vesta's seat scopeRef, e.g. `agent:vesta:project:c2:task:primary`. */
   vestaSeat: string
-  /** Thread idle archive limit and sweep cadence; ordinary instance configuration. */
-  threadIdleMs?: number | undefined
-  threadSweepMs?: number | undefined
   /**
    * This node's id as it appears in `home.node`, `seat.node` and receipts.
    * Default: HRC's declared `status.node.nodeId`.
@@ -57,13 +54,7 @@ export function defaultArtifactRoots(): string[] {
 /** Production config: the default Vesta seat unless this instance names another. */
 export function c2ConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AcpC2Config {
   const vestaSeat = env['ACP_C2_VESTA_SEAT']?.trim()
-  const duration = (key: string, fallback: number) => {
-    const value = Number(env[key])
-    return Number.isFinite(value) && value > 0 ? value : fallback
-  }
   return {
     vestaSeat: vestaSeat !== undefined && vestaSeat !== '' ? vestaSeat : PRODUCTION_VESTA,
-    threadIdleMs: duration('ACP_C2_THREAD_IDLE_MS', 14_400_000),
-    threadSweepMs: duration('ACP_C2_THREAD_SWEEP_MS', 600_000),
   }
 }
