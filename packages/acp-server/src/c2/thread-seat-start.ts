@@ -235,9 +235,11 @@ export async function openBoundSeat(
     })
   try {
     if (!ctx.host().resumeContinuation) throw new Error('resume_unavailable')
-    // A successor without a runtime is already resumed, including after a refused start.
+    // An active successor without a runtime is already resumed, including after a refused
+    // start. An archived one has run, even when HRC no longer keeps its runtime record.
     const successor =
-      !seat || history.some((runtime) => runtime.hostSessionId === seat.hostSessionId)
+      seat?.status !== 'active' ||
+      history.some((runtime) => runtime.hostSessionId === seat.hostSessionId)
         ? await ctx.host().resumeContinuation?.({ sessionRef: `${scope}/lane:main` })
         : seat
     if (!successor) throw new Error('resume_unavailable')

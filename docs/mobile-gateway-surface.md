@@ -51,6 +51,7 @@ Routes:
 | `POST /v1/mobile/messages/query`, `POST /v1/mobile/messages/dm` | http | Collaboration-ledger query and room-envelope send. |
 | `GET /v1/mobile/messages/watch` | http/ws | Message watch stream. |
 | `POST /v1/mobile/sessions` | http | Provision a new session — a suffix-roster slot for the quick-pick lanes, or the one exact scope the operator named. The client supplies a stable `requestId` per button press; transport retries reuse it. |
+| `POST /v1/mobile/seats/:seat/open` | http | Open a seat HRC already knows, by its percent-encoded handle. See [Opening a seat](#opening-a-seat). |
 | `POST /v1/mobile/sessions/:hostSessionId/input` | http | Submit input to a session. With `sourceKind: remote_runtime_projection`, text goes to the seat's home node and needs `sessionRef` and both fences; the row's `capabilities.literalInput` says whether that home supports it. After `input_not_admitted` or `input_uncertain`, sending the same body again is safe until an outcome carries `final: true`. |
 | `POST /v1/mobile/sessions/:hostSessionId/interrupt` | http | Interrupt a session. With `sourceKind: remote_runtime_projection` it runs on the seat's home node and needs `sessionRef` and both fences; the row's `capabilities.interrupt` says whether that home supports it. After `interrupt_uncertain`, sending it again is safe. |
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart; after HRC commits, ACP expires input queued for the dropped context. |
@@ -86,6 +87,7 @@ Routes:
 | `POST /v1/mobile/auth/pairing-code` | http | Loopback-only. Mint the single outstanding pairing code. |
 | `GET /v1/mobile/auth/devices` | http | Loopback-only. Paired devices + enforcement posture. |
 | `POST /v1/mobile/auth/devices/revoke` | http | Loopback-only. Revoke one device's bearer token. |
+| `POST /v1/mobile/auth/devices/sessions` | http | Loopback-only. Allow or deny one Foundry UI or Signal Dial device the agent-session routes. |
 | `POST /v1/mobile/auth/enforce` | http | Loopback-only. Arm/disarm bearer enforcement. |
 
 ### Semantic router
@@ -771,6 +773,7 @@ acp mobile auth status
 acp mobile pairing-code
 acp mobile devices list
 acp mobile devices revoke --device <deviceId>
+acp mobile devices sessions --device <deviceId> --allow   # or --deny
 acp mobile auth enable
 acp mobile auth disable
 ```
@@ -789,6 +792,13 @@ feedback. A full bearer cannot use Foundry or app design. Foundry and Vox
 credentials are checked on loopback too. A route outside the device's scope
 returns `403 {"ok":false,"code":"scope_denied"}`. When the app sends
 `expectedScope` with its code, a mismatch returns 401 and leaves the code usable.
+
+`devices sessions` lets one `api:foundry-ui` or `api:signal-dial` device use the
+[agent-session routes](#agent-session-access-for-app-keys). Every device starts without
+it, and a pairing can't ask for it. It takes effect on the next request and survives a
+restart. Another scope gets `409 sessions_not_grantable`: a full bearer and a Vox key
+already have those routes. A live view that is open when access is denied stays open
+until it reconnects. Each change is logged as `mobile.device.sessions`.
 
 `signal-dial` is the only registered relay. Its origin defaults to
 `http://127.0.0.1:18551`, and ACP forwards underneath `/api/dial/`.
@@ -854,16 +864,18 @@ input and the diagnostics stream are local only. Refusals use the code `remote_c
 - Building or debugging the real mobile app integration → `/v1/mobile/*` on
   `:18470` (surface 1).
 
-## Vox session access and design Open
+## Agent-session access for app keys
 
-The `api:vox` bearer reaches app feedback and app design for `runewright` only.
-It can read and control **any agent session** through the following methods.
-Treat this key as access to every agent on the machine. Revoke it if lost.
+An `api:vox` key has these routes by its scope. An `api:foundry-ui` or
+`api:signal-dial` key has them only when the operator allowed that one device. They
+read and control **any agent session**, so treat such a key as access to every agent
+on the machine. Revoke it if lost.
 
 | Method | Path |
 | --- | --- |
 | GET | `/v2/mobile/sessions`, `/v1/mobile/history`, `/v1/mobile/session-generations` |
 | GET with WebSocket upgrade | `/v2/mobile/dashboard`, `/v1/mobile/sessions/:host/timeline` |
+| POST | `/v1/mobile/seats/:seat/open` |
 | POST | `/v1/mobile/sessions/:host/input`, `…/uploads`, `…/interrupt` |
 | GET | `/v1/mobile/sessions/:host/inputs`, `…/inputs/:id`, `…/uploads/:id`, `…/images/:hrcSeq`, `…/files/:hrcSeq/:index` |
 | POST | `/v2/mobile/sessions/:host/restart`, `…/revival` |
@@ -871,7 +883,32 @@ Treat this key as access to every agent on the machine. Revoke it if lost.
 
 A plain dashboard GET returns 426. Session creation, attach info, diagnostics,
 v1 restart, C2 threads and cards, direct messages, other apps and auth administration
-remain outside the Vox scope.
+remain closed to all three apps.
+
+### Opening a seat
+
+`POST /v1/mobile/seats/:seat/open` takes `{requestId}` and answers as the thread Open
+route does: `{ok, outcome, reason?, seatScopeRef, session?}`. `:seat` is a handle such as
+`mable%40foundry%3Aprimary`, always on lane main. It sends no message and never
+creates a seat, so repeating a call is safe.
+
+| The seat | Answer |
+| --- | --- |
+| Runs on this machine | 200 `already_running` |
+| Is stopped, with a conversation to continue | 200 `resumed`, in a new session |
+| Is stopped without one | 200 `started`, fresh on exactly that seat |
+| Is a stopped thread seat (`W-…`) | 400 `thread_seat`. Open its thread. |
+| Lives on another machine | 400 `seat_on_another_machine`. Look for it in the session list. |
+| Is unknown to HRC | 404 `unknown_seat` |
+| Has a malformed handle | 400 `invalid_seat` |
+| Can't be confirmed as running | 503 `unknown_outcome`. Send the same call again. |
+
+An archived session counts as stopped. HRC's ensure decides whether the conversation
+goes on: a dropped or cleared one doesn't come back. This needs HRC 1dd8a7da or later.
+
+## Vox design Open
+
+The `api:vox` bearer reaches app feedback and app design for `runewright` only.
 
 `POST /v1/mobile/app-design/runewright/open` takes `{requestId}`. It reads the
 project registration and checks the open workstream and its runewright seat.

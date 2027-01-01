@@ -41,6 +41,7 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/acp-serve
 - Surface: `cli:acp mobile devices []`
 - Surface: `cli:acp mobile devices list [--actor --json --server --table]`
 - Surface: `cli:acp mobile devices revoke [--actor --device --json --server --table]`
+- Surface: `cli:acp mobile devices sessions [--actor --allow --deny --device --json --server --table]`
 - Surface: `cli:acp mobile pairing-code [--actor --json --scope --server --table --tag]`
 - Surface: `package:acp-interface-store`
 - Surface: `package:gateway-discord`
@@ -104,11 +105,13 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/acp-serve
 - Surface: `route:POST /v1/interface/ledger-inputs/:envelopeId/cancel @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/interface/messages @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/auth/devices/revoke @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/mobile/auth/devices/sessions @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/auth/enforce @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/auth/pairing-code @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/messages/dm @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/messages/query @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/pair @ packages/acp-server/src/routing/exact-routes.ts`
+- Surface: `route:POST /v1/mobile/seats/:seat/open @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/sessions @ packages/acp-server/src/routing/exact-routes.ts`
 - Surface: `route:POST /v1/mobile/sessions/:hostSessionId/input @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/sessions/:hostSessionId/interrupt @ packages/acp-server/src/routing/param-routes.ts`

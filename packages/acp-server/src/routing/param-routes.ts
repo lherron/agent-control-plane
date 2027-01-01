@@ -83,6 +83,7 @@ import {
   handleMobilePluginPage,
   handlePostMobilePluginError,
 } from '../handlers/mobile-plugins.js'
+import { handleMobileSeatOpen } from '../handlers/mobile-seat-open.js'
 import { handleMobileInput, handleMobileInterrupt } from '../handlers/mobile-session-access.js'
 import {
   handleMobileRevival,
@@ -410,6 +411,9 @@ export function buildParamRoutes(): ParamRoute[] {
     createParamRoute('GET', '/v1/mobile/c2/artifacts/:id', handleC2V1Gone),
     createParamRoute('GET', '/v1/mobile/c2/v2/actions/:requestId', handleC2Reconcile),
     createParamRoute('GET', '/v1/mobile/c2/v2/artifacts/:id', handleC2Artifact),
+    createParamRoute('POST', '/v1/mobile/seats/:seat/open', handleMobileSeatOpen, {
+      decode: false,
+    }),
     createParamRoute('POST', '/v1/mobile/sessions/:hostSessionId/input', handleMobileInput),
     createParamRoute('POST', '/v1/mobile/sessions/:hostSessionId/uploads', handleMobileImageUpload),
     createParamRoute(

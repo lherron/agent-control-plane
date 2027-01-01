@@ -144,6 +144,7 @@ acp mobile pairing-code | --actor --json --scope --server --table --tag
 acp mobile devices | -
 acp mobile devices list | --actor --json --server --table
 acp mobile devices revoke | --actor --device --json --server --table
+acp mobile devices sessions | --actor --allow --deny --device --json --server --table
 acp mobile auth | -
 acp mobile auth status | --actor --json --server --table
 acp mobile auth enable | --actor --force --json --server --table

@@ -150,6 +150,7 @@
       "POST /v1/interface/messages",
       "POST /v1/mobile/apis/:apiId/*path",
       "POST /v1/mobile/auth/devices/revoke",
+      "POST /v1/mobile/auth/devices/sessions",
       "POST /v1/mobile/auth/enforce",
       "POST /v1/mobile/auth/pairing-code",
       "POST /v1/mobile/c2/actions",
@@ -178,6 +179,7 @@
       "POST /v1/mobile/pair",
       "POST /v1/mobile/plugins/:plugin/pages/:page/call",
       "POST /v1/mobile/plugins/:plugin/pages/:page/errors",
+      "POST /v1/mobile/seats/:seat/open",
       "POST /v1/mobile/sessions",
       "POST /v1/mobile/sessions/:hostSessionId/input",
       "POST /v1/mobile/sessions/:hostSessionId/interrupt",
@@ -785,6 +787,19 @@
         "path": "acp mobile devices revoke"
       },
       {
+        "description": "allow or deny one Foundry UI or Signal Dial device to use agent sessions",
+        "options": [
+          "--actor",
+          "--allow",
+          "--deny",
+          "--device",
+          "--json",
+          "--server",
+          "--table"
+        ],
+        "path": "acp mobile devices sessions"
+      },
+      {
         "description": "mobile bearer auth enforcement",
         "options": [],
         "path": "acp mobile auth"
@@ -963,6 +978,7 @@
         "acp mobile devices",
         "acp mobile devices list",
         "acp mobile devices revoke",
+        "acp mobile devices sessions",
         "acp mobile pairing-code",
         "acp project",
         "acp project create",

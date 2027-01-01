@@ -413,6 +413,15 @@ function addMobileCommands(program: Command, deps: CommandDependencies): void {
   tabular(devices.command('revoke').description("revoke one device's bearer token"))
     .requiredOption('--device <deviceId>')
     .action(runLeaf(deps, ['devices', 'revoke'], runMobileCommand))
+  tabular(
+    devices
+      .command('sessions')
+      .description('allow or deny one Foundry UI or Signal Dial device to use agent sessions')
+  )
+    .requiredOption('--device <deviceId>')
+    .option('--allow', 'let this device list, read, message and open any agent session')
+    .option('--deny', 'take that access away')
+    .action(runLeaf(deps, ['devices', 'sessions'], runMobileCommand))
 
   const auth = mobile.command('auth').description('mobile bearer auth enforcement')
   tabular(auth.command('status').description('show enforcement posture and paired devices')).action(

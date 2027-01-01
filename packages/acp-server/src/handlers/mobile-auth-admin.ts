@@ -11,8 +11,10 @@
  * operator-authority acts, not device-authority acts.
  */
 
+import { writeLogLine } from 'acp-core'
+
 import { badRequest, json } from '../http.js'
-import { isRegisteredMobileScope } from '../mobile-auth/scopes.js'
+import { isRegisteredMobileScope, sessionsGrantable } from '../mobile-auth/scopes.js'
 import { MobileAuthEmptyRosterError, isMobilePairingTag } from '../mobile-auth/store.js'
 import { isLoopbackPeer } from '../routing/peer.js'
 
@@ -75,20 +77,65 @@ export const handleListMobileAuthDevices: RouteHandler = async ({ deps, peer }) 
   return json({ ok: true, ...deps.mobileAuthStore.readPublicState() })
 }
 
+function requiredDeviceId(body: Record<string, unknown>): string {
+  const deviceId = body['deviceId']
+  if (typeof deviceId !== 'string' || deviceId.trim().length === 0) {
+    badRequest('deviceId is required', { field: 'deviceId' })
+  }
+  return deviceId.trim()
+}
+
+function unknownDevice(deviceId: string): Response {
+  return json({ ok: false, code: 'not_found', message: `no paired device ${deviceId}` }, 404)
+}
+
+/** POST /v1/mobile/auth/devices/sessions — allow or deny one device the agent-session routes. */
+export const handleSetMobileDeviceSessions: RouteHandler = async ({ deps, peer, request }) => {
+  if (!isLoopbackPeer(peer)) {
+    return notLocal()
+  }
+  const body = await readOptionalBody(request)
+  const deviceId = requiredDeviceId(body)
+  const allow = body['allow']
+  if (typeof allow !== 'boolean') {
+    badRequest('allow must be a boolean', { field: 'allow' })
+  }
+
+  const store = deps.mobileAuthStore
+  const found = store.readPublicState().devices.find((device) => device.deviceId === deviceId)
+  if (found === undefined) {
+    return unknownDevice(deviceId)
+  }
+  if (!sessionsGrantable(found.scope)) {
+    return json(
+      {
+        ok: false,
+        code: 'sessions_not_grantable',
+        message: `session access is set per device only for api:foundry-ui and api:signal-dial; ${deviceId} has ${found.scope ?? 'no scope'}`,
+      },
+      409
+    )
+  }
+  const device = store.setDeviceSessions(deviceId, allow)
+  writeLogLine({
+    level: 'info',
+    component: 'mobile-auth',
+    event: 'mobile.device.sessions',
+    data: { deviceId, sessions: allow },
+  })
+  return json({ ok: true, device, ...store.readPublicState() })
+}
+
 /** POST /v1/mobile/auth/devices/revoke — delete one device's stored hash. */
 export const handleRevokeMobileAuthDevice: RouteHandler = async ({ deps, peer, request }) => {
   if (!isLoopbackPeer(peer)) {
     return notLocal()
   }
   const body = await readOptionalBody(request)
-  const deviceId = body['deviceId']
-  if (typeof deviceId !== 'string' || deviceId.trim().length === 0) {
-    badRequest('deviceId is required', { field: 'deviceId' })
-  }
-
-  const revoked = deps.mobileAuthStore.revokeDevice(deviceId.trim())
+  const deviceId = requiredDeviceId(body)
+  const revoked = deps.mobileAuthStore.revokeDevice(deviceId)
   if (revoked === undefined) {
-    return json({ ok: false, code: 'not_found', message: `no paired device ${deviceId}` }, 404)
+    return unknownDevice(deviceId)
   }
   return json({ ok: true, revoked, ...deps.mobileAuthStore.readPublicState() })
 }
