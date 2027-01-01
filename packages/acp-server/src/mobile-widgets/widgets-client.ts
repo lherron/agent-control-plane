@@ -178,25 +178,6 @@ async function call<T>(op: string, args: Record<string, unknown>, timeoutMs = RE
   return (await kernelCall(op, args, timeoutMs)) as T
 }
 
-let loggiaProjectId: string | null = null
-
-async function resolveLoggiaProjectId(): Promise<string | null> {
-  if (loggiaProjectId) return loggiaProjectId
-  const result = (await kernelCall(
-    'graph.query',
-    { graph: 'praesidium', type: 'project' },
-    CHANGES_MS
-  )) as { rows?: Array<{ payload?: Record<string, unknown> }> } | null
-  for (const row of result?.rows ?? []) {
-    const payload = row.payload ?? {}
-    if (payload['slug'] === 'loggia' && typeof payload['id'] === 'string') {
-      loggiaProjectId = payload['id']
-      return loggiaProjectId
-    }
-  }
-  return null
-}
-
 export const kernelWidgetsClient: WidgetsClient = {
   list: (args) =>
     call('widgets.list', {
@@ -222,25 +203,11 @@ export const kernelWidgetsClient: WidgetsClient = {
   send: (widgetId, body) => call('widgets.send', { widgetId, body }),
   sendResult: (idempotencyKey) => call('widgets.sendResult', { idempotencyKey }, CHANGES_MS),
   async readChangesRecord() {
-    try {
-      const subject = await resolveLoggiaProjectId()
-      if (!subject) return null
-      const result = (await kernelCall(
-        'ext.get',
-        { subject, ns: 'widgets', kind: 'changes', id: 'current' },
-        CHANGES_MS
-      )) as { result?: { ext?: { body?: unknown } }; ext?: { body?: unknown } } | null
-      const body = result?.result?.ext?.body ?? result?.ext?.body
-      const parsed =
-        typeof body === 'string'
-          ? (JSON.parse(body) as Record<string, unknown>)
-          : (body as Record<string, unknown> | undefined)
-      if (parsed && typeof parsed['epoch'] === 'string' && typeof parsed['seq'] === 'number') {
-        return { epoch: parsed['epoch'], seq: parsed['seq'] }
-      }
-      return null
-    } catch {
-      return null
-    }
+    // The kernel refuses ext.get for ACP's operator caller ("ext.get
+    // requires a seat caller", observed on the isolated kernel), so the
+    // record is read through ACP's wrkq work client instead — see
+    // widgetsRecordReader in deps.ts, injected into the hub. Without a
+    // work client the hub's 30 s changes poll is the fallback.
+    return null
   },
 }

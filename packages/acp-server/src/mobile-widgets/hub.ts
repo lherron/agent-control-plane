@@ -88,8 +88,11 @@ type ResetListener = () => void
  * fans rebuilt events out in module order — never an older revision of a
  * widget after a newer one.
  */
+export type ChangesRecordReader = () => Promise<{ epoch: string; seq: number } | null>
+
 export class WidgetEventHub {
   readonly client: WidgetsClient
+  private readonly readRecord: ChangesRecordReader
   private moduleEpoch = ''
   private seq = 0
   private evictedThroughSeq = 0
@@ -105,8 +108,9 @@ export class WidgetEventHub {
   private lastRecordSeq = -1
   private lastRecordEpoch = ''
 
-  constructor(client: WidgetsClient = kernelWidgetsClient) {
+  constructor(client: WidgetsClient = kernelWidgetsClient, readRecord?: ChangesRecordReader) {
     this.client = client
+    this.readRecord = readRecord ?? (() => client.readChangesRecord())
   }
 
   get epoch(): string {
@@ -161,7 +165,7 @@ export class WidgetEventHub {
   }
 
   private async pollRecord(): Promise<void> {
-    const record = await this.client.readChangesRecord()
+    const record = await this.readRecord()
     if (!record) return
     if (record.epoch === this.lastRecordEpoch && record.seq === this.lastRecordSeq) return
     this.lastRecordEpoch = record.epoch

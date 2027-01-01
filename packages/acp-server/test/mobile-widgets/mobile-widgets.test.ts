@@ -957,6 +957,25 @@ describe('ACP widgets adapter over the kernel module (T-18459)', () => {
     hub.stop()
   })
 
+  test('Hub follows the changes record through its record reader', async () => {
+    const fake = makeFakeWidgetsClient()
+    await fake.client.put({ body: { widgetId: 'w-rec', html: '<p>r</p>' } })
+    const hub = new WidgetEventHub(fake.client, async () => {
+      const answer = await fake.client.changes()
+      return { epoch: answer.epoch, seq: answer.seq }
+    })
+    const events: string[] = []
+    hub.subscribe((event) => events.push(event.type))
+    await hub.sync()
+    await fake.client.state('w-rec', { ops: [{ op: 'set', path: ['n'], value: 1 }] })
+    // No direct sync call: the record poll (1 s cadence, driven here by the
+    // hub's own timers via waitForEvents) must pick the change up.
+    const answer = await hub.waitForEvents(1, 5_000)
+    expect(answer.events.some((e) => e.type === 'widget.state')).toBe(true)
+    expect(events.filter((t) => t === 'widget.state').length).toBe(1)
+    hub.stop()
+  })
+
   test('A held subscription sees its snapshot before any newer event', async () => {
     const fake = makeFakeHrc()
     const { req, deps } = makeTestServer({ hrcClient: fake.hrcClient })
