@@ -56,7 +56,7 @@ type AdoptionProbeReport = {
   readOnly: true
   stores: Record<StoreKind, StoreProbe>
   predicates: {
-    workflowEvents: AdoptionPredicate
+    mobileTimelines: AdoptionPredicate
     interfaceBindings: AdoptionPredicate
     deliveryRequests: AdoptionPredicate
     messageSources: AdoptionPredicate
@@ -73,7 +73,7 @@ export type AdoptionProbeOptions = {
 const DEFAULT_DB_ROOT = join(homedir(), 'praesidium/var/db')
 
 const ADOPTION_TABLES = {
-  state: ['workflow_events'],
+  state: ['mobile_timeline_projection_epochs'],
   interface: ['interface_bindings', 'delivery_requests', 'interface_message_sources'],
 } as const satisfies Record<StoreKind, readonly string[]>
 
@@ -317,7 +317,7 @@ export function runAdoptionProbe(options: AdoptionProbeOptions = {}): AdoptionPr
     readOnly: true,
     stores,
     predicates: {
-      workflowEvents: probePredicate(stores.state, 'workflow_events'),
+      mobileTimelines: probePredicate(stores.state, 'mobile_timeline_projection_epochs'),
       interfaceBindings: probePredicate(stores.interface, 'interface_bindings'),
       deliveryRequests: probePredicate(stores.interface, 'delivery_requests'),
       messageSources: probePredicate(stores.interface, 'interface_message_sources'),

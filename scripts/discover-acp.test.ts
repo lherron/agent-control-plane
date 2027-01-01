@@ -67,8 +67,8 @@ describe('discover-acp adoption probe', () => {
     withDatabase(
       stateDbPath,
       `
-        CREATE TABLE workflow_events (event_id TEXT PRIMARY KEY);
-        INSERT INTO workflow_events (event_id) VALUES ('event_1');
+        CREATE TABLE mobile_timeline_projection_epochs (projection_epoch TEXT PRIMARY KEY);
+        INSERT INTO mobile_timeline_projection_epochs (projection_epoch) VALUES ('epoch_1');
       `
     )
     withDatabase(
@@ -94,10 +94,10 @@ describe('discover-acp adoption probe', () => {
     expect(report.readOnly).toBe(true)
     expect(Number.isNaN(Date.parse(report.generatedAt))).toBe(false)
     expect(report.stores['state']?.tables).toEqual({
-      workflow_events: true,
+      mobile_timeline_projection_epochs: true,
     })
 
-    expect(report.predicates['workflowEvents']).toMatchObject({ available: true, hasRows: true })
+    expect(report.predicates['mobileTimelines']).toMatchObject({ available: true, hasRows: true })
     expect(report.predicates['interfaceBindings']).toMatchObject({ available: true, hasRows: true })
     expect(report.predicates['deliveryRequests']).toMatchObject({ available: true, hasRows: true })
     expect(report.predicates['messageSources']).toMatchObject({ available: true, hasRows: false })
@@ -110,7 +110,7 @@ describe('discover-acp adoption probe', () => {
     const report = runAdoption(root, { state: missingPath, iface: missingPath })
 
     expect(report.stores['state']?.['exists']).toBe(false)
-    expect(report.predicates['workflowEvents']).toMatchObject({
+    expect(report.predicates['mobileTimelines']).toMatchObject({
       available: false,
       hasRows: false,
       error: 'database missing',

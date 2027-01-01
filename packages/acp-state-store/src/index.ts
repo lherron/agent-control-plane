@@ -65,10 +65,3 @@ export type {
   MobileTimelineProjectionIdentity,
   MobileTimelineProjectionRecord,
 } from './repos/mobile-timeline-contract.js'
-export { TransitionOutboxRepo } from './repos/transition-outbox-repo.js'
-export { WorkflowRuntimeRepo } from './repos/workflow-runtime-repo.js'
-export type {
-  AppendTransitionOutboxInput,
-  TransitionOutboxRecord,
-  TransitionOutboxStatus,
-} from './types.js'

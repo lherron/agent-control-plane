@@ -7,8 +7,6 @@ import { migrateLegacySchema } from './migrate-legacy-schema.js'
 import { MobileTimelineProjectionRepo } from './repos/mobile-timeline-projection-repo.js'
 import { MobileWidgetRepo } from './repos/mobile-widget-repo.js'
 import type { RepoContext } from './repos/shared.js'
-import { TransitionOutboxRepo } from './repos/transition-outbox-repo.js'
-import { WorkflowRuntimeRepo } from './repos/workflow-runtime-repo.js'
 import Database, { type SqliteDatabase } from './sqlite.js'
 
 export interface OpenAcpStateStoreOptions {
@@ -18,8 +16,6 @@ export interface OpenAcpStateStoreOptions {
 
 export interface AcpStateStore {
   readonly sqlite: SqliteDatabase
-  readonly transitionOutbox: TransitionOutboxRepo
-  readonly workflowRuntime: WorkflowRuntimeRepo
   readonly mobileTimeline: MobileTimelineProjectionRepo
   readonly mobileWidgets: MobileWidgetRepo
   runInTransaction<T>(fn: (store: AcpStateStore) => T): T
@@ -56,8 +52,6 @@ export function openAcpStateStore(options: OpenAcpStateStoreOptions): AcpStateSt
 
   const store = {
     sqlite,
-    transitionOutbox: new TransitionOutboxRepo(context),
-    workflowRuntime: new WorkflowRuntimeRepo(context),
     mobileTimeline: new MobileTimelineProjectionRepo(context),
     mobileWidgets: new MobileWidgetRepo(context),
     runInTransaction<T>(fn: (activeStore: AcpStateStore) => T): T {

@@ -843,7 +843,6 @@
       "rootExportSource": "./src/index.ts",
       "rootTypes": [
         "AcpStateStore",
-        "AppendTransitionOutboxInput",
         "CreateOrUpsertWidgetInput",
         "MobileTimelineAtomInput",
         "MobileTimelineAtomRecord",
@@ -864,8 +863,6 @@
         "OpenAcpStateStoreOptions",
         "PutWidgetHtmlInput",
         "ReserveWidgetSendResult",
-        "TransitionOutboxRecord",
-        "TransitionOutboxStatus",
         "WidgetDevice",
         "WidgetErrorKind",
         "WidgetFit",
@@ -892,7 +889,6 @@
         "openAcpStateStore",
         "resolveTargetSessionRef",
         "stripLaneFromRef",
-        "TransitionOutboxRepo",
         "WIDGET_ID_PATTERN",
         "WIDGET_MAX_EDITS",
         "WIDGET_MAX_ERRORS",
@@ -901,8 +897,7 @@
         "WIDGET_MAX_STATE_BYTES",
         "WIDGET_MAX_VERSIONS",
         "WidgetValidationError",
-        "withoutExpiredToolContent",
-        "WorkflowRuntimeRepo"
+        "withoutExpiredToolContent"
       ]
     },
     "gateway-discord": {
