@@ -1,4 +1,6 @@
-import { availableParallelism, loadavg } from 'node:os'
+import { statfs } from 'node:fs/promises'
+import { availableParallelism, homedir, loadavg } from 'node:os'
+import { join } from 'node:path'
 
 import type { RouteHandler } from '../routing/route-context.js'
 
@@ -10,10 +12,24 @@ const nodes = new Map([
   ['alphawin', 'alphawin'],
 ])
 
+/** What `df` calls available on the volume of ~/praesidium. */
+async function localDiskFree(): Promise<number | undefined> {
+  try {
+    const { bavail, bsize } = await statfs(join(homedir(), 'praesidium'))
+    return bavail * bsize
+  } catch {
+    return undefined
+  }
+}
+
 export const handleMobileLoad: RouteHandler = async ({ url, deps }) => {
   const machine = url.searchParams.get('machine')
   if (machine === null) {
-    return Response.json({ averages: loadavg(), cores: availableParallelism() }, { headers })
+    const diskFreeBytes = await localDiskFree()
+    return Response.json(
+      { averages: loadavg(), cores: availableParallelism(), diskFreeBytes },
+      { headers }
+    )
   }
   const node = nodes.get(machine)
   if (node === undefined) {
@@ -22,9 +38,14 @@ export const handleMobileLoad: RouteHandler = async ({ url, deps }) => {
   if (deps.hrcClient?.readNodeLoad === undefined) {
     return Response.json({ error: 'hrc_unconfigured' }, { status: 503, headers })
   }
-  const { reachable, load } = await deps.hrcClient.readNodeLoad(node)
+  const { reachable, load, diskFreeBytes } = await deps.hrcClient.readNodeLoad(node)
   return Response.json(
-    { machine, reachable, ...(load === null ? {} : { value: load.value, cores: load.cores }) },
+    {
+      machine,
+      reachable,
+      ...(load === null ? {} : { value: load.value, cores: load.cores }),
+      diskFreeBytes,
+    },
     { headers }
   )
 }

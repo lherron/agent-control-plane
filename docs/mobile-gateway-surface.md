@@ -157,6 +157,8 @@ With `?machine=mini` or `?machine=alphawin` it returns `machine` and `reachable`
 A successful sample adds `cores` and `value` (one-minute load on mini, processor
 queue length on Windows). A reachable peer may have no sample. Peer readings come from HRC's
 `GET /v1/node/load?node=svc|alphawin`.
+`diskFreeBytes` is the free space on the volume that holds `~/praesidium`, for each of the three
+machines. It is left out when unknown.
 The response is `no-store` and HRC Mobile reads it every five seconds while its menu is open.
 
 ### Session timeline coverage

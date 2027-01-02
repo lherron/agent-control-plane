@@ -31,6 +31,8 @@ export type HrcNodeLoad = {
     value: number
     cores: number
   } | null
+  /** Free space on the volume of ~/praesidium (T-18608). Absent when unknown. */
+  diskFreeBytes?: number
 }
 
 /** `GET /v1/sessions/generations` (hrc-runtime T-18565), newest first. */
