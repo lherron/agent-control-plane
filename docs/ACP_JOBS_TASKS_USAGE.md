@@ -17,8 +17,12 @@ contains the rolling run projection.
 
 ## Read historical ACP runs
 
-The former ACP jobs database remains on disk under
-`~/praesidium/var/db/acp-jobs.db`. It contains job definitions, runs, steps,
+Find the private backup in the ACP jobs retirement task (T-15190). Run
+`prae task get T-15190 --json` and open `live-history-archive.txt` in
+`result.artifact_dir`. Use the path on the `archive=` line in the query below.
+The former live path `~/praesidium/var/db/acp-jobs.db` may no longer exist.
+
+The archive contains job definitions, runs, steps,
 event inbox and match records, sink attempts, and managed resource provenance.
 The historical records can contain private application data. Inspect a
 restricted archive copy. Existing interface bindings and their provenance live
@@ -40,9 +44,9 @@ SQL
 
 During the jobs retirement, the operator archived the database with SQLite's
 online backup API, checked it with `PRAGMA quick_check`, and recorded run counts.
-The ACP jobs retirement task (T-15190) contains `archive-jobs.py` and
+The same artifact directory contains `archive-jobs.py` and
 `history-runs.sql`. The latter only returns runs with matching job definitions.
-Keep the source database and existing backups until the owners
+Keep any remaining source database and existing backups until the owners
 approve retention changes. Recover history into a separate scratch location
 for investigation. Any prior-runtime redeployment requires ACP and kernel
 owners to coordinate execution ownership and producer routing.
