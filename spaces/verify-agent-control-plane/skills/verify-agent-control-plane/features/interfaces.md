@@ -87,7 +87,9 @@ Source anchors (repo-relative): packages/gateway-discord/src; packages/acp-serve
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/attach-info @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/images/:hrcSeq @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:POST /v1/mobile/sessions/:hostSessionId/read-aloud @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:POST /v1/mobile/sessions/:hostSessionId/uploads @ packages/acp-server/src/routing/param-routes.ts`
+- Surface: `route:GET /v1/mobile/sessions/:hostSessionId/read-aloud @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/uploads/:uploadId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/inputs/:clientInputId @ packages/acp-server/src/routing/param-routes.ts`
 - Surface: `route:GET /v1/mobile/sessions/:hostSessionId/inputs @ packages/acp-server/src/routing/param-routes.ts`
@@ -143,6 +145,8 @@ Use `bun scripts/discover-acp.ts routes mobile`, `acp admin interface binding --
 For reaped-session revival, use a disposable local session archived with continuation keep. Record its host, generation and native context before reading eligibility. Use a separate fixture for each mode. Compare the POST and the read-only status receipt by the original request key, and verify the owner still names the same interactive successor after replay. The mobile gateway runbook describes the request and receipt shapes.
 
 For resuming an earlier session, give a disposable seat two sessions, each with a finished turn. Read `GET /v1/mobile/session-generations`, resume the older one with `replaces` naming the live one, then read the receipt by request id. Check that the list names the older session in the new one's `continues`, and that the same POST again makes no further session.
+
+For reading an answer aloud, take an agent message from a session's timeline, POST its number to the session's `read-aloud` route and GET until the state is `ready`. Check a session on another node too, and that a user prompt's number answers `refused`, `not_an_answer`.
 
 Scratch helper fetches mobile health and verifies an unknown HTTP route is rejected. For mobile timeline ordering, the opt-in `bun run test:acceptance` owns isolated real HRC/wrkq/ACP, writes var/e2e-reports/mobile-timeline-ordering.json, and needs non-loopback IPv4 plus wrkf/wrkqadm. Read its source before running.
 

@@ -294,6 +294,34 @@ export class MobileTimelineProjectionRepo {
     return rows.map(atomFromRow)
   }
 
+  /** One session's row by its HRC number. */
+  findHrcAtom(
+    identity: MobileTimelineProjectionIdentity,
+    hrcSeq: number
+  ): MobileTimelineAtomRecord | undefined {
+    const active = this.getActive(identity)
+    if (active === undefined) return undefined
+    const atomId = `hrc:${active.hrcLedgerIncarnationId}:${hrcSeq}`
+    return this.atomsByIds(active.projectionEpoch, [atomId])[0]
+  }
+
+  /** The nearest rows before an ordinal that are not tool rows, oldest first. */
+  listBeforeWithoutTools(
+    projectionEpoch: string,
+    beforeOrdinal: string,
+    limit: number
+  ): MobileTimelineAtomRecord[] {
+    const rows = this.context.sqlite
+      .prepare(
+        `SELECT ${ATOM_COLUMNS} FROM mobile_timeline_atoms
+          WHERE projection_epoch = ? AND timeline_ordinal < ? AND NOT (${TOOL_ROWS_SQL})
+            AND mobile_timeline_atoms.logical_frame_id <> '${EMPTIED_TOOL_FRAME}'
+          ORDER BY mobile_timeline_atoms.timeline_ordinal DESC LIMIT ?`
+      )
+      .all(projectionEpoch, ordinal(beforeOrdinal), limit) as AtomRow[]
+    return rows.map(atomFromRow).reverse()
+  }
+
   /** Reads one forward batch under the active epoch without scanning its historical prefix. */
   readForwardAtoms(
     projectionEpoch: string,

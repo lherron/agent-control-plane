@@ -57,6 +57,8 @@ Routes:
 | `POST /v1/mobile/sessions/:hostSessionId/restart` | http | End the session's conversation and relaunch the same scope fresh through HRC's semantic restart. |
 | `POST /v2/mobile/sessions/:hostSessionId/restart` | http | Fenced session restart, including a model and effort change. |
 | `GET /v1/mobile/sessions/:hostSessionId/timeline`, `.../diagnostics` | websocket | Per-session timeline frames and raw diagnostics; the path's `hostSessionId` is the only routing authority. |
+| `POST /v1/mobile/sessions/:hostSessionId/read-aloud` | http | Start the spoken summary of one finished answer. See [Reading an answer aloud](#reading-an-answer-aloud). |
+| `GET /v1/mobile/sessions/:hostSessionId/read-aloud?sessionRef=…&generation=N&hrcSeq=N` | http | How that summary is going. It never starts one. |
 | `GET /v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index` | http | Read a linked assistant file by event and occurrence. |
 | `GET /v1/mobile/sessions/:hostSessionId/images/:hrcSeq` | http | Fetch the raw image of an exact timeline tool result using its `ledgerIncarnationId`. |
 | `GET /v2/mobile/sessions` | http | Paginated session index. `pageInfo.nodeNames` maps each peer node ID to its machine's hostname (`svc` to `mini`), read from the peer's HRC endpoint; a name that can't be found within 250 ms is left out. The v2 dashboard snapshot carries the same `pageInfo`. |
@@ -406,6 +408,29 @@ never sends a request twice.
 
 Only a full key or loopback gets `resume`, `current` and the two action routes, and
 `capabilities.sessionResume` in `GET /v1/mobile/health`. App keys get `continues` and `empty`.
+
+### Reading an answer aloud
+
+The kernel's `read-aloud` module writes and keeps the summary. ACP finds the answer and the
+chat before it in its timeline cache, so it also works for a session HRC has pruned and for a
+machine that is off.
+
+POST `{sessionRef, generation, hrcSeq}` for a tap, then GET about once a second. `hrcSeq` is the
+number in the answer's `hrc-<number>` frame id. Both answer 200 with a `state`:
+
+| State | Meaning |
+|---|---|
+| `writing` | Being written. It ends within 20 seconds. |
+| `ready` | Finished; `text` is plain and ready for a voice. |
+| `failed` | Not written, with `code` and `message`. Another POST may try again. `unavailable` means that the kernel or the module didn't answer. |
+| `refused` | Trying again won't help. ACP answers `answer_not_found` and `not_an_answer`; the other codes are the module's. |
+| `none` | From GET only: nothing was asked for, or it has expired. |
+
+The context ACP sends is at most 12 rows and 12,000 characters: what was sent to the agent,
+and its finished answers. Notes between tool calls are left out.
+
+`capabilities.readAloud` in `GET /v1/mobile/health` is true when the module is installed,
+running or not. Only a full key or loopback gets the routes and the flag.
 
 ### C2 threads
 

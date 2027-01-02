@@ -11,6 +11,7 @@ import {
   MOBILE_GATEWAY_ID,
 } from './mobile-pairing.js'
 import { closePluginSubscriptions, handlePluginWebSocketFrame } from './mobile-plugin-ws.js'
+import { readAloudInstalled } from './mobile-read-aloud.js'
 import {
   REMOTE_CONTROL_UNAVAILABLE_MESSAGE,
   federatedSessionReadDeclared,
@@ -55,6 +56,11 @@ export const handleMobileHealth: RouteHandler = async ({ deps, peer, request }) 
 
   const federatedRead =
     hrcClient !== undefined && hrcOk ? await federatedSessionReadDeclared(hrcClient) : false
+  const fullClient = isFullMobileClient({
+    peer,
+    authorization: request.headers.get('authorization'),
+    store: deps.mobileAuthStore,
+  })
   const capabilities = {
     sessions: hrcClient !== undefined,
     timeline: hrcClient !== undefined,
@@ -64,13 +70,8 @@ export const handleMobileHealth: RouteHandler = async ({ deps, peer, request }) 
     ...(deps.mobileImageInputStore === undefined ? {} : { imageInput: true as const }),
     interrupt: hrcClient !== undefined,
     sessionRestartProvision: hrcOk,
-    sessionResume:
-      hrcOk &&
-      isFullMobileClient({
-        peer,
-        authorization: request.headers.get('authorization'),
-        store: deps.mobileAuthStore,
-      }),
+    sessionResume: hrcOk && fullClient,
+    readAloud: fullClient && (await readAloudInstalled()),
     pairing: true,
     federationDashboard:
       hrcClient?.listFederationPeerHealth !== undefined &&

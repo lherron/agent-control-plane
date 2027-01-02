@@ -75,6 +75,7 @@ import {
   handleMobilePluginPage,
   handlePostMobilePluginError,
 } from '../handlers/mobile-plugins.js'
+import { handleReadAloudGet, handleReadAloudStart } from '../handlers/mobile-read-aloud.js'
 import { handleMobileSeatOpen } from '../handlers/mobile-seat-open.js'
 import { handleMobileInput, handleMobileInterrupt } from '../handlers/mobile-session-access.js'
 import { handleMobileResume, handleMobileResumeReceipt } from '../handlers/mobile-session-resume.js'
@@ -362,6 +363,8 @@ export function buildParamRoutes(): ParamRoute[] {
       '/v1/mobile/sessions/:hostSessionId/files/:hrcSeq/:index',
       handleMobileMessageFile
     ),
+    createParamRoute('POST', '/v1/mobile/sessions/:hostSessionId/read-aloud', handleReadAloudStart),
+    createParamRoute('GET', '/v1/mobile/sessions/:hostSessionId/read-aloud', handleReadAloudGet),
     createParamRoute('GET', '/v1/mobile/sessions/:hostSessionId/inputs', handleMobileInputList),
     createParamRoute(
       'GET',

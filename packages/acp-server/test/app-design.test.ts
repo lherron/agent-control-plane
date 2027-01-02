@@ -93,6 +93,8 @@ test('Vox session methods are exact for HTTP and WebSocket handshakes', () => {
     'POST /v1/mobile/sessions/h/restart',
     'POST /v2/mobile/sessions/h/resume',
     'GET /v2/mobile/sessions/h/resume/requests/id',
+    'POST /v1/mobile/sessions/h/read-aloud',
+    'GET /v1/mobile/sessions/h/read-aloud',
     'GET /v1/mobile/c2/threads',
     'GET /v1/mobile/c2/cards',
     'GET /v1/mobile/c2/v2/snapshot',
