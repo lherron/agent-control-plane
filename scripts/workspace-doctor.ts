@@ -4,10 +4,9 @@
  * `bun install` does not reliably remove a nested copy written for an older,
  * floating declaration. TypeScript resolves from the nearest node_modules, so
  * that stale copy can shadow the root even after manifests and bun.lock agree.
- * Only nested copies whose installed version differs from the root resolution
- * are removed. Under bun's isolated linker there is no root copy, so the pinned
- * version stands in for it, and a stale store entry goes whole: an install
- * leaves old ones behind, and the deployment coherence check refuses them.
+ * Use the exact pin even if an old hoisted root copy is still on disk.
+ * Otherwise pruning can remove the current store entry and break every
+ * workspace link pointing at it. Remove stale store entries as a whole.
  * Matching copies and ungoverned dependencies are left alone.
  */
 import { readFile, rm } from 'node:fs/promises'
@@ -93,7 +92,6 @@ const directories = nestedModuleDirectories()
 let staleCount = 0
 
 for (const [dependency, pinned] of dependencies) {
-  const rootVersion = (await readVersion(join(repoRoot, 'node_modules', dependency))) ?? pinned
   // Scoped dependencies share their @scope directory.
   const scopeOrName = dependency.split('/', 1)[0] ?? dependency
   for (const parent of (directories.get(scopeOrName) ?? []).sort()) {
@@ -102,12 +100,12 @@ for (const [dependency, pinned] of dependencies) {
     const where = relative(repoRoot, copy)
 
     // An earlier removal can have taken this copy with its store entry.
-    if (version === undefined || version === rootVersion) {
+    if (version === undefined || version === pinned) {
       continue
     }
 
     staleCount += 1
-    console.log(`[doctor] ${where}@${version} shadows root ${dependency}@${rootVersion}`)
+    console.log(`[doctor] ${where}@${version} differs from pin ${dependency}@${pinned}`)
     if (!checkOnly) {
       await rm(removalTarget(copy, dependency), { recursive: true, force: true })
     }
@@ -123,7 +121,7 @@ if (staleCount === 0) {
 
 if (checkOnly) {
   console.error(
-    `Workspace doctor: ${staleCount} stale nested copy(ies) shadow the root resolution. Run \`just doctor\` to prune them.`
+    `Workspace doctor: ${staleCount} stale nested copy(ies) differ from exact pins. Run \`just doctor\` to prune them.`
   )
   process.exit(1)
 }

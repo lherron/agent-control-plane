@@ -229,8 +229,11 @@ install no-sync="" force-sync="" force-link="":
     echo "[install] context=${PRAESIDIUM_INSTALL_CONTEXT} link=${PRAESIDIUM_INSTALL_LINK_MODE}"
     # launchd does not create parent directories for StandardOutPath/StandardErrorPath.
     mkdir -p "$HOME/praesidium/var/logs/agent-control-plane"
-    # The root prepare script installs the Git hooks.
     bun install --frozen-lockfile
+    # An enclosing workspace can skip this checkout's prepare script.
+    if [[ "$(git config --local --get core.hooksPath)" != .githooks ]]; then
+      bun run install:hooks
+    fi
     bun scripts/workspace-doctor.ts
     if [ "$PRAESIDIUM_INSTALL_LINK_MODE" != "off" ]; then
       if [ "$PRAESIDIUM_INSTALL_LINK_MODE" = "forced" ]; then

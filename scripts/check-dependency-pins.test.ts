@@ -184,6 +184,23 @@ describe('workspace-doctor', () => {
     }
   })
 
+  test('a stale hoisted copy cannot displace the exact pin in the isolated store', async () => {
+    const store = 'node_modules/.bun/@types+bun@1.4.5/node_modules/@types/bun'
+    const tree = await makeDoctorTree(
+      [
+        { rel: 'node_modules/@types/bun', version: '1.3.14' },
+        { rel: store, version: '1.4.5' },
+      ],
+      { '@types/bun': '1.4.5' }
+    )
+    try {
+      expect(tree.run().exitCode).toBe(0)
+      expect(existsSync(join(tree.root, store, 'package.json'))).toBeTrue()
+    } finally {
+      await rm(tree.root, { recursive: true, force: true })
+    }
+  })
+
   test('without a root copy, a store entry of another version goes whole and the pinned one stays', async () => {
     const entry = (version: string) => `node_modules/.bun/@types+bun@${version}`
     const tree = await makeDoctorTree([

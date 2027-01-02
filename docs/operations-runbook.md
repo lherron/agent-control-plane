@@ -220,8 +220,8 @@ smoke test (not a mocked client) is mandatory — see
 
 ACP uses Lefthook for light local checks. The pre-push hook reports refs
 best-effort, and `just verify` runs after the push on mini's self-hosted runner.
-Bun's `prepare` script runs during `just install` or `bun install` and sets the
-clone-local `core.hooksPath=.githooks`; the committed `.githooks/pre-commit`
+`just install` sets the clone-local `core.hooksPath=.githooks` if Bun skipped
+the package's `prepare` script. The committed `.githooks/pre-commit`
 and `.githooks/pre-push` wrappers invoke the local Lefthook binary and fail
 if it's missing, so a fresh clone never silently falls back to Git's sample
 hooks or an unmaterialized `lefthook.yml`.
