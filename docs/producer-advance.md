@@ -25,4 +25,4 @@ Treat the advance as one deployment operation:
 3. On each ACP node, land the commit, run `just install`, have Mable primary activate it with `acp server restart`, and read `/v1/admin/deployment-coherence` from that node.
 4. Continue only when every node reports `ok: true` and the intended installed/running source identities.
 
-Never use `just pull-deps`, routine `just install`, producer `sync-downstream`, or a moving `latest` tag to advance ASP/HRC. An HRC release selected locally but not published cannot be advanced, and HRC deploys to svc do not advance shared latest. `just check-deps` and `just install` print `PRODUCER_PINNED` advisory lines so registry movement remains visible without changing the deployed tuple.
+Never use `just pull-deps`, routine `just install`, producer `sync-downstream`, or a moving `latest` tag to advance ASP/HRC. An HRC release selected locally but not published cannot be advanced, and HRC deploys to svc do not advance shared latest. `just check-deps` prints `PRODUCER_PINNED` advisory lines so registry movement remains visible without changing the deployed tuple.

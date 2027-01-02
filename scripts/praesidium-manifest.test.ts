@@ -23,9 +23,7 @@ describe('praesidium batch-drain manifest', () => {
 
     expect(manifest.commands).toBeDefined()
     expect(manifest.commands?.prep).toBe('bun run install:hooks')
-    expect(manifest.commands?.install).toBe(
-      'PRAESIDIUM_SYNC_NO_COMMIT=1 bun install && PRAESIDIUM_SYNC_NO_COMMIT=1 bun run build'
-    )
+    expect(manifest.commands?.install).toBe('bun install --frozen-lockfile')
     expect(manifest.commands?.test).toBe('bun test')
 
     expect(manifest.commands?.install).not.toContain('just install')

@@ -10,7 +10,7 @@
  * leaves old ones behind, and the deployment coherence check refuses them.
  * Matching copies and ungoverned dependencies are left alone.
  */
-import { readFile, readdir, rm } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 
 function parseRoot(argv: string[]): string {
@@ -70,46 +70,34 @@ function removalTarget(copy: string, dependency: string): string {
     : copy
 }
 
-async function nestedCopies(dependency: string): Promise<string[]> {
-  const rootCopy = join(repoRoot, 'node_modules', dependency)
-  const found: string[] = []
-
-  async function walk(directory: string): Promise<void> {
-    let entries: Awaited<ReturnType<typeof readdir>>
-    try {
-      entries = await readdir(directory, { withFileTypes: true })
-    } catch {
-      return
-    }
-
-    for (const entry of entries) {
-      if (!entry.isDirectory() || skippedDirectories.has(entry.name)) {
-        continue
-      }
-
-      const path = join(directory, entry.name)
-      if (entry.name === 'node_modules') {
-        const candidate = join(path, dependency)
-        if (candidate !== rootCopy && (await readVersion(candidate)) !== undefined) {
-          found.push(candidate)
-        }
-      }
-
-      await walk(path)
-    }
+// Index each nested node_modules once, including Bun's hidden store and
+// symlinked entries. Never follow a directory link into another checkout.
+function nestedModuleDirectories(): Map<string, string[]> {
+  const directories = new Map<string, string[]>()
+  const glob = new Bun.Glob('**/node_modules/*')
+  for (const path of glob.scanSync({ cwd: repoRoot, dot: true, onlyFiles: false })) {
+    const parent = dirname(path)
+    if (parent === 'node_modules') continue
+    if (parent.split('/').some((part) => skippedDirectories.has(part))) continue
+    const name = basename(path)
+    const matches = directories.get(name) ?? []
+    matches.push(parent)
+    directories.set(name, matches)
   }
-
-  await walk(repoRoot)
-  return found.sort()
+  return directories
 }
 
 const checkOnly = process.argv.includes('--check')
 const dependencies = await governedDependencies()
+const directories = nestedModuleDirectories()
 let staleCount = 0
 
 for (const [dependency, pinned] of dependencies) {
   const rootVersion = (await readVersion(join(repoRoot, 'node_modules', dependency))) ?? pinned
-  for (const copy of await nestedCopies(dependency)) {
+  // Scoped dependencies share their @scope directory.
+  const scopeOrName = dependency.split('/', 1)[0] ?? dependency
+  for (const parent of (directories.get(scopeOrName) ?? []).sort()) {
+    const copy = join(repoRoot, parent, dependency)
     const version = await readVersion(copy)
     const where = relative(repoRoot, copy)
 

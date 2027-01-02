@@ -13,10 +13,8 @@
 # what that was worth: 22 failures, all of them "HRC daemon socket not found"
 # (T-06914 finding B).
 #
-# The build was the other half. Package `typecheck` reads sibling `dist/*.d.ts`,
-# so the declared gate only passed on a checkout somebody had already built —
-# `bun run build` was an undeclared prerequisite (T-06914 finding A, the same
-# shape hrc-runtime found as T-06900). `env-up` owns it now.
+# The server and tests run from Bun source. The verify recipe builds the
+# sibling declarations before typechecking, even on a fresh checkout.
 #
 # THE INVARIANT: everything lives under one root outside the checkout, and
 # nothing here ever touches the host's production daemon, databases, or agents.
@@ -350,26 +348,18 @@ trap 'handle_signal TERM 143' TERM
 trap 'handle_signal HUP 129' HUP
 
 # ---------------------------------------------------------------------------
-# Build
+# Dependencies
 # ---------------------------------------------------------------------------
 
-# env-up owns the build. It is UNCONDITIONAL, not "build if dist is missing":
-# a present-but-stale dist — after a pull, a branch switch, a revert — is the
-# same class of bug as no dist at all, because the gate would then read state
-# left behind by earlier work instead of deriving it from the tree. It costs
-# ~19s.
-#
 # `bun install` stays conditional. This repo pulls dependencies explicitly via
 # `just pull-deps` and treats bun.lock as something a gate must never advance,
 # so the install here covers only the case it has to: a clone with no
 # node_modules at all.
-provision_build() {
+provision_dependencies() {
   if [[ ! -d "${REPO_ROOT}/node_modules" ]]; then
-    log "installing dependencies (bun install)"
-    (cd "${REPO_ROOT}" && bun install)
+    log "installing dependencies (bun install --frozen-lockfile)"
+    (cd "${REPO_ROOT}" && bun install --frozen-lockfile)
   fi
-  log "building workspace (bun run build)"
-  (cd "${REPO_ROOT}" && bun run build)
 }
 
 provision_agents() {
@@ -666,7 +656,7 @@ cmd_up() {
   sweep_stale_roots
   mkdir -p "${ROOT}" "${HRC_RUN_DIR}" "${HRC_STATE}" "${AGENTS_DIR}" "${DB_DIR}" "${ACP_RUN_DIR}"
   printf '%s\n' "$$" > "${ROOT}/owner.pid"
-  provision_build
+  provision_dependencies
   provision_agents
   provision_wrkq_db
   provision_wrkf_hook_catalog

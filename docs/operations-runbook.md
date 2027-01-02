@@ -17,10 +17,17 @@ Operational doctrine for running, restarting, and inspecting the local
 
 `acp-server` runs under launchd as `com.praesidium.acp-server` (source plist
 `launchd/com.praesidium.acp-server.plist`, installed to
-`~/Library/LaunchAgents/com.praesidium.acp-server.plist`). The `acp` binary
-itself is `bun link`ed from `packages/acp-cli`; `just install` rebuilds,
-republishes the ACP package set, and updates the main-checkout links — it
-does **not** reload launchd on its own.
+`~/Library/LaunchAgents/com.praesidium.acp-server.plist`). The `acp` and
+`acp-server` commands run TypeScript source through Bun. `just install`
+installs frozen dependencies and Git hooks, prunes stale pinned copies, and
+links the commands from the main checkout. Linked worktrees skip linking by
+default. Installation neither restarts launchd jobs nor publishes packages.
+
+When a consumer needs a release, run `just publish-dev` from the main checkout
+or `just publish-worktree` for the isolated worktree tag. Each recipe rebuilds
+the runtime packages before packing. Use the corresponding `-dry-run` recipe
+to inspect packaging without publishing. Verification builds declarations for
+type checking. Local startup and end-to-end tests read source directly.
 
 Standard restart doctrine (`acp server restart` is Mable primary only; anyone
 else asks `mable@<project>:primary`):
@@ -213,8 +220,7 @@ smoke test (not a mocked client) is mandatory — see
 
 ACP uses Lefthook for light local checks. The pre-push hook reports refs
 best-effort, and `just verify` runs after the push on mini's self-hosted runner.
-`just install` (or, for a
-dependency-only bootstrap, `bun install && bun run install:hooks`) sets the
+Bun's `prepare` script runs during `just install` or `bun install` and sets the
 clone-local `core.hooksPath=.githooks`; the committed `.githooks/pre-commit`
 and `.githooks/pre-push` wrappers invoke the local Lefthook binary and fail
 if it's missing, so a fresh clone never silently falls back to Git's sample

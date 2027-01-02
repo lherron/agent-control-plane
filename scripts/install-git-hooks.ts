@@ -51,6 +51,10 @@ for (const hook of requiredHooks) {
   }
 }
 
+// Bun runs prepare even on a no-op install. Configure the clone only once.
+const current = run(['git', 'config', '--local', '--get', 'core.hooksPath'], repoRoot)
+if (current.exitCode === 0 && current.stdout === hooksPath) process.exit(0)
+
 const setHooksPath = run(['git', 'config', '--local', 'core.hooksPath', hooksPath], repoRoot)
 if (setHooksPath.exitCode !== 0) {
   fail(setHooksPath.stderr || 'git config --local core.hooksPath failed')

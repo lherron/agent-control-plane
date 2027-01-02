@@ -5,7 +5,6 @@
   "description": "End-to-end ACP MVP defect-fastlane integration tests",
   "type": "module",
   "scripts": {
-    "build": "rm -rf dist && tsc",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "test:acceptance": "ACP_TIMELINE_ACCEPTANCE=1 bun test test/mobile-timeline-ordering.e2e.test.ts"

@@ -22,16 +22,16 @@ info:
     @echo "Stack:       TypeScript (Bun workspace)"
     @echo ""
     @echo "Key commands:"
-    @echo "  just build     - Build all packages"
+    @echo "  just build     - Build the runtime packages"
     @echo "  just test      - Run tests"
     @echo "  just lint      - Run biome linter"
     @echo "  just verify    - Owned dev-env + architecture + check + lint + typecheck + test"
     @echo "  just env-up    - Provision the ephemeral HRC daemon, acp-server, and wrkq DB"
     @echo "  just env-down  - Tear that environment down"
     @echo "  just e2e       - Run acp-e2e in an owned ephemeral environment"
-    @echo "  just install   - Install deps, materialize Git hooks, build, and link binaries"
+    @echo "  just install   - Install dependencies and hooks and link the Bun source commands"
 
-# Build all packages
+# Build the runtime packages
 build:
     bun run build
 
@@ -51,8 +51,8 @@ lint:
 lint-fix:
     bun run lint:fix
 
-# Run type checker
-typecheck:
+# TypeScript reads sibling declarations from dist.
+typecheck: build
     bun run typecheck
 
 # Run suppression, repo-split boundary, manifest edge, CLI, public surface, and enablement changelog checks
@@ -109,9 +109,8 @@ wrkq-refactor *args:
 # the environment it needs instead of inheriting it (T-06914, applying the
 # hrc-runtime ruling T-06900 + T-06902). Before this, a green `just verify` was
 # partly a statement about the operator's live production HRC daemon rather than
-# about the tree under test — strictly worse than merely non-hermetic. `env-up`
-# also owns `bun run build`, which `typecheck` has always required (it reads
-# sibling dist/*.d.ts) and the gate never declared.
+# about the tree under test. The typecheck recipe builds declarations so
+# env-up and e2e can start directly from Bun source.
 
 # Written as a SCRIPT rather than a dependency list (`verify: env-up check …`)
 # because just runs each dependency in its OWN shell: env-up would provision the
@@ -185,8 +184,8 @@ e2e:
       bun run --filter 'acp-e2e' test
     '
 
-# `clean` and `build` in package.json share the checkout's .build.lock. `just install` and
-# dev-env.sh both build into packages/*/dist, and a clean landing in the middle of another
+# `clean` and `build` in package.json share the checkout's .build.lock. Publication and
+# verification both build into packages/*/dist, and a clean landing in the middle of another
 # build left a dist without its .d.ts files that later builds then took as up to date.
 
 # Clean build artifacts
@@ -218,38 +217,33 @@ doctor:
 advance-producers *args:
     bun scripts/advance-producers.ts {{ args }}
 
-# Install dependencies
-# Linked Git worktrees auto-disable wrapper linking and publish to an isolated worktree
-# artifact channel. Pass force-link=1 only when intentionally repointing local wrappers
-# from a linked worktree.
-
-# Install dependencies, hooks, and builds; publish packages and link local binaries
+# Bun runs ACP from source. Only explicit publication needs packaged dist files.
+# Linked worktrees leave global wrappers alone unless force-link is requested.
+# Install pinned dependencies and hooks and link local binaries
 install no-sync="" force-sync="" force-link="":
     #!/usr/bin/env bash
     set -euo pipefail
     repo_root="$(git rev-parse --show-toplevel)"
-    eval "$(bun scripts/install-policy.ts shell --no-sync="{{ no-sync }}" --force-sync="{{ force-sync }}" --force-link="{{ force-link }}")"
-    echo "[install] context=${PRAESIDIUM_INSTALL_CONTEXT} sync=${PRAESIDIUM_INSTALL_SYNC_MODE} link=${PRAESIDIUM_INSTALL_LINK_MODE} publish=${PRAESIDIUM_INSTALL_PUBLISH_CHANNEL} tag=${PRAESIDIUM_INSTALL_PUBLISH_TAG}"
+    policy="$(bun scripts/install-policy.ts shell --no-sync="{{ no-sync }}" --force-sync="{{ force-sync }}" --force-link="{{ force-link }}")"
+    eval "$policy"
+    echo "[install] context=${PRAESIDIUM_INSTALL_CONTEXT} link=${PRAESIDIUM_INSTALL_LINK_MODE}"
     # launchd does not create parent directories for StandardOutPath/StandardErrorPath.
     mkdir -p "$HOME/praesidium/var/logs/agent-control-plane"
-    bun run clean
+    # The root prepare script installs the Git hooks.
     bun install --frozen-lockfile
     bun scripts/workspace-doctor.ts
-    bun scripts/check-consumer-deployment-coherence.ts
-    bun scripts/report-producer-advance.ts
-    bun run install:hooks
-    bun run build
-    if [ "$PRAESIDIUM_INSTALL_PUBLISH_CHANNEL" = "worktree" ]; then
-      just publish-worktree
-    else
-      just publish-dev
-    fi
     if [ "$PRAESIDIUM_INSTALL_LINK_MODE" != "off" ]; then
       if [ "$PRAESIDIUM_INSTALL_LINK_MODE" = "forced" ]; then
         echo "[install] WARNING: force-link enabled from ${PRAESIDIUM_INSTALL_CONTEXT}; updating local ACP wrappers"
       fi
-      ( cd "$repo_root/packages/acp-cli" && bun link )
-      ( cd "$repo_root/packages/acp-server" && bun link )
+      prefix="${BUN_INSTALL:-$HOME/.bun}"
+      for package in acp-cli acp-server; do
+        if [[ "$prefix/install/global/node_modules/$package" -ef "$repo_root/packages/$package" &&
+              "$prefix/bin/${package%-cli}" -ef "$repo_root/packages/$package/src/cli.ts" ]]; then
+          continue
+        fi
+        ( cd "$repo_root/packages/$package" && bun link )
+      done
     else
       echo "[install] skipping bun link; linked worktree installs must not update local ACP wrappers"
     fi
@@ -274,20 +268,21 @@ launchd-uninstall:
 install-log-rotation:
     python3 scripts/launchd-jobs.py install log-rotation
 
+# Rebuild only on explicit publication so deleted modules cannot leak into archives.
 # Publish ordinary ACP package versions to local Verdaccio
-publish-dev:
+publish-dev: rebuild
     bun scripts/publish-local-verdaccio.ts
 
 # Validate ordinary ACP package publication without publishing
-publish-dev-dry-run:
+publish-dev-dry-run: rebuild
     bun scripts/publish-local-verdaccio.ts --dry-run
 
 # Publish isolated linked-worktree ACP package versions to local Verdaccio
-publish-worktree:
+publish-worktree: rebuild
     bun scripts/publish-local-verdaccio.ts --channel worktree
 
 # Validate isolated linked-worktree ACP package versions without publishing
-publish-worktree-dry-run:
+publish-worktree-dry-run: rebuild
     bun scripts/publish-local-verdaccio.ts --channel worktree --dry-run
 
 # Run control-plane interface test with rex-home target

@@ -14,8 +14,7 @@ Prerequisites: Bun, Just, the local Praesidium dev stack, and the canonical
 Verdaccio registry at `http://mini:4873/` for ASP/HRC workspace dependencies.
 
 ```bash
-bun install
-bun run build
+just install
 acp server status --json
 ```
 
