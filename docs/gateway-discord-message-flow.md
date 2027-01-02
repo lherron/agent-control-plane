@@ -91,7 +91,7 @@ which withdraws the input envelope or interrupts the turn it reached.
 Cards in the fixed `#work-activity` channel (`ACP_DISCORD_WORK_ACTIVITY_CHANNEL_ID`)
 bypass the binding store. `work-cards.ts` follows the kernel's `task.events` source
 and saves its position after each card; see
-[Work cards](discord-event-architecture.md#work-cards).
+[Work cards](/docs/agent-control-plane/discord-event-architecture#work-cards).
 
 ## Bindings
 

@@ -1,3 +1,13 @@
+---
+id: agent-control-plane/discord-event-architecture
+title: Discord Event Cards
+kind: guide
+authority: descriptive
+status: active
+visibility: internal
+provenance: authored
+---
+
 # Discord event cards
 
 Discord gets one card for each wrkq task event. ACP keeps no events of its own:
