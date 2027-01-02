@@ -34,6 +34,7 @@ describe('POST /v1/mobile/sessions', () => {
         {
           session_ref: BASE_SESSION_REF,
           request_id: expect.stringMatching(/^acp-mobile-session:v1:[a-f0-9]{64}$/),
+          continuation: 'fresh',
           fresh: true,
           viewer_window: 'console-e2e',
         },
@@ -57,6 +58,7 @@ describe('POST /v1/mobile/sessions', () => {
         {
           session_ref: `agent:mable:project:hrc-runtime:task:${taskId.trim()}/lane:main`,
           request_id: expect.any(String),
+          continuation: 'fresh',
         },
       ])
     }, client)
@@ -81,6 +83,7 @@ describe('POST /v1/mobile/sessions', () => {
         expect(summons[0]).toEqual({
           session_ref: expect.any(String),
           request_id: expect.any(String),
+          continuation: 'fresh',
           ...sent,
         })
       },

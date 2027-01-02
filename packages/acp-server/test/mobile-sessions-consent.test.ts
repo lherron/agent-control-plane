@@ -27,6 +27,7 @@ describe('mobile alternate scope consent (T-13458)', () => {
           expect(summons.at(-1)).toMatchObject({
             session_ref: `agent:mable:project:hrc-runtime:task:${taskId}/lane:main`,
             confirm: true,
+            continuation: 'fresh',
           })
           expect(summons.at(-1)?.confirmed_task_id).toBe(confirmedTaskId)
           expect(summons.at(-1)).not.toHaveProperty('fresh')

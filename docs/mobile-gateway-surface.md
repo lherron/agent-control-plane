@@ -751,7 +751,8 @@ call.
 
 An ordinary start is one call to HRC, `POST /v1/seats/summon`. HRC places the
 seat, resolves its launch, claims it, starts it on its home node and delivers
-the first message. The task token selects what HRC may claim:
+the first message. Every start sends `continuation: "fresh"`: a stopped seat gets a new
+conversation, and its saved one isn't continued. The task token selects what HRC may claim:
 
 | `taskId` | Summon | When the seat is taken |
 |---|---|---|

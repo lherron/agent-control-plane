@@ -148,14 +148,18 @@ function parseScopeConfirmation(
 /**
  * Which seat HRC may claim. A build that asks for confirmation gets a proposal
  * when its seat is taken. An older build gets the first free seat of the
- * roster. A task the operator typed is that one seat or a refusal.
+ * roster. A task the operator typed is that one seat or a refusal. A stopped
+ * seat starts a new conversation; the phone continues one through Resume.
  */
 function seatChoice(
   taskId: string,
   confirmation: MobileScopeConfirmation | undefined
-): Pick<SummonSeatRequest, 'fresh' | 'confirm' | 'confirmed_task_id'> {
-  if (confirmation === undefined) return ROSTER_MOBILE_TASK_IDS.has(taskId) ? { fresh: true } : {}
+): Pick<SummonSeatRequest, 'fresh' | 'confirm' | 'confirmed_task_id'> & { continuation: 'fresh' } {
+  const continuation = 'fresh'
+  if (confirmation === undefined)
+    return ROSTER_MOBILE_TASK_IDS.has(taskId) ? { continuation, fresh: true } : { continuation }
   return {
+    continuation,
     confirm: true,
     ...(confirmation.confirmedTaskId !== undefined
       ? { confirmed_task_id: confirmation.confirmedTaskId }
