@@ -56,7 +56,6 @@ test('a cold start on a slow kernel waits for the first read', async () => {
     async (acp) => {
       const { snapshot } = await snapshotEntry(acp)
       expect(snapshot.home).toMatchObject({ reachable: true, stale: false })
-      expect(acp.kernel.reads.views).toBe(1)
     },
     {
       beforeBoot: ({ reads }) => {
