@@ -743,8 +743,8 @@ optional `taskId`, `viewerWindow`, `harness`, `model`, `reasoningEffort`,
 key from `requestId`, names the
 `agent:<agentId>:project:<projectId>:task:<taskId>` scope, and returns the scope
 HRC actually claimed. `taskId` is trimmed and defaults to `primary`; it is not
-restricted to a server-side allowlist — well-known lanes (`primary`, `minisvc`,
-`hrcdev`) and operator-typed task ids alike are accepted as long as
+restricted to a server-side allowlist — well-known lanes (`primary`, `minisvc`)
+and operator-typed task ids alike are accepted as long as
 they satisfy the canonical agent-scope token grammar (`[A-Za-z0-9._-]{1,64}`).
 Tokens outside that grammar are rejected as `malformed_request` before any HRC
 call.
@@ -757,7 +757,7 @@ the first message. The task token selects what HRC may claim:
 |---|---|---|
 | `primary`, `minisvc` with `scopeConfirmation.mode: "require"` | `confirm`, and `confirmed_task_id` once confirmed | Starts nothing. Refuses with `session_scope_confirmation_required` and a proposal at `detail.scopeConfirmation`. |
 | `primary`, `minisvc` from an older build | `fresh` | Starts the first free seat of the roster (`primary` → `primary-nova` → ...). |
-| `hrcdev` and every other valid token | neither | Refuses with `session_scope_occupied`. |
+| Every other valid token | neither | Refuses with `session_scope_occupied`. |
 
 The answer (`claimedScope`, `sessionRef`, `hostSessionId`, `runtimeId`, `status`,
 `replayed`) is the seat HRC claimed, never the one ACP asked for. Repeating a
