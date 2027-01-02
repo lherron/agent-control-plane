@@ -219,6 +219,7 @@ advance-producers *args:
 
 # Bun runs ACP from source. Only explicit publication needs packaged dist files.
 # Linked worktrees leave global wrappers alone unless force-link is requested.
+
 # Install pinned dependencies and hooks and link local binaries
 install no-sync="" force-sync="" force-link="":
     #!/usr/bin/env bash
@@ -272,6 +273,7 @@ install-log-rotation:
     python3 scripts/launchd-jobs.py install log-rotation
 
 # Rebuild only on explicit publication so deleted modules cannot leak into archives.
+
 # Publish ordinary ACP package versions to local Verdaccio
 publish-dev: rebuild
     bun scripts/publish-local-verdaccio.ts
